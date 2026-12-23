@@ -21,6 +21,7 @@ static const uint32_t PAL[LANDS][PALETTE] = {
 };
 static const float SNOW[LANDS] = {[LAND_RED] = 1e6f, [LAND_CHAIN] = 1e6f, [LAND_VOLCANO] = 1e6f, [LAND_CANYON] = 1e6f, [LAND_TOWERS] = 1e6f, [LAND_PINES] = 84};
 
+uint32_t colour_of(uint32_t kind, int which) { return PAL[kind][which]; }
 static float lin(uint32_t c) { float x = (c & 255) / 255.f; return x <= .04045f ? x / 12.92f : powf((x + .055f) / 1.055f, 2.4f); }
 void palette(uint32_t kind, float out[PALETTE][4]) {
     for (int i = 0; i < PALETTE; i++) { uint32_t c = PAL[kind][i]; out[i][0] = lin(c >> 16); out[i][1] = lin(c >> 8); out[i][2] = lin(c); out[i][3] = i == P_TOP ? SNOW[kind] : 1; }
@@ -39,7 +40,7 @@ static uint32_t blend(uint32_t a, uint32_t b, float t) { // between two colours,
 static int at(float x) { int i = (int)lrintf((x + WORLD / 2) / CELL); return i < 0 ? 0 : i >= GRID ? GRID - 1 : i; }
 
 // Metres to the nearest sea: above 0 on land, below 0 in the water.
-static void shore_distance(const State *s, float *out, float level) { // to where the land drops below `level`
+void shore_distance(const State *s, float *out, float level) {
     for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) {
         float h = s->h[j][i] - level, g = 1e9f; for (int q = 0; q < 4; q++) { int a = i + (q == 0) - (q == 1), b = j + (q == 2) - (q == 3); if (a < 0 || b < 0 || a >= GRID || b >= GRID) continue; float k = s->h[b][a] - level; if ((h > 0) != (k > 0)) g = fminf(g, CELL * fabsf(h) / (fabsf(h) + fabsf(k) + 1e-6f)); }
         out[j * GRID + i] = g;
@@ -67,8 +68,8 @@ static void fields(State *s, Make *w) {
         float wet = kind == LAND_CANYON ? -.42f : kind == LAND_CHAIN ? -.02f : kind == LAND_RED ? .10f : kind == LAND_PINES ? .16f : .22f, j0 = wet + 1.25f * fbm(x / 132, z / 132, sd + 221, 3) + .25f * n2 + (kind == LAND_RED || kind == LAND_CANYON ? .30f * ramp(90, 20, d) : .1f);
         if (kind == LAND_CANYON) j0 += .55f * ramp(8, 3, h) * ramp(14, 26, d); // green only along the water
         float grow = ramp(-.10f, .16f, j0) * ramp(.36f, .20f, slope) * ramp(mixf(1, 7, open_sea), mixf(6, 22, open_sea), d + 8 * n2) * (kind == LAND_PINES ? ramp(88, 62, h + 14 * n2) : kind == LAND_VOLCANO ? ramp(74, 48, h + 16 * n1) : 1) * (1 - sand);
-        float road = w->road[j * GRID + i], town = w->built[j * GRID + i]; grow *= ramp(3, 8, road) * (1 - town); bare = fmaxf(bare, ramp(7, 2, road) * .55f); sand *= ramp(1, 5, road);
-        uint8_t *a = s->land[j][i], *b = s->soil[j][i]; a[0] = (uint8_t)lrintf(127.5f + 127 * gx * k); a[1] = (uint8_t)lrintf(127.5f + 127 * gz * k); a[2] = (uint8_t)(255 * clampf(open / 8 * (1 - .45f * town), 0, 1)); a[3] = (uint8_t)(255 * clampf(grow, 0, 1));
+        float road = w->road[j * GRID + i], town = w->built[j * GRID + i]; grow *= ramp(3, 8, road) * (town > .9f ? 0 : 1); bare = fmaxf(bare * (1 - .75f * ramp(.2f, .45f, town) * ramp(.95f, .8f, town)), ramp(7, 2, road) * (town > .3f && town < .9f ? .15f : .55f)); sand *= ramp(1, 5, road);
+        uint8_t *a = s->land[j][i], *b = s->soil[j][i]; a[0] = (uint8_t)lrintf(127.5f + 127 * gx * k); a[1] = (uint8_t)lrintf(127.5f + 127 * gz * k); a[2] = (uint8_t)(255 * clampf(open / 8 * (1 - .40f * ramp(.6f, 1, town)), 0, 1)); a[3] = (uint8_t)(255 * clampf(grow, 0, 1));
         b[0] = (uint8_t)(255 * clampf(sand, 0, 1)); b[1] = (uint8_t)(255 * clampf(bare, 0, 1)); b[2] = (uint8_t)(255 * clampf(dry, 0, 1)); b[3] = (uint8_t)(255 * clampf(road / 8, 0, 1));
     } });
 }
@@ -84,7 +85,9 @@ static void plants(State *s, Make *w) {
         float x = 40 - WORLD / 2 + (i + .15f + .7f * R(0)) * step, z = 40 - WORLD / 2 + (j + .15f + .7f * R(1)) * step; int a = at(x), b = at(z); float y = s->h[b][a]; if (y < .5f) continue;
         float grow = s->land[b][a][3] / 255.f, d = w->shore[b * GRID + a], sl = slope_at(s, x, z), road = w->road[b * GRID + a], town = w->built[b * GRID + a], pick = R(2), turn = R(3) * 6.2832f, big = .78f + .5f * R(4), tone = R(5); y = ground_at(s, x, z);
         uint32_t leaf = blend(LEAF[kind].a, LEAF[kind].b, clampf(.5f + 1.1f * fbm(x / 60, z / 60, sd + 731, 2) + .5f * (tone - .5f), 0, 1)), palm = blend(PALM[kind].a, PALM[kind].b, tone); // whole groves share a tone
-        if (town > .02f || road < 3.6f) continue;
+        if (town > .9f || road < 3.6f || (town > .1f && R(13) > .30f)) continue; // gardens: a tree here and there
+        const float cold = y + 16 * fbm(x / 74, z / 74, sd + 201, 3) - SNOW[kind]; if (cold > (kind == LAND_PINES ? 4 : -14)) continue; // nothing green above the snow line, only a few pines just under it
+        if (cold > -14 && R(6) >= grow) continue;
         if (R(6) < grow) { // inside the jungle
             if (kind == LAND_PINES) { put(w, M_PINE + (pick > .6f), x, y - .3f, z, turn, big, big * (.85f + .4f * R(7)), leaf, 0); continue; }
             if (kind == LAND_CANYON) { put(w, pick < .55f ? M_ACACIA + (tone > .5f) : pick < .8f ? M_BUSH + (tone > .5f) : M_PALM + (int)(tone * 2.99f), x, y - .3f, z, turn, big, big, pick < .8f ? leaf : palm, 0); continue; }
@@ -105,7 +108,7 @@ static void plants(State *s, Make *w) {
     const float rs = 7; const int rn = (int)((WORLD - 80) / rs); const uint32_t r1 = PAL[kind][P_ROCK1], r3 = PAL[kind][P_ROCK3];
     for (int j = 0; j < rn; j++) for (int i = 0; i < rn; i++) {
         #define R(k) rnd(i, j, sd + 900 + (k))
-        float x = 40 - WORLD / 2 + (i + R(0)) * rs, z = 40 - WORLD / 2 + (j + R(1)) * rs; int a = at(x), b = at(z); float y = s->h[b][a], d = w->shore[b * GRID + a]; if (y < -1.6f || w->built[b * GRID + a] > .02f || w->road[b * GRID + a] < 5) continue;
+        float x = 40 - WORLD / 2 + (i + R(0)) * rs, z = 40 - WORLD / 2 + (j + R(1)) * rs; int a = at(x), b = at(z); float y = s->h[b][a], d = w->shore[b * GRID + a]; if (y < -1.6f || w->built[b * GRID + a] > .1f || w->road[b * GRID + a] < 5) continue;
         float sl = slope_at(s, x, z), near = 0; for (int q = 0; q < 6; q++) near = fmaxf(near, slope_at(s, x + 11 * cosf(q * 1.05f), z + 11 * sinf(q * 1.05f)));
         float foot = sl < .22f ? ramp(.30f, .55f, near) * .55f : 0, wet = fabsf(d) < 7 && near > .06f ? .22f : 0, lone = .004f, p = R(2); if (p > foot + wet + lone) continue;
         float big = mixf(.55f, 1.5f, R(3) * R(3)) * (foot > .2f && R(4) < .25f ? 2.0f : 1); put(w, M_ROCK + (int)(R(5) * 4.99f), x, ground_at(s, x, z) - .25f * big, z, R(6) * 6.2832f, big, big * mixf(.75f, 1.2f, R(7)), blend(r1, r3, R(8)), 0);
@@ -128,8 +131,8 @@ static void scenery(State *s, Make *w) { // clouds and islands far away
 void world_make(State *s) {
     shape_land(s);
     Make *w = calloc(1, sizeof *w); w->seed = s->world.seed * 977 + s->world.kind * 31;
-    put(w, M_TOWN, 0, 0, 0, 0, 1, 1, 0, 0); // roads and quays, already in world coordinates
-    shore_distance(s, w->shore, 0); shore_distance(s, w->sea, s->world.kind == LAND_CHAIN ? -1.3f : -2.7f); for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
+    put(w, M_TOWN, 0, 0, 0, 0, 1, 1, 0xc0905c, 0xf4efe2); // quays, jetties and bridges: already in world coordinates
+    shore_distance(s, w->shore, 0); shore_distance(s, w->sea, s->world.kind == LAND_CHAIN ? -1.3f : -2.7f); town_make(s, w);
     fields(s, w); plants(s, w);
     uint32_t near = w->n; scenery(s, w);
     // Sort the copies by the patch of land they stand on. The last group is always looked at.

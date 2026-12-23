@@ -10,7 +10,7 @@ struct Frame {
     float4x4 hand;               // pickaxe to world
     float4 pal[PALETTE];
 };
-struct V { float4 pos [[position]]; float3 w; half3 n, col; half ao, sway; ushort mat [[flat]]; };
+struct V { float4 pos [[position]]; float3 w; float2 uv; half3 n, col; half ao, sway; ushort mat [[flat]], style [[flat]], seed [[flat]]; };
 
 constant float3 SUN = float3(1.0, 0.915, 0.775) * 1.34;
 constant float3 SKY_L = float3(0.42, 0.60, 0.92) * 0.60, BOUNCE = float3(0.66, 0.50, 0.36) * 0.30;
@@ -40,12 +40,16 @@ static float3 haze(float3 c, float3 w, constant Frame &f, float k) {
 }
 static float lit(float3 w, float3 n, constant Frame &f, depth2d<float> near, depth2d<float> far) {
     float slope = 1 - saturate(dot(n, f.sun.xyz));
-    float3 q = (f.shadow[0] * float4(w + n * (0.03 + 0.10 * slope) * f.fog.x, 1)).xyz;
+    float3 q = (f.shadow[0] * float4(w + n * (0.035 + 0.17 * slope) * f.fog.x, 1)).xyz;
     float a = 1, b = 1, t = smoothstep(0.86, 0.97, max(abs(q.x), abs(q.y)));
     if (t < 1) {
-        float2 uv = q.xy * float2(0.5, -0.5) + 0.5; float px = 1.0 / near.get_width(); a = 0;
-        for (int i = 0; i < 4; i++) a += near.sample_compare(cmp, uv + (float2(i & 1, i >> 1) - 0.5) * 1.5 * px, q.z - 0.0004);
-        a *= 0.25;
+        // Nine smooth samples that together cover five by five dots, weighted like a tent (Castano, The Witness).
+        float size = near.get_width(); float2 uv = (q.xy * float2(0.5, -0.5) + 0.5) * size; float3 to = w - f.eye.xyz; a = 0;
+        if (dot(to, to) > 6400) { for (int i = 0; i < 4; i++) a += near.sample_compare(cmp, (uv + (float2(i & 1, i >> 1) - 0.5) * 1.5) / size, q.z - 0.0004) * 0.25; } // far off, four are enough
+        else { float2 base = floor(uv + 0.5), s = uv + 0.5 - base; base = (base - 0.5) / size;
+        float3 wx = float3(4 - 3 * s.x, 7, 1 + 3 * s.x), wy = float3(4 - 3 * s.y, 7, 1 + 3 * s.y), ox = float3((3 - 2 * s.x) / wx.x - 2, (3 + s.x) / 7, s.x / wx.z + 2) / size, oy = float3((3 - 2 * s.y) / wy.x - 2, (3 + s.y) / 7, s.y / wy.z + 2) / size;
+        for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++) a += wx[i] * wy[j] * near.sample_compare(cmp, base + float2(ox[i], oy[j]), q.z - 0.0005);
+        a /= 144; }
     }
     if (t > 0) {
         q = (f.shadow[1] * float4(w + n * (0.25 + 0.7 * slope), 1)).xyz;
@@ -54,6 +58,7 @@ static float lit(float3 w, float3 n, constant Frame &f, depth2d<float> near, dep
     }
     return mix(a, b, t);
 }
+static float h1(uint2 p, uint s) { uint h = p.x * 0x9e3779b1u ^ p.y * 0x85ebca77u ^ s * 0xc2b2ae3du; h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15; return float(h >> 8) * 0x1p-24; }
 static float drift(float2 p, constant Frame &f, texture2d<float> noise) { // shade of passing clouds
     float v = noise.sample(rep, p / 2600 + f.eye.w * float2(0.0011, 0.0006), level(0)).r; return 1 - 0.34 * smoothstep(0.56, 0.70, v);
 }
@@ -66,19 +71,63 @@ static float3 sway(float3 p, float s, float t) {
 }
 static float3 place(const device Inst &k, float3 p) { return float3(k.p) + float3(p.x * k.c - p.z * k.s, p.y * k.h, p.x * k.s + p.z * k.c); }
 vertex V scene_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device uint *list [[buffer(3)]], const device Inst *inst [[buffer(5)]]) {
-    Vtx i = v[id]; const device Inst &k = inst[list[n]]; ushort m = ushort(i.n.w); V o; float3 q = float3(i.p), c = float3(uchar3(i.c[0], i.c[1], i.c[2])) / 255, N = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127;
+    Vtx i = v[id]; const device Inst &k = inst[list[n]]; ushort m = ushort(i.n.w); V o; o.uv = 0; o.style = 0; o.seed = 0; float3 q = float3(i.p), c = float3(uchar3(i.c[0], i.c[1], i.c[2])) / 255, N = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127;
     float3 w = place(k, q); N = normalize(float3(N.x * k.c - N.z * k.s, N.y, N.x * k.s + N.z * k.c)); o.ao = half(mix(0.62, 1.0, saturate(q.y * k.h / 2.2))); o.sway = 0;
     if (m == MAT_LEAF || m == MAT_CROWN) { float a = float(i.c[3]) / 255; w = sway(w, a, f.eye.w); float3 b = c * 255 / 128; o.col = half3(hex(k.a) * b * b); o.ao = 1; o.sway = half(a); }
     else if (m == MAT_PAINT || m == MAT_TRIM || m == MAT_ROCK) { float3 b = c * 255 / 128; o.col = half3(hex(m == MAT_TRIM ? k.b : k.a) * b * b); }
+    else if (m == MAT_WALL) { float b = c.r * 255 / 128; o.style = ushort(i.c[3]); o.col = half3(hex(i.c[3] & W_B ? k.b : k.a) * b * b); o.uv = float2(i.c[1], i.c[2]) / 16; uint st = i.c[3] & 127; o.seed = st >= W_BOX ? ushort((k.a & 0xfff) * 16 + i.c[0]) : ushort(list[n]); }
     else if (m == MAT_FAR) { o.col = half3(mix(hex(k.a) * 1.3, hex(k.b) * 0.75 + hex(k.a) * 0.3, c.r * 0.7)); o.ao = 1; }
     else o.col = half3(lin(c));
+    uint moves = m == MAT_WALL || m == MAT_LEAF || m == MAT_CROWN ? 0 : i.c[3]; float t = f.eye.w;
+    if (moves & X_FLOAT) { float a = k.p.x * 0.13 + k.p.z * 0.17, roll = 0.045 * sin(t * 1.05 + a), pitch = 0.030 * sin(t * 0.8 + a * 1.7); float2 fwd = float2(k.c, k.s); w += float3(-fwd.y, 0, fwd.x) * -roll * q.y + float3(fwd.x, 0, fwd.y) * pitch * q.y; w.y += 0.10 * sin(t * 0.9 + a) + roll * q.z - pitch * q.x; }
+    if (moves & X_FLAG) { float a = q.x * 1.5 - t * 4.2; w += float3(-k.s, 0, k.c) * sin(a) * 0.09 * q.x; w.y -= 0.02 * q.x * q.x * (1 + 0.3 * sin(a * 0.5)); c *= 0.90 + 0.16 * cos(a); o.col = half3(lin(c)); }
     if (m == MAT_HAND) { w = (f.hand * float4(q, 1)).xyz; N = (f.hand * float4(N, 0)).xyz; o.ao = 1; }
     o.w = w; o.n = half3(N); o.mat = m; o.pos = f.vp * float4(w, 1);
     if (m == MAT_HAND) { o.pos.z = o.pos.z * 0.05 + 0.95 * o.pos.w; o.w = f.eye.xyz; } // always in front of walls
     return o;
 }
+
+// ---- walls: windows, planks and containers are drawn here, pixel by pixel ----
+static float band(float x, float a, float b, float w) { // of a pattern that repeats every 1: how much of a pixel, w wide, lies between a and b
+    float2 p = x + float2(0.5, -0.5) * w, i = floor(p); p = i * (b - a) + clamp(p - i - a, 0.0, b - a); return (p.x - p.y) / w;
+}
+constant uint BOXES[8] = {0xe0452e, 0x1b8f9c, 0xf0ae2c, 0x23508c, 0xe6e0d2, 0xe8702a, 0x4a8f56, 0x8f3b32};
+struct Face { float3 c; float glass; }; // glass: how much of it mirrors the sky
+static Face face(float3 c, float2 q, float2 w, uint style, uint seed) {
+    uint st = style & 127; float2 at = floor(q); uint2 cell = uint2(int2(at) + 64); float blur = saturate(max(w.x, w.y) * 2.2 - 0.2), r = h1(cell, seed), r2 = h1(cell, seed + 7u); Face o = {c, 0};
+    const float3 white = float3(0.88, 0.85, 0.78), room = float3(0.030, 0.075, 0.095), cloth = float3(0.62, 0.55, 0.44);
+    if (st >= W_WINDOW && st <= W_SHOP) {
+        float4 b = st == W_WINDOW ? float4(0.24, 0.76, 0.25, 0.80) : st == W_WIDE ? float4(0.05, 0.95, 0.27, 0.80) : st == W_GLASS ? float4(0.02, 0.98, 0.03, 0.76) : float4(0.07, 0.93, 0.04, 0.70); float t = st == W_GLASS ? 0.018 : 0.040;
+        float hole = band(q.x, b.x, b.y, w.x) * band(q.y, b.z, b.w, w.y), pane = band(q.x, b.x + t, b.y - t, w.x) * band(q.y, b.z + t, b.w - t, w.y), bars = st == W_WINDOW || st == W_SHOP ? band(q.x, 0.488, 0.512, w.x) : st == W_WIDE ? band(q.x, 0.34, 0.36, w.x) + band(q.x, 0.64, 0.66, w.x) : 0; pane *= 1 - bars;
+        float3 in = mix(room, room * 2.2, saturate(q.y - at.y)); float cover = st == W_GLASS ? 0 : r < 0.30 ? band(q.y, b.w - t - (b.w - b.z) * (0.20 + 0.65 * r2), b.w - t, w.y) : r < 0.62 ? band(q.x, b.x + t, b.x + t + (b.y - b.x) * (0.12 + 0.16 * r2), w.x) + band(q.x, b.y - t - (b.y - b.x) * (0.12 + 0.16 * r2), b.y - t, w.x) : 0;
+        in = mix(in, cloth * (0.7 + 0.5 * r2), mix(saturate(cover), 0.22, blur) * (st == W_SHOP ? 0.25 : 0.80)); if (st == W_SHOP) in = mix(in, float3(0.55, 0.30, 0.12) * (0.4 + 0.9 * r2), 0.45 * band(q.y, 0.06, 0.42, w.y)); // goods in the window
+        in *= 1 - 0.55 * band(q.y, b.w - t - 0.075, b.w - t, w.y); // the wall above throws a shadow
+        if (st == W_GLASS) { o.c = mix(c * 1.25, c * 0.42 * (0.85 + 0.3 * r), band(q.x, 0.02, 0.98, w.x) * band(q.y, 0.77, 0.99, w.y)); in = mix(in, c * 0.30, 0.55); }
+        else { o.c = mix(c, c * 0.80, band(q.y, 0.985, 1.0, w.y) + band(q.y, 0, 0.015, w.y)); o.c = mix(o.c, white, saturate(hole + (st == W_SHOP ? 0 : band(q.x, b.x - 0.035, b.y + 0.035, w.x) * band(q.y, b.z - 0.05, b.z, w.y)))); o.c *= 1 - 0.30 * band(q.x, b.x, b.y, w.x) * band(q.y, b.z - 0.085, b.z - 0.05, w.y); }
+        if (st == W_SHOP) { float sign = band(q.x, 0.07, 0.93, w.x) * band(q.y, 0.755, 0.93, w.y); uint k = uint(h1(uint2(cell.x, 1), seed) * 7.99); float word = band(q.x, 0.16, 0.18 + 0.60 * r2, w.x) * band(q.x * 11, 0.18, 0.82, w.x * 11) * band(q.y, 0.80, 0.885, w.y); o.c = mix(o.c, hex(BOXES[k]) * 0.95, sign); o.c = mix(o.c, k == 4 ? float3(0.05, 0.12, 0.16) : white, word); }
+        o.c = mix(o.c, in, pane); o.glass = pane * (st == W_GLASS ? 1.0 : 0.62) * (0.75 + 0.5 * mix(r2, 0.5, blur)); return o;
+    }
+    if (st == W_SHEET) { float k = 1 - smoothstep(0.12, 0.45, w.x * 7); o.c *= (1 + 0.17 * k * cos(q.x * 6.2832 * 7)) * (1 - 0.22 * band(q.x, 0, 0.012, w.x)) * (0.95 + 0.10 * mix(h1(uint2(cell.x, 3), seed), 0.5, blur)); }
+    else if (st == W_PLANK) { float y = q.y * 7, k = saturate(w.y * 7 * 1.2 - 0.2); o.c *= (0.90 + 0.20 * mix(h1(uint2(cell.x, uint(int(floor(y)) + 64)), seed), 0.5, k)) * (1 - 0.45 * band(y, 0, 0.10, w.y * 7)); }
+    else if (st == W_TILE) { float2 a = q * float2(7, 4), wa = w * float2(7, 4); a.x += 0.5 * (int(floor(a.y)) & 1); float k = saturate(max(wa.x, wa.y) * 1.2 - 0.2), arch = sin(3.1416 * fract(a.x)); o.c *= (0.86 + 0.28 * mix(h1(uint2(int2(floor(a)) + 64), seed), 0.5, k)) * mix(0.74 + 0.40 * arch, 0.99, k) * (1 - 0.42 * band(a.y, 0.84, 1.0, wa.y)); }
+    else if (st == W_STRIPE) o.c = mix(white * 1.06, c, band(q.x, 0, 0.5, w.x));
+    else if (st >= W_BOX) {
+        uint lane = seed & 7, id = seed >> 3, row; float along, up; float wa, wu; int2 g = int2(at); bool side = st == W_BOX;
+        if (side) { row = g.y; along = q.x; up = q.y; wa = w.x; wu = w.y; } else if (st == W_BOXTOP) { row = lane; lane = g.x; along = q.y; up = q.x; wa = w.y; wu = w.x; } else if (style & W_B) { row = g.y; lane = g.x; along = q.x; up = q.y; wa = w.x; wu = w.y; } else { row = g.x; lane = g.y; along = q.y; up = q.x; wa = w.y; wu = w.x; }
+        uint k = uint(h1(uint2(lane, row), id) * 7.99); float3 col = mix(hex(BOXES[k]) * (0.85 + 0.25 * h1(uint2(lane, row), id + 5u)), float3(0.30, 0.17, 0.12), saturate(max(wa, wu) - 0.5));
+        float n = side || st == W_BOXTOP ? 34 : 9, ribs = (1 - smoothstep(0.15, 0.5, wa * n)) * 0.13 * sign(cos(along * 6.2832 * n)); col *= 1 + ribs * band(up, 0.07, 0.93, wu) * band(along, side ? 0.015 : 0.06, side ? 0.985 : 0.94, wa);
+        if (!side && st != W_BOXTOP) col *= 1 - 0.35 * (band(along, 0.48, 0.52, wa) + band(along, 0.26, 0.29, wa) + band(along, 0.71, 0.74, wa)); // doors at the end
+        if (side && h1(uint2(lane, row), id + 9u) < 0.55) col = mix(col, k == 4 ? hex(0x1b596e) : white, 0.85 * band(along, 0.60, 0.90, wa) * band(up, 0.36, 0.66, wu) * band(along * 26, 0.2, 0.85, wa * 26)); // a name
+        o.c = col * (1 - 0.6 * (1 - band(up, 0.02, 0.98, wu))) * (1 - 0.35 * (1 - band(along, side || st == W_BOXTOP ? 0.004 : 0.02, side || st == W_BOXTOP ? 0.996 : 0.98, wa)));
+    }
+    return o;
+}
+static float3 slabs(float2 p, float px, constant Frame &f, float mid, float small, float fine) { // the port's concrete, its seams in line with the quay
+    float2 q = float2(p.x * f.sun.w + p.y * f.fog.y, p.y * f.sun.w - p.x * f.fog.y) / 5; float w = px / 5, seam = saturate(band(q.x, 0, 0.012, w) + band(q.y, 0, 0.012, w)), one = h1(uint2(int2(floor(q)) + 5000), 7) - 0.5;
+    return float3(0.50, 0.46, 0.40) * (0.90 + 0.18 * small + 0.12 * fine + 0.12 * one - 0.22 * smoothstep(0.10, 0.24, mid)) * (1 - 0.35 * seam);
+}
 fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> noise [[texture(5)]], texture2d<float> detail [[texture(6)]]) {
-    float3 n = normalize(float3(i.n)), c = float3(i.col); float d = dot(n, f.sun.xyz);
+    float3 n = normalize(float3(i.n)), c = float3(i.col); float d = dot(n, f.sun.xyz); float2 wide = max(fwidth(i.uv), 1e-4);
     if (i.mat == MAT_CLOUD) { // no shadows: they are kilometres away
         float l = saturate(d * 0.42 + 0.40) * 0.62 + 0.38 * saturate(c.r * 2.2); c = mix(float3(0.42, 0.58, 0.86), float3(0.98, 0.96, 0.94), smoothstep(0.12, 0.78, l)); return float4(tone(haze(c, i.w, f, 0.16)), 1);
     }
@@ -94,9 +143,12 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
         c *= SUN * s * (l + through * float3(1.05, 1.1, 0.4)) + ambient(n) * 1.30;
         return float4(tone(haze(c, i.w, f, 1)), 1);
     }
+    if (i.mat == MAT_SLAB) { float2 p = i.w.xz; c = slabs(p, max(length(fwidth(p)) * 0.6, 1e-3), f, noise.sample(rep, float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 73).b - 0.5, noise.sample(rep, p / 17).b - 0.5, noise.sample(rep, p / 3.1).b - 0.5); }
     if (i.mat == MAT_ROCK) { float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; c *= 0.86 + 0.30 * detail.sample(rep, q / 9).g; }
+    float glass = i.mat == MAT_GLASS ? 1 : 0;
+    if (i.mat == MAT_WALL) { Face q = face(c, i.uv, wide, i.style, i.seed); c = q.c * (0.93 + 0.13 * noise.sample(rep, float2(i.w.x + i.w.z, i.w.y) / 19).g); glass = q.glass; }
     float3 r = c * (SUN * saturate(d) * s + ambient(n) * float(i.ao));
-    if (i.mat == MAT_GLASS) { float fr = 0.12 + 0.75 * pow(1 - saturate(dot(e, n)), 4.0); float3 b = reflect(-e, n); b.y = abs(b.y); r = mix(r, sky(b, f) * 0.85, fr); r += SUN * s * pow(saturate(dot(b, f.sun.xyz)), 120.0) * 1.4; }
+    if (glass > 0) { float fr = (0.13 + 0.75 * pow(1 - saturate(dot(e, n)), 4.0)) * glass; float3 b = reflect(-e, n); float down = saturate(-b.y * 1.6); b.y = abs(b.y); r = mix(r, mix(sky(b, f) * 0.85, float3(0.10, 0.19, 0.20), down), fr); r += SUN * s * pow(saturate(dot(b, f.sun.xyz)), 120.0) * 1.4 * glass * (1 - down); }
     if (i.mat == MAT_GLOW) r = c * 1.5;
     return float4(tone(haze(r, i.w, f, 1)), 1);
 }
@@ -120,8 +172,8 @@ vertex L dug_v(uint id [[vertex_id]], const device Vtx *v [[buffer(0)]], constan
 }
 static float over(float x, float edge, float soft) { return smoothstep(edge - soft, edge + soft, x); }
 
-fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> land [[texture(2)]], texture2d<float> soil [[texture(3)]], texture2d<float> noise [[texture(5)]], texture2d<float> detail [[texture(6)]]) {
-    float2 p = i.w.xz, uv = uv_of(p); float y = i.w.y; float4 a = land.sample(smp, uv), b = soil.sample(smp, uv);
+fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> land [[texture(2)]], texture2d<float> soil [[texture(3)]], texture2d<float> noise [[texture(5)]], texture2d<float> detail [[texture(6)]], texture2d<float> roads [[texture(7)]]) {
+    float2 p = i.w.xz, uv = uv_of(p); float px = max(length(fwidth(p)) * 0.6, 1e-3); float y = i.w.y; float4 a = land.sample(smp, uv), b = soil.sample(smp, uv);
     float3 sn; sn.xz = (a.xy * 255 - 127.5) / 127; sn.y = sqrt(max(1 - dot(sn.xz, sn.xz), 0.0)); float3 fn = normalize(cross(dfdx(i.w), dfdy(i.w))); if (dot(fn, sn) < 0) fn = -fn;
     float dug = smoothstep(0.10, 0.30, float(i.deep)), deep = saturate((float(i.deep) - 0.353) / 0.647); if (dot(i.n, i.n) > 0.1) sn = normalize(i.n);
     float4 big = noise.sample(rep, p / 310) - 0.5, mid = noise.sample(rep, float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 73) - 0.5, small = noise.sample(rep, p / 17) - 0.5;
@@ -143,6 +195,16 @@ fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2
         if (i.ore < 0.5h) c = mix(c, e, dug);
         if (i.ore > 1.5h) { const uint O[3] = {0x8b9bb0, 0x2fb595, 0x23262e}; float3 q = i.w * 0.29; float v = noise.sample(rep, q.xy + q.z * 0.71).g + noise.sample(rep, q.zy * 1.1 + q.x * 0.63).g - 1; c = mix(c * (i.ore > 3.5h ? 0.45 : 0.80), hex(O[clamp(int(i.ore) - 2, 0, 2)]), over(v, i.ore > 3.5h ? -0.08 : 0.02, 0.02)); }
     }
+    float4 rd = roads.sample(smp, (p + WORLD / 2) / WORLD); float in = (rd.b * 255 - 127.5) / 127.4 * 8; // metres inside the paved edge
+    if (in > -3.2 && dug < 1) {
+        float off = (rd.r * 255 - 127.5) / 127.4 * 8, aa = max(px * 0.7, 0.03), street = smoothstep(1.35, 1.65, rd.a * 2), track = 1 - smoothstep(0.35, 0.65, rd.a * 2), yard = smoothstep(6.4, 7.2, abs(off)) * (1 - track), edge = mix(aa, 0.9, track); float fine = noise.sample(rep, p / 3.1).b - 0.5;
+        float3 tar = C[P_ROAD].rgb * (1 + 0.20 * mid.b + 0.16 * small.g + 0.25 * fine), dirt = mix(e, C[P_ROCK2].rgb, 0.35) * (1 + 0.3 * small.r + 0.35 * fine);
+        tar = mix(tar, slabs(p, px, f, mid.b, small.b, fine), yard); tar = mix(tar, dirt, track);
+        float worn = 0.80 + 0.5 * small.g, middle = saturate((0.085 - abs(off)) / px + 0.5) * min(1.0, 0.17 / px) * smoothstep(0.62, 0.70, rd.g), side = saturate((0.07 - abs(in - 0.38)) / px + 0.5) * min(1.0, 0.14 / px) * (1 - street) * (1 - yard); tar = mix(tar, float3(0.88, 0.86, 0.80), saturate(middle + side) * (1 - track) * worn);
+        float on = smoothstep(-edge, edge, in + track * 1.4 * (mid.g + small.g)) * (1 - dug), walk = smoothstep(-2.4 - aa, -2.4 + aa, in) * street * (1 - dug); float2 tw = p / 1.2; float3 path = float3(0.60, 0.545, 0.46) * (0.94 + 0.16 * small.b) * (1 - 0.16 * saturate(band(tw.x, 0, 0.05, px / 1.2) + band(tw.y, 0, 0.05, px / 1.2)));
+        path = mix(path, float3(0.70, 0.66, 0.58), saturate((0.13 - abs(in + 0.13)) / px + 0.5)); path *= 1 - 0.35 * smoothstep(-2.0, -2.5, in); tar *= 1 - 0.30 * street * smoothstep(0.35, 0.0, in);
+        c = mix(c, path, walk); c = mix(c, tar, on); n = normalize(mix(n, sn, max(on, walk)));
+    }
     float d = dot(n, f.sun.xyz), s = d > 0 ? lit(i.w, fn, f, near, far) * drift(p, f, noise) : 0; float open = a.z * a.z * mix(1.0, 0.62, wild * (1 - rock));
     float3 amb = ambient(n) * mix(0.50, 1.12, open) * mix(1.0, 0.16, saturate(dug * 0.35 + deep * 1.3)); float3 to = f.eye.xyz - i.w; float r2 = dot(to, to); // your lamp, only underground
     amb += float3(1.0, 0.74, 0.46) * dug * (0.25 + deep) * (0.35 + 0.65 * saturate(dot(n, to / sqrt(r2 + 0.01)))) * 0.85 / (1.6 + r2 * 0.05);
@@ -151,14 +213,13 @@ fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2
 
 // ---- grass: made here, only around the camera ----
 struct G { float4 pos [[position]]; float3 w; half3 col; half up; };
-static float h1(uint2 p, uint s) { uint h = p.x * 0x9e3779b1u ^ p.y * 0x85ebca77u ^ s * 0xc2b2ae3du; h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15; return float(h >> 8) * 0x1p-24; }
 #define TUFT_GAP 0.82
 vertex G grass_v(uint id [[vertex_id]], uint n [[instance_id]], constant Frame &f [[buffer(1)]], const device float *h [[buffer(4)]], const device uchar *hole [[buffer(6)]], texture2d<float> land [[texture(2)]], texture2d<float> soil [[texture(3)]], texture2d<float> noise [[texture(5)]]) {
     G o; o.pos = 0; o.w = 0; o.col = 0; o.up = 0; int2 g = int2(n % TUFTS, n / TUFTS) - TUFTS / 2 + int2(floor(f.eye.xz / TUFT_GAP)); uint2 u = uint2(g + 100000); float2 p = (float2(g) + 0.1 + 0.8 * float2(h1(u, 1), h1(u, 2))) * TUFT_GAP;
     int2 c = int2((p + WORLD / 2) / CELL); if (any(c < 0) || any(c >= GRID - 1) || hole[c.y * GRID + c.x]) return o;
     float2 t = uv_of(p); float4 a = land.sample(smp, t, level(0)), b = soil.sample(smp, t, level(0)), v = noise.sample(rep, p / 73, level(0)) - 0.5; float away = distance(p, f.eye.xz), fit = 1 - smoothstep(TUFTS * TUFT_GAP * 0.30, TUFTS * TUFT_GAP * 0.48, away);
     float2 sl = (a.xy * 255 - 127.5) / 127; float room = saturate(1.6 - 3.2 * b.x) * saturate(1.5 - 1.6 * b.y) * smoothstep(0.30, 0.60, b.w) * (1 - smoothstep(0.30, 0.45, length(sl))) * (0.45 + 0.9 * saturate(v.g + 0.45)); if (h1(u, 3) > room * 1.15 || fit <= 0) return o;
-    int2 q = int2(floor((p + WORLD / 2) / CELL)); float2 r = fract((p + WORLD / 2) / CELL); float y00 = height(h, q), y10 = height(h, q + int2(1, 0)), y01 = height(h, q + int2(0, 1)), y11 = height(h, q + 1), y = mix(mix(y00, y10, r.x), mix(y01, y11, r.x), r.y); if (y < 0.5) return o;
+    int2 q = int2(floor((p + WORLD / 2) / CELL)); float2 r = fract((p + WORLD / 2) / CELL); float y00 = height(h, q), y10 = height(h, q + int2(1, 0)), y01 = height(h, q + int2(0, 1)), y11 = height(h, q + 1), y = mix(mix(y00, y10, r.x), mix(y01, y11, r.x), r.y); if (y < 0.5 || y > f.pal[P_TOP].w - 12) return o;
     uint blade = id / 9, k = id % 9; const uchar R[9] = {0, 1, 2, 2, 1, 3, 2, 3, 4}; uint z = R[k]; float turn = (float(blade) + h1(u, 4 + blade)) * 1.2566, tall = (0.34 + 0.42 * h1(u, 11 + blade)) * (0.75 + 0.9 * saturate(v.r + 0.5)) * fit, lean = 0.30 + 0.35 * h1(u, 17 + blade), up = z < 2 ? 0 : z < 4 ? 0.55 : 1, wide = (z == 4 ? 0 : z < 2 ? 0.035 : 0.045) * (z & 1 ? 1 : -1);
     float2 out = float2(cos(turn), sin(turn)); float wind = (sin(f.eye.w * 1.9 + p.x * 0.35 + p.y * 0.2) * 0.10 + 0.05 * sin(f.eye.w * 4.1 + p.x)) * up * up; float2 xz = p + out * (0.05 + lean * tall * up * up) + float2(-out.y, out.x) * wide * 1.6 + wind * float2(0.8, 0.5) * tall;
     o.w = float3(xz.x, y - 0.03 + tall * up * (1 - 0.22 * lean * up), xz.y); o.pos = f.vp * float4(o.w, 1); float dry = smoothstep(0.35, 0.80, saturate(b.z + 0.55 * v.g)); o.col = half3(mix(f.pal[P_LUSH].rgb * float3(0.95, 1.12, 0.8), f.pal[P_DRY].rgb, dry) * (0.50 + 0.85 * up) * (0.85 + 0.3 * h1(u, 23 + blade))); o.up = half(up); return o;

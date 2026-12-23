@@ -26,19 +26,28 @@ static float clear_view(const State *s, const Pose *p) {
         for (float t = .02f; t < .97f && ok; t += .02f) ok = mixf(eye[1], y, t) > dry(s, mixf(eye[0], x, t), mixf(eye[2], z, t)) + 2; seen += ok / 25.f; }
     return seen;
 }
-void cam_ready(State *s) { // first start, or a save from before this camera existed
-    Cam *c = &s->world.cam; if (c->mode) return;
-    const Site *t = &s->site; float x = t->harbour[0] + t->inland[0] * 70, z = t->harbour[1] + t->inland[1] * 70, best = -1, face = atan2f(t->inland[0], -t->inland[1]); c->mode = CAM_ABOVE;
-    for (int i = 0; i < 40; i++) { // from over the sea, looking at the town: the first direction that sees most of it
-        static const float YAW[8] = {.38f, .18f, .58f, -.05f, .80f, -.25f, -.45f, 1.0f}, HOW[5][2] = {{.25f, 300}, {.31f, 300}, {.38f, 290}, {.48f, 290}, {.62f, 280}};
-        Pose p = {.at = {x, dry(s, x, z), z}, .yaw = face + YAW[i % 8] * t->port, .tilt = HOW[i / 8][0], .dist = HOW[i / 8][1]}; float v = clear_view(s, &p); if (v > best + .12f) { best = v; c->goal = p; } if (best > .86f) break; }
-    c->now = c->prev = c->goal;
-}
-
 static void ray(const Pose *p, float cx, float cy, float eye[3], float dir[3]) { // through a point on the screen
     float pitch; orbit(p, eye, &pitch); float t = tanf(CAM_FOV / 2), sy = sinf(p->yaw), cz = cosf(p->yaw), sp = sinf(pitch), cp = cosf(pitch), x = cx * t, y = cy * t;
     dir[0] = sy * cp + cz * x - sy * sp * y; dir[1] = sp + cp * y; dir[2] = -cz * cp + sy * x + cz * sp * y;
     float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]); for (int a = 0; a < 3; a++) dir[a] /= l;
+}
+
+static int on_screen(const Pose *p, float x, float y, float z, float at[2]) { // where a place appears: the inverse of ray()
+    float eye[3], pitch; orbit(p, eye, &pitch); float t = tanf(CAM_FOV / 2), sy = sinf(p->yaw), cz = cosf(p->yaw), sp = sinf(pitch), cp = cosf(pitch), dx = x - eye[0], dy = y - eye[1], dz = z - eye[2], f = dx * sy * cp + dy * sp - dz * cz * cp;
+    if (f < 1) return 0;
+    at[0] = (dx * cz + dz * sy) / (f * t); at[1] = (-dx * sy * sp + dy * cp + dz * cz * sp) / (f * t); return 1;
+}
+void cam_ready(State *s) { // the first look at a new world: from over the sea, with the town, the port and the hills behind them in the picture
+    Cam *c = &s->world.cam; if (c->mode) return;
+    const Site *t = &s->site; const Yard *q = &s->town.port; float x = t->harbour[0] + t->inland[0] * 75, z = t->harbour[1] + t->inland[1] * 75, best = -1, face = atan2f(t->inland[0], -t->inland[1]); c->mode = CAM_ABOVE;
+    if (q->half > 0) { x += (q->x - x) * .34f; z += (q->z - z) * .34f; }
+    for (int i = 0; i < 40; i++) {
+        static const float YAW[8] = {.30f, .12f, .48f, -.08f, .68f, -.28f, -.48f, .90f}, HOW[5][2] = {{.25f, 330}, {.31f, 330}, {.38f, 320}, {.48f, 310}, {.62f, 300}};
+        Pose p = {.at = {x, dry(s, x, z), z}, .yaw = face + YAW[i % 8] * t->port, .tilt = HOW[i / 8][0], .dist = HOW[i / 8][1]}; float v = clear_view(s, &p) - .006f * i, at[2]; if (v < .3f) continue;
+        for (int e = -1; e <= 1 && q->half > 0; e++) if (on_screen(&p, q->x + q->ax * q->half * e, 5, q->z + q->az * q->half * e, at) && fabsf(at[0]) < 1.45f && at[1] > -.80f) v += .13f;
+        if (v > best) { best = v; c->goal = p; } }
+    if (best < 0) c->goal = (Pose){.at = {x, dry(s, x, z), z}, .yaw = face, .tilt = .9f, .dist = 420};
+    c->now = c->prev = c->goal;
 }
 
 int cam_pick(const State *s, float cx, float cy, float hit[3]) { // the land or sea under the cursor

@@ -16,6 +16,7 @@ void pt(B *b, V3 p, V3 n, uint32_t col, int mat, int extra) {
 }
 void begin(B *b, Mesh *m, int id, float far0, float far1, float far2, float far3) { *b = (B){.m = m, .o = &m->model[id], .lod = -1, .v0 = m->nv}; b->o->far[0] = far0; b->o->far[1] = far1; b->o->far[2] = far2; b->o->far[3] = far3; if ((uint32_t)id >= m->nmodel) m->nmodel = (uint32_t)id + 1; }
 void level(B *b) { if (b->lod >= 0) b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; b->lod++; b->v0 = b->m->nv; memset(table, 0, sizeof table); if (b->lod < MLOD) b->o->lod[b->lod] = (Span){b->m->nix, 0}; } // closes the last level, opens the next
+void fresh(B *b) { b->v0 = b->m->nv; memset(table, 0, sizeof table); }
 void end(B *b) { b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; }
 
 // ---- plants ----

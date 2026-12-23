@@ -19,7 +19,9 @@ void pt(B *, V3 p, V3 n, uint32_t col, int mat, int extra);
 void begin(B *, Mesh *, int id, float far0, float far1, float far2, float far3);
 void level(B *);
 void end(B *);
+void fresh(B *); // corners added from now on are never shared with earlier ones
 void built_build(Mesh *); // built.c
+
 static inline void tri(B *b, V3 p, V3 q, V3 r, uint32_t col, int mat) { V3 n = norm(cross(sub(q, p), sub(r, p))); pt(b, p, n, col, mat, b->extra); pt(b, q, n, col, mat, b->extra); pt(b, r, n, col, mat, b->extra); }
 static inline uint32_t gray(float v) { int k = (int)clampf(v * 128, 0, 255); return (uint32_t)(k << 16 | k << 8 | k); }
 static inline uint32_t warm(float v, float w) { int r = (int)clampf(v * 128 * (1 + w), 0, 255), g = (int)clampf(v * 128, 0, 255), l = (int)clampf(v * 128 * (1 - w * 1.6f), 0, 255); return (uint32_t)(r << 16 | g << 8 | l); } // w above 0 is yellower

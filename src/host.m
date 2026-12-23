@@ -32,7 +32,7 @@ static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "l
 static App *app; static View *view; static NSWindow *win; static NSTextField *hud; static CAMetalLayer *layer;
 static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts, ixs, statebuf, lists[3], landix; static Span land_lod[NLOD];
 static id<MTLRenderPipelineState> stage[NPIPE]; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow;
-static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail; static dispatch_semaphore_t inflight;
+static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads; static dispatch_semaphore_t inflight;
 static void *lib; static const GameApi *game; static State *st; static size_t st_cap = sizeof(State); static Mesh mesh;
 static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
 static uint32_t keys; static float look_x, look_y, zoom_in, cur_x, cur_y; static View3 eye3; static int captured; static FILE *rec; static char status[160];
@@ -95,7 +95,7 @@ static id<MTLTexture> picture(MTLPixelFormat f, NSUInteger size, const void *byt
 static void upload(void) { // after the world was rebuilt
     static _Float16 half[GRID * GRID]; for (int i = 0; i < GRID * GRID; i++) half[i] = (_Float16)st->h[0][i];
     if (game->build(st, &mesh)) fprintf(stderr, "game: ran out of vertices, scene is incomplete\n");
-    t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES); t_detail = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.detail, 4, YES);
+    t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES); t_detail = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.detail, 4, YES); t_roads = picture(MTLPixelFormatRGBA8Unorm, RMAP, st->roads, 4, YES);
     far_ready = 0; near_c.x = 1e9f;
 }
 static void new_world(uint32_t kind, uint32_t seed) { double t = now(); wait_idle(); game->start(st, kind, seed); upload(); snprintf(status, sizeof status, "world %u-%u in %.0f ms, %u things", kind, seed, (now() - t) * 1e3, st->ninst); printf("%s\n", status); }
@@ -174,7 +174,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     simd_float4x4 V = {{{r.x, u.x, -fwd.x, 0}, {r.y, u.y, -fwd.y, 0}, {r.z, u.z, -fwd.z, 0}, {-simd_dot(r, eye), -simd_dot(u, eye), simd_dot(fwd, eye), 1}}};
     simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
     static Frame F; simd_float3 sun = simd_normalize((simd_float3){.62f, .66f, .42f}); memcpy(F.pal, mesh.pal, sizeof F.pal);
-    F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, 0); F.fog.z = eye3.foot; F.fog.w = .00019f - .00008f * fminf(eye.y / 600, 1); // thinner air when you look down
+    F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, st->town.port.ax); F.fog.y = st->town.port.az; F.fog.z = eye3.foot; F.fog.w = .00019f - .00014f * fminf(fmaxf(eye.y - 60, 0) / 900, 1); // thinner air when you look down
     id<MTLCommandBuffer> cb = [queue commandBuffer]; uint32_t *list = lists[slot].contents; list[0] = st->cell[NPATCH * NPATCH]; listed = 1; // number 0: a copy that is not moved or turned
     // Shadows are only redrawn when you walk far enough or dig. Digging is always close, so the far one can wait.
     // On foot the sharp shadows sit around you; from above, around what you look at, wider as you climb.
@@ -186,17 +186,17 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     if (moved) { near_c = mid; F.fog.x = near_r / NEAR_R; F.shadow[0] = light(sun, mid, near_r, 260 + near_r); draw_shadow(cb, sm_near, F.shadow[0], eye, zoom, 1); }
     float sw = p->swing ? (p->swing + alpha) : 0, q = sw < SWING_HIT ? sw / SWING_HIT : 1 - (sw - SWING_HIT) / (SWING_LEN - SWING_HIT); q = fmaxf(q, 0);
     float tilt = .18f + (sw && sw < SWING_HIT ? .75f * sinf(q * 3.1416f) * (1 - q) : 0) - 1.15f * q * q, ct = cosf(tilt), stt = sinf(tilt), cz = cosf(.22f), sz = sinf(.22f);
-    simd_float3 hx = r * cz + u * sz, hy0 = u * cz - r * sz, hy = hy0 * ct - fwd * stt, hz = -fwd * ct - hy0 * stt, ho = eye + r * .46f + u * (-.44f - .02f * q) + fwd * (.72f + .10f * q);
+    simd_float3 hx = r * cz + u * sz, hy0 = u * cz - r * sz, hy = hy0 * ct - fwd * stt, hz = -fwd * ct - hy0 * stt, ho = eye + r * .46f + u * (-.44f - .02f * q - .75f * (1 - p->axe) * (1 - p->axe)) + fwd * (.72f + .10f * q);
     F.hand = (simd_float4x4){{simd_make_float4(hx, 0), simd_make_float4(hy, 0), simd_make_float4(hz, 0), simd_make_float4(ho, 1)}};
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new];
     d.colorAttachments[0].texture = msaa; d.colorAttachments[0].resolveTexture = pic; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
     d.depthAttachment.texture = depth; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = 0; d.depthAttachment.storeAction = MTLStoreActionDontCare;
     id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setVertexBytes:&F length:sizeof F atIndex:1]; [e setFragmentBytes:&F length:sizeof F atIndex:1];
-    id<MTLTexture> tex[7] = {sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 7)]; [e setVertexTextures:tex withRange:NSMakeRange(0, 7)]; [e setDepthStencilState:ds_on];
+    id<MTLTexture> tex[8] = {sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 8)]; [e setVertexTextures:tex withRange:NSMakeRange(0, 8)]; [e setDepthStencilState:ds_on];
     Eye k = look_from(F.vp, eye, zoom, 0); k.clear = 9 * (1 - eye3.foot); draw_world(e, &k, &tris);
     [e setRenderPipelineState:stage[PP_MODELS]];
     if (mesh.fx_count) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:fx_first(slot) vertexCount:mesh.fx_count instanceCount:1 baseInstance:0];
-    if (!p->fly && eye3.foot > .98f) { const Span *o = &mesh.model[mesh.hand].lod[0]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:o->count indexType:MTLIndexTypeUInt32 indexBuffer:ixs indexBufferOffset:o->first * 4 instanceCount:1 baseVertex:0 baseInstance:0]; }
+    if (!p->fly && eye3.foot > .98f && p->axe > 0) { const Span *o = &mesh.model[mesh.hand].lod[0]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:o->count indexType:MTLIndexTypeUInt32 indexBuffer:ixs indexBufferOffset:o->first * 4 instanceCount:1 baseVertex:0 baseInstance:0]; }
     if (eye3.foot > .5f || dist < 70) { [e setRenderPipelineState:stage[PP_GRASS]]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:45 instanceCount:TUFTS * TUFTS]; tris += TUFTS * TUFTS * 15; }
     [e setRenderPipelineState:stage[PP_WATER]]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
     [e setRenderPipelineState:stage[PP_SKY]]; [e setDepthStencilState:ds_sky]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding];
@@ -293,19 +293,28 @@ static void save_png(id<MTLTexture> t, NSString *path) {
     [t getBytes:r.bitmapData bytesPerRow:w * 4 fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0]; uint8_t *b = r.bitmapData; for (int i = 0; i < w * h; i++) { uint8_t x = b[i * 4]; b[i * 4] = b[i * 4 + 2]; b[i * 4 + 2] = x; }
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
 }
-// Pictures for checking the look. Places are metres inland from the harbour and to the right of it, so they work in every world.
-static const struct { const char *name; int foot; float in, side, yaw, tilt, dist; } SHOTS[] = {
-    {"above", 0, 0, 0, 0, 0, 0}, {"town", 0, 130, 0, -.5f, .62f, 150}, {"street", 0, 130, 10, .3f, .8f, 24}, {"wide", 0, 260, 0, -.6f, .50f, 900}, {"whole", 0, 0, 0, .2f, .9f, 2000},
-    {"cliff", 0, 330, 20, 0, .10f, 95}, {"walk", 1, 60, 6, 0, .02f, 0}, {"hill", 1, 330, 60, 2.8f, -.12f, 0}, {"beach", 1, 12, -60, .9f, .0f, 0}};
+// Pictures for checking the look. Places are metres forward and to the right of something every world has.
+enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP };
+static const struct { const char *name; int foot, by; float in, side, yaw, tilt, dist; } SHOTS[] = {
+    {"above", 0, BY_HARBOUR, 0, 0, 0, 0, 0}, {"town", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 150}, {"bay", 0, BY_HARBOUR, 40, 0, .5f, .20f, 420}, {"port", 0, BY_PORT, 10, 0, -.6f, .42f, 190}, {"quay", 1, BY_PORT, 4.5f, -60, 1.35f, .06f, 0}, {"mine", 0, BY_MINE, 18, 0, .5f, .48f, 120},
+    {"street", 1, BY_FRONT, 0, 5.8f, -.05f, .06f, 0}, {"avenue", 1, BY_AVENUE, 6, 1.6f, 0, .08f, 0}, {"beach", 1, BY_BEACH, 0, 0, 1.75f, .03f, 0}, {"pier", 1, BY_HARBOUR, -2, 0, 2.6f, .04f, 0}, {"walk", 1, BY_MINE, -120, 40, 2.6f, .02f, 0},
+    {"cliff", 0, BY_MINE, 30, 0, 0, .12f, 110}, {"hill", 1, BY_TOP, 0, 0, 3.1416f, -.16f, 0}, {"wide", 0, BY_HARBOUR, 260, 0, -.6f, .50f, 900}, {"whole", 0, BY_MIDDLE, 0, 0, .2f, .9f, 2000}};
+static void by(int what, float *x, float *z, float *fx, float *fz) { // the place, and which way is forward
+    const Site *q = &st->site; const Town *t = &st->town; const Yard *y = what == BY_PORT ? &t->port : &t->mine; *x = q->harbour[0]; *z = q->harbour[1]; *fx = q->inland[0]; *fz = q->inland[1];
+    #define UP(x, z) st->h[(int)(((z) + WORLD / 2) / CELL)][(int)(((x) + WORLD / 2) / CELL)]
+    if (what == BY_BEACH && t->nway) { const Way *a = &t->way[0]; int e = a->n / 2; float most = 0; for (int i = 4; i < a->n - 4; i++) { float d = hypotf(a->x[i] - t->port.x, a->z[i] - t->port.z); if (d < 190 && d > most) { most = d; e = i; } } *x = a->x[e]; *z = a->z[e]; for (int k = 0; k < 60 && UP(*x, *z) > 1.3f; k++) { *x -= *fx; *z -= *fz; } return; }
+    if (what == BY_TOP) { float a = q->harbour[0] - t->top.x, b = q->harbour[1] - t->top.z, l = hypotf(a, b) + 1e-6f, y0 = UP(t->top.x, t->top.z); *x = t->top.x; *z = t->top.z; *fx = -a / l; *fz = -b / l; for (int k = 0; k < 160 && UP(*x - *fx * 3, *z - *fz * 3) > y0 - 7; k++) { float gap = 99; for (int i = 0; i < st->nblocks && k > 24; i++) gap = fminf(gap, hypotf(*x - st->blocks[i].x, *z - st->blocks[i].z) - fmaxf(st->blocks[i].hw, st->blocks[i].hd)); if (gap < 14 && k > 24) break; *x -= *fx; *z -= *fz; } return; } // the edge of the hill, facing the town
+    if (what == BY_MIDDLE) *x = *z = 0; else if ((what == BY_PORT || what == BY_MINE) && y->half > 0) { *x = y->x; *z = y->z; *fx = -y->ox; *fz = -y->oz; }
+    else if (what == BY_FRONT || what == BY_AVENUE) for (int k = 0; k < t->nway; k++) { const Way *a = &t->way[k]; if (what == BY_FRONT ? k == 0 : a->hw > 5) { int e = what == BY_FRONT ? a->n * 3 / 5 : 1; if (e > a->n - 2) return; float u = a->x[e + 1] - a->x[e], v = a->z[e + 1] - a->z[e], l = hypotf(u, v) + 1e-6f; *x = a->x[e]; *z = a->z[e]; *fx = u / l; *fz = v / l; return; } }
+}
 static double shoot(id<MTLTexture> t, int n, double *worst_g) { // average GPU time of n frames
     double g = 0; *worst_g = 0; for (int k = 0; k < n + 8; k++) { @autoreleasepool { sync_world(); id<MTLCommandBuffer> cb = render(t, 1, 12 + k / 60.f, nil); [cb commit]; [cb waitUntilCompleted]; if (cb.error) { fprintf(stderr, "GPU: %s\n", cb.error.localizedDescription.UTF8String); exit(1); }
         double ms = (cb.GPUEndTime - cb.GPUStartTime) * 1e3; if (k >= 8) { g += ms / n; *worst_g = fmax(*worst_g, ms); } usleep(6000); } }
     return g;
 }
 static void shots(NSString *dir, const char *only, id<MTLTexture> t, const char *prefix) {
-    const Site *q = &st->site; const float fx = q->inland[0], fz = q->inland[1], face = atan2f(fx, -fz);
     for (unsigned i = 0; i < sizeof SHOTS / sizeof *SHOTS; i++) { if (*only && !strstr(only, SHOTS[i].name)) continue;
-        float x = q->harbour[0] + fx * SHOTS[i].in - fz * SHOTS[i].side, z = q->harbour[1] + fz * SHOTS[i].in + fx * SHOTS[i].side, yaw = face + SHOTS[i].yaw; if (!strcmp(SHOTS[i].name, "whole")) x = z = 0;
+        float x, z, fx, fz; by(SHOTS[i].by, &x, &z, &fx, &fz); x += fx * SHOTS[i].in - fz * SHOTS[i].side; z += fz * SHOTS[i].in + fx * SHOTS[i].side; const float yaw = atan2f(fx, -fz) + SHOTS[i].yaw;
         if (!i) { st->world.cam = (Cam){0}; Input none = {0}; game->tick(st, &none); } // what you see when a new game opens
         else if (SHOTS[i].foot) game->place(st, x, z, yaw, SHOTS[i].tilt);
         else { Cam *c = &st->world.cam; c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, 0, z}, .yaw = yaw, .tilt = SHOTS[i].tilt, .dist = SHOTS[i].dist}; c->now = c->prev = c->goal; Input none = {0}; for (int k = 0; k < 240; k++) game->tick(st, &none); }

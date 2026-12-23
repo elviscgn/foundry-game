@@ -37,9 +37,10 @@ static int room(const State *s, float x, float y, float z, float dx, float dz) {
     return 1;
 }
 
+static void push_out(const State *s, float *x, float *z);
 void player_place(State *s, float x, float z, float yaw, float pitch) {
-    Player *p = &s->player;
-    p->pos[0] = x; p->pos[2] = z; p->pos[1] = floor_at(s, x, z, 100);
+    Player *p = &s->player; push_out(s, &x, &z);
+    p->pos[0] = x; p->pos[2] = z; p->pos[1] = floor_at(s, x, z, fmaxf(ground_at(s, x, z), 0) + 100); // look down from above whatever is there, however high
     memcpy(p->prev, p->pos, sizeof p->pos);
     p->yaw = yaw; p->pitch = pitch; p->vy = p->vel[0] = p->vel[1] = 0; p->fly = p->sprint = 0;
     cam_ready(s); Cam *c = &s->world.cam; c->mode = CAM_FOOT; c->now.foot = c->prev.foot = 1;
@@ -56,7 +57,7 @@ static void start(State *s, uint32_t kind, uint32_t seed) {
     const Site *t = &s->site; player_place(s, t->harbour[0] + t->inland[0] * 40, t->harbour[1] + t->inland[1] * 40, atan2f(t->inland[0], -t->inland[1]), -.05f); s->world.cam = (Cam){0}; cam_ready(s); // you start above
 }
 static int build(State *s, Mesh *m) {
-    models_build(m); palette(s->world.kind, m->pal); m->half = m->used = m->ndug = m->fx_count = 0; memset(m->col, 0, sizeof m->col); return m->nv + 1 >= dyn_first(0) || m->nix + 1 >= ICAP;
+    models_build(m); works_build(m, s); palette(s->world.kind, m->pal); m->half = m->used = m->ndug = m->fx_count = 0; memset(m->col, 0, sizeof m->col); return m->nv + 1 >= dyn_first(0) || m->nix + 1 >= ICAP;
 }
 
 static void push_out(const State *s, float *x, float *z) {
@@ -141,7 +142,9 @@ static void walk(State *s, const Input *in, uint32_t hit) {
     p->pos[0] = fminf(fmaxf(x, -lim), lim); p->pos[2] = fminf(fmaxf(z, -lim), lim); p->pos[1] = y;
 
     // Pickaxe: hold to keep swinging, the hit lands partway through.
-    if (p->swing || (k & K_DIG)) p->swing++;
+    if (p->swing || (k & K_DIG)) { p->swing++; p->rest = 3 * TICK_HZ; }
+    if (p->rest) p->rest--;
+    p->axe = clampf(p->axe + (p->rest ? 7 : -3) * dt, 0, 1);
     if (p->swing == SWING_HIT) {
         float cp = cosf(p->pitch), eye[3] = {p->pos[0], y + 1.68f, p->pos[2]}, dir[3] = {sinf(p->yaw) * cp, sinf(p->pitch), -cosf(p->yaw) * cp};
         dig_strike(s, eye, dir, p->admin ? 2.6f : 1.15f);
