@@ -4,7 +4,7 @@
 #include <stddef.h>
 
 typedef struct { float p[3]; int8_t n[4]; uint8_t c[4]; } Vtx; // n[3]: material, c[3]: wind sway
-enum { MAT_SOLID, MAT_GRASS, MAT_CLOUD, MAT_FAR };
+enum { MAT_SOLID, MAT_GRASS, MAT_CLOUD, MAT_FAR, MAT_LAND }; // land: n is the smooth normal, c is {track distance / 8 m, red soil, unused, unused}
 
 typedef struct { float lo[3], hi[3]; uint32_t first, count, dfirst, dcount; } Chunk; // d*: grass, near only
 

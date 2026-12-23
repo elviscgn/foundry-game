@@ -301,19 +301,10 @@ static void distant(Mesh *m) {
 }
 
 // ---- assembling ----
-static Col ground_col(float x, float z, V3 n, float y, int i, int j, int half) {
-    float r = rnd(i * 2 + half, j, 50), wob = fbm(x * .05f, z * .05f, 51);
-    Col sand = blend(0xf0d9a2, 0xe6c88a, r), grass = blend(blend(0x7fae3c, 0x97b945, r), 0x568f3a, sat(wob + .3f)), red = blend(0xcf4f2a, 0xe0653a, r), dirt = blend(0xc98a55, 0xbd7a48, r);
-    float redness = fmaxf(smooth(.88f, .8f, n.y), smooth(.15f, .4f, wob + .75f * smooth(52, 26, hill_dist(x, z)) - .1f));
-    if (y > 38 && n.y > .84f) redness = fminf(redness, .35f + wob);
-    float g = mine_dist(x, z); redness = fmaxf(redness, smooth(13, 8, g));
-    Col c = redness > .5f ? red : grass;
-    if (redness > .5f && n.y < .8f) c = shade(c, .9f + .08f * sinf(y * .9f)); // rock layers
-    if (y < 1.75f + .5f * wob) c = sand;
-    if (y < .12f) c = blend(sand, 0xbfa06a, .7f);
-    if (y < -1) c = blend(0xbfa06a, 0x3f8f8a, (-1 - y) / 6);
-    if (y > .8f && path_dist(x, z) < 1.7f + .8f * r) c = dirt;
-    return c;
+// How much red earth shows through on level ground: over .5 is bare. The shader colours the land from this.
+static float red_soil(float x, float z) {
+    float wob = fbm(x * .05f, z * .05f, 51);
+    return sat(fmaxf(.5f + .9f * (wob + .75f * smooth(52, 26, hill_dist(x, z)) - .375f), smooth(14, 8, mine_dist(x, z))));
 }
 
 int world_build(State *s, Mesh *m) {
@@ -339,16 +330,21 @@ int world_build(State *s, Mesh *m) {
         rocks[nr++] = (Thing){x, z, rnd(i, 3, 120) * 6.28f, .5f + 2 * rnd(i, 4, 120) * rnd(i, 5, 120), (uint32_t)i};
     }
     int full = 0; const float CS = WORLD / NCHUNK; const int CN = (GRID - 1) / NCHUNK;
+    static V3 LN[GRID][GRID]; static Col LC[GRID][GRID]; // scratch, refilled every build
+    for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) {
+        int l = i ? i - 1 : 0, r = i < GRID - 1 ? i + 1 : i, u = j ? j - 1 : 0, d = j < GRID - 1 ? j + 1 : j; float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2;
+        LN[j][i] = norm(v3((s->h[j][l] - s->h[j][r]) / ((r - l) * CELL), 1, (s->h[u][i] - s->h[d][i]) / ((d - u) * CELL)));
+        LC[j][i] = s->h[j][i] < -5 ? 0 : (Col)(sat(path_dist(x, z) / 8) * 255) << 16 | (Col)(red_soil(x, z) * 255) << 8;
+    }
     for (int cj = 0; cj < NCHUNK; cj++) for (int ci = 0; ci < NCHUNK; ci++) {
         Chunk *c = &m->chunk[m->nchunk]; B b = at(m, 0, 0, 0, 0, 1); c->first = m->nv;
         for (int j = cj * CN; j < (cj + 1) * CN; j++) for (int i = ci * CN; i < (ci + 1) * CN; i++) {
-            V3 p[4]; float top = -99;
-            for (int k = 0; k < 4; k++) { int u = i + (k & 1), w = j + (k >> 1); p[k] = v3(u * CELL - WORLD / 2, s->h[w][u], w * CELL - WORLD / 2); top = fmaxf(top, p[k].y); }
+            b.mat = MAT_LAND; V3 p[4], nrm[4]; Col soil[4]; float top = -99;
+            for (int k = 0; k < 4; k++) { int u = i + (k & 1), w = j + (k >> 1); nrm[k] = LN[w][u]; soil[k] = LC[w][u]; p[k] = v3(u * CELL - WORLD / 2, s->h[w][u], w * CELL - WORLD / 2); top = fmaxf(top, p[k].y); }
             if (top < -5) continue; // the water hides it
             static const uint8_t D[2][2][3] = {{{0, 2, 1}, {1, 2, 3}}, {{0, 3, 1}, {0, 2, 3}}};
             for (int h = 0; h < 2; h++) {
-                const uint8_t *t = D[(i + j) & 1][h]; V3 q = p[t[0]], r = p[t[1]], v = p[t[2]], n = norm(cross(sub(r, q), sub(v, q))), o = mul(add(add(q, r), v), 1 / 3.f);
-                Col k = ground_col(o.x, o.z, n, o.y, i, j, h); tri_n(&b, q, r, v, n, k, k, k, 0, 0, 0);
+                const uint8_t *t = D[(i + j) & 1][h]; for (int a = 0; a < 3; a++) put(&b, p[t[a]], nrm[t[a]], soil[t[a]], 0);
             }
         }
         float x0 = ci * CS - WORLD / 2, z0 = cj * CS - WORLD / 2;
@@ -366,7 +362,7 @@ int world_build(State *s, Mesh *m) {
             int gi = ci * 62 + i, gj = cj * 62 + j; float x = x0 + (i + rnd(gi, gj, 130)) * CS / 62, z = z0 + (j + rnd(gi, gj, 131)) * CS / 62, y = ground_at(s, x, z);
             if (y < 2.1f || fbm(x * .07f, z * .07f, 132) < -.12f || path_dist(x, z) < 2.6f) continue;
             float e = .5f; V3 n = norm(v3(ground_at(s, x - e, z) - ground_at(s, x + e, z), 2 * e, ground_at(s, x, z - e) - ground_at(s, x, z + e)));
-            if (n.y < .86f || ground_col(x, z, n, y, gi, gj, 0) >> 16 > 0xa0) continue;
+            if (n.y < .86f || red_soil(x, z) > .47f) continue;
             Col k = blend(0x669f38, 0xa3c04c, rnd(gi, gj, 133));
             for (int q = 0; q < 4; q++) { float a = 6.28f * (q / 4.f + rnd(gi, gj, 134 + q)), hh = .28f + .34f * rnd(gi, gj, 140 + q), w = .06f, lx = cosf(a) * .2f, lz = sinf(a) * .2f; V3 o = v3(x + lx * .5f, y - .05f, z + lz * .5f);
                 tri_n(&b, add(o, v3(-lz * w * 5, 0, lx * w * 5)), add(o, v3(lz * w * 5, 0, -lx * w * 5)), add(o, v3(lx, hh, lz)), v3(0, 1, 0), shade(k, .72f), shade(k, .72f), shade(k, 1.1f), 0, 0, .35f); }

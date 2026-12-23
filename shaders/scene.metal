@@ -4,7 +4,7 @@ using namespace metal;
 struct Vtx { packed_float3 p; packed_char4 n; packed_uchar4 c; };
 struct Frame {
     float4x4 vp, shadow[2], inv; // shadow: 0 near, 1 whole island
-    float4 eye, sun, fog;        // eye.w time, fog.w density
+    float4 eye, sun, fog;        // eye.w time, sun.w land look 1-4, fog.w density
 };
 struct V { float4 pos [[position]]; float3 w; float3 n; float3 col; float mat [[flat]]; };
 
@@ -54,12 +54,58 @@ static float lit(float3 w, float3 n, constant Frame &f, depth2d<float> near, dep
 vertex V scene_v(uint id [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]]) {
     Vtx i = v[id]; float4 c = float4(uchar4(i.c)) / 255; float3 p = sway(float3(i.p), c.a, f.eye.w); V o;
     int m = i.n.w;
-    if (m == 1) p.y -= smoothstep(50.0, 85.0, distance(p, f.eye.xyz)) * 0.75; // grass sinks away, never pops
-    o.w = p; o.pos = f.vp * float4(p, 1); o.n = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127; o.col = lin(c.rgb); o.mat = m;
+    if (m == 1) p.y -= smoothstep(50.0, 85.0, distance(p, f.eye.xyz)) * 0.75;
+    if (m == 4) p = float3(i.p); // grass sinks away, never pops
+    o.w = p; o.pos = f.vp * float4(p, 1); o.n = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127; o.col = m == 4 ? c.rgb : lin(c.rgb); o.mat = m;
     return o;
 }
+// ---- the land, coloured per pixel so no edge has to follow a triangle ----
+static float h2(int2 p) { uint h = uint(p.x) * 0x9e3779b1u ^ uint(p.y) * 0x85ebca77u; h ^= h >> 15; h *= 0xc2b2ae3du; h ^= h >> 13; return float(h >> 8) * 0x1p-24; }
+static float vn(float2 p) { int2 i = int2(floor(p)); float2 u = fract(p); u = u * u * (3 - 2 * u); return mix(mix(h2(i), h2(i + int2(1, 0)), u.x), mix(h2(i + int2(0, 1)), h2(i + int2(1, 1)), u.x), u.y) * 2 - 1; }
+static float over(float x, float edge, float soft) { float w = max(fwidth(x), 1e-5) * 0.7 + soft; return smoothstep(edge - w, edge + w, x); }
+static float3 hex(uint c) { return lin(float3(c >> 16, c >> 8 & 255, c & 255) / 255); }
+
+static float3 land(V i, constant Frame &f, depth2d<float> near, depth2d<float> far) {
+    int look = int(f.sun.w); float3 sn = normalize(i.n), fn = normalize(cross(dfdx(i.w), dfdy(i.w)));
+    if (dot(fn, sn) < 0) fn = -fn;
+    float y = i.w.y, path = i.col.r * 8, soil = i.col.g; float2 p = i.w.xz;
+    float a = vn(p * 0.55), b = vn(p * 0.09 + 7), soft = look == 3 ? 0.035 : 0;
+    float rock = over(-sn.y + a * 0.035, -0.80, soft), bare = over(soil + a * 0.03, 0.5, soft * 0.8);
+    float sand = 1 - over(y + a * 0.10 + b * 0.35, 1.75, soft * 3), track = (1 - over(path + a * 0.35, 2.0, soft * 5)) * over(y, 0.9, 0.1);
+    float wet = 1 - over(y + a * 0.05, 0.22, 0.05 + soft);
+    float3 n = sn, cg, cr, cc, cs, ct; // grass, red soil, cliff, sand, track
+    if (look == 1) { // calm: a few big flat colours, sharp edges only on cliffs
+        cg = mix(hex(0x6fa53a), hex(0x86b544), over(b, 0.05, 0)); cr = hex(0xd9592f); cs = hex(0xf0d79c); ct = hex(0xcf8d58);
+        cc = hex(0xcc4e2b); n = normalize(mix(sn, fn, rock));
+    } else if (look == 2) { // canyon: layered stone, drier land
+        cg = mix(hex(0x74963a), hex(0xa9a944), over(b + a * 0.12, 0.10, 0.02)); cr = hex(0xcb5a33); cs = hex(0xeed09a); ct = hex(0xc98552);
+        float l = y * 0.30 + 0.55 * sin(y * 0.47) + vn(p * 0.035) * 1.1 + a * 0.08, k = floor(l), t = l - k; const uint C[5] = {0xb9492e, 0xcf6239, 0xc2532f, 0xe39a63, 0xa03d2a};
+        int q = int(k) % 5; q += q < 0 ? 5 : 0; float w = max(fwidth(l), 1e-4); cc = mix(hex(C[q]), hex(C[(q + 1) % 5]), smoothstep(1 - min(w, 1.0), 1.0, t));
+        cc = mix(cc, hex(0xc65a36), saturate(w * 1.5 - 0.5)); cc *= 1 - 0.22 * smoothstep(0.80, 0.98, t) * saturate(1 - w * 2); n = normalize(mix(sn, fn, rock * 0.85));
+    } else if (look == 3) { // painted: soft light, brushed colour
+        float br = vn(float2(p.x * 1.7 + p.y * 0.5, p.y * 0.35 - p.x * 0.1)); 
+        cg = mix(hex(0x4f9a4a), hex(0xb5c64f), smoothstep(-0.7, 0.8, b + 0.22 * br)); cr = mix(hex(0xc9533a), hex(0xe98a55), 0.5 + 0.5 * br); cs = mix(hex(0xf3dcae), hex(0xe9c08a), 0.5 + 0.4 * b + 0.1 * br); ct = mix(hex(0xc98760), hex(0xdba271), 0.5 + 0.5 * br);
+        float st = vn(float2((p.x + p.y) * 0.8, y * 0.10)) * 0.6 + vn(float2((p.x - p.y) * 0.35, y * 0.06 + 9)) * 0.6;
+        cc = mix(hex(0x9c3f45), hex(0xee8a55), smoothstep(-0.8, 0.8, st + (y - 25) * 0.018));
+    } else { // map: height bands with contour lines
+        float l = y / 3.0, e = fwidth(l), k = floor(l + 0.5), t = saturate((k * 3 - 2) / 46);
+        float3 low = hex(0x7fb069), mid = hex(0xe0b25c), top = hex(0xc4472b); cg = t < 0.35 ? mix(low, mid, t / 0.35) : mix(mid, top, (t - 0.35) / 0.65);
+        cr = mix(cg, hex(0xd9623a), 0.6); cc = cg * 0.86; cs = hex(0xf6e3b4); ct = hex(0xf3ead2); n = normalize(mix(sn, fn, 0.0));
+        float d = abs(fract(l) - 0.5), line = (1 - smoothstep(0.0, 1.6 * e + 0.004, d)) * saturate(1.2 - e * 2.5) * over(y, 2.2, 0.1); bool bold = (int(floor(l)) % 5) == 4;
+        float3 ink = hex(0x5a2a22); cg = mix(cg, ink, line * (bold ? 0.85 : 0.40)); cr = mix(cr, ink, line * 0.4); cc = mix(cc, ink, line * (bold ? 0.85 : 0.40));
+    }
+    float3 c = mix(cg, cr, bare); c = mix(c, cc, rock); c = mix(c, cs, sand); c = mix(c, ct, track * (1 - sand * 0.6)); c *= 1 - 0.28 * wet;
+    c = mix(c, hex(0x3f8f8a), saturate((-1 - y) / 6));
+    float d = dot(n, f.sun.xyz), s = d > 0 ? lit(i.w, look == 3 ? sn : fn, f, near, far) : 0;
+    float l = saturate(d); if (look == 4) l = l > 0.62 ? 0.80 : l > 0.30 ? 0.52 : 0.18;
+    float3 amb = mix(AMB_DN, AMB_UP, n.y * 0.5 + 0.5); if (look == 3) amb = amb * 1.15 + float3(0.05, 0.02, 0.07);
+    return c * (SUN * l * s + amb);
+}
+
 fragment float4 scene_f(V i [[stage_in]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]]) {
+    if (i.mat > 3.5) return float4(tone(haze(land(i, f, near, far), i.w, f, 1)), 1);
     float3 n = normalize(i.n), c;
+    if (i.mat > 0.5 && i.mat < 1.5) { int k = int(f.sun.w); i.col *= k == 2 ? float3(1.15, 0.92, 0.9) : k == 4 ? float3(0.95, 1.05, 1.5) : float3(1); } // tufts match the land
     float d = dot(n, f.sun.xyz);
     if (i.mat > 1.5) { // clouds and far scenery: no shadows
         bool cloud = i.mat < 2.5; float l = cloud ? saturate(d * 0.5 + 0.55) : saturate(d);

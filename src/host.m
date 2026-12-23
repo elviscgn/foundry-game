@@ -32,7 +32,8 @@ static void *lib; static const GameApi *game; static State *st; static size_t st
 static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
 static uint32_t keys; static float look_x, look_y; static int captured; static FILE *rec; static char status[160];
 static simd_float3 near_c = {1e9f, 0, 0}; static int far_ready; static uint32_t tris;
-static double acc, last_t, stat_t, worst, cpu_sum; static int frames, late; static _Atomic(double) gpu_ms; static double run_for, bench_t0;
+static double acc, last_t, stat_t, worst, cpu_sum; static int frames, late; static _Atomic(double) gpu_ms; static double run_for, bench_t0; static int look = 2;
+static const char *LOOKS[] = {"", "1 Calm", "2 Canyon", "3 Painted", "4 Map"};
 static float *samples; static int nsamples;
 
 static int load_shaders(void) {
@@ -120,7 +121,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     simd_float4x4 V = {{{r.x, u.x, -fwd.x, 0}, {r.y, u.y, -fwd.y, 0}, {r.z, u.z, -fwd.z, 0}, {-simd_dot(r, eye), -simd_dot(u, eye), simd_dot(fwd, eye), 1}}};
     simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
     static Frame F; simd_float3 sun = simd_normalize((simd_float3){.62f, .66f, .42f});
-    F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, 0); F.fog = (simd_float4){0, 0, 0, .00040f};
+    F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, look); F.fog = (simd_float4){0, 0, 0, .00040f};
     id<MTLCommandBuffer> cb = [queue commandBuffer];
     // Nothing in the world moves yet, so shadows are only redrawn when you walk far enough.
     if (!far_ready) { F.shadow[1] = light(sun, (simd_float3){0, 0, 0}, FAR_R, 600); draw_shadow(cb, sm_far, F.shadow[1]); far_ready = 1; }
@@ -153,7 +154,7 @@ static int cmpf(const void *a, const void *b) { float x = *(float *)a, y = *(flo
 - (void)mouseMoved:(NSEvent *)e { if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
 - (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
 static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 5: return K_ADMIN; } return 0; }
-- (void)keyDown:(NSEvent *)e { if (e.keyCode == 53) { [self capture:0]; return; } keys |= bit(e.keyCode); }
+- (void)keyDown:(NSEvent *)e { if (e.keyCode == 53) { [self capture:0]; return; } if (e.keyCode >= 18 && e.keyCode <= 21) look = e.keyCode - 17; keys |= bit(e.keyCode); }
 - (void)keyUp:(NSEvent *)e { keys &= ~bit(e.keyCode); }
 - (void)flagsChanged:(NSEvent *)e { keys &= ~(K_RUN | K_DOWN); if (e.modifierFlags & NSEventModifierFlagShift) keys |= K_DOWN; if (e.modifierFlags & NSEventModifierFlagControl) keys |= K_RUN; }
 @end
@@ -193,7 +194,7 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     if (t - stat_t >= .5) {
         if (rec) fflush(rec); // so a crash can still be replayed
         static const char *th[] = {"cool", "warm", "HOT", "CRITICAL"};
-        hud.stringValue = [NSString stringWithFormat:@"%.0f fps   worst frame %.1f ms   GPU %.1f ms   CPU %.2f ms   %.0fk triangles   Mac: %s\n%s\n%s", frames / (t - stat_t), worst * 1e3, (double)gpu_ms, cpu_sum / frames * 1e3, tris / 1e3, th[NSProcessInfo.processInfo.thermalState & 3], status, captured ? st->player.admin ? "ADMIN: double-tap space to fly, space up, shift down, G to leave" : "WASD walk, double-tap W or ctrl sprint, shift sneak, space jump, G admin mode" : "click to look around"];
+        hud.stringValue = [NSString stringWithFormat:@"%.0f fps   worst frame %.1f ms   GPU %.1f ms   CPU %.2f ms   %.0fk triangles   Mac: %s\nland look: %s (press 1-4)   %s\n%s", frames / (t - stat_t), worst * 1e3, (double)gpu_ms, cpu_sum / frames * 1e3, tris / 1e3, th[NSProcessInfo.processInfo.thermalState & 3], LOOKS[look], status, captured ? st->player.admin ? "ADMIN: double-tap space to fly, space up, shift down, G to leave" : "WASD walk, double-tap W or ctrl sprint, shift sneak, space jump, G admin mode" : "click to look around"];
         stat_t = t; frames = late = 0; worst = cpu_sum = 0;
     }
 }
@@ -224,6 +225,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     sm_near = target(MTLPixelFormatDepth16Unorm, 2048, 2048, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); sm_far = target(MTLPixelFormatDepth16Unorm, 4096, 4096, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
     if (!load_shaders() || !load_game()) return 1;
     t_src = newest_src();
+    if (getenv("LOOK")) look = atoi(getenv("LOOK")) < 1 || atoi(getenv("LOOK")) > 4 ? 1 : atoi(getenv("LOOK"));
     if (!strcmp(mode, "--shots")) { // pictures without opening a window
         NSString *dir = @(*arg ? arg : "build/shots"); [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
         id<MTLTexture> t = target(MTLPixelFormatBGRA8Unorm_sRGB, 1920, 1200, 1, MTLStorageModeShared, MTLTextureUsageRenderTarget);

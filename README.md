@@ -12,6 +12,7 @@ Run it: `./play`
 | Shift | Sneak |
 | G | Admin mode on/off |
 | Double-tap Space (admin) | Fly on/off. Space up, Shift down, sprint to go fast |
+| 1, 2, 3, 4 | Switch the land look: Calm, Canyon, Painted, Map |
 | Cmd-F, Cmd-Q | Full screen, quit |
 
 - Edit `src/game.c`, `src/world.c` or `shaders/scene.metal` while it runs and it changes live.
