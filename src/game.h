@@ -68,7 +68,7 @@ typedef struct { float plane[5][4]; int planes; float eye[3], zoom; int shadow; 
 
 typedef struct {
     Vtx *v; uint32_t *ix; uint32_t nv, nix;                     // models
-    Model model[MODELS]; uint32_t nmodel;
+    Model model[MODELS]; uint32_t nmodel, hand;                 // hand: the pickaxe
     uint32_t fx_count, half, used, ndug; uint16_t dug[BX * BX]; Span col[BX * BX]; // dug land, by 8 m column
     uint8_t noise[NOISE][NOISE][4]; float pal[PALETTE][4];
 } Mesh;
@@ -77,7 +77,7 @@ typedef struct {
 typedef struct { float x, z; } Pt;
 typedef struct { float harbour[2], inland[2], plain[2]; } Site;
 typedef struct { float x, z, hw, hd, c, s, top; } Block;        // a building you can't walk through
-typedef struct { float x0, z0, x1, z1, hw, y; } Deck;           // a pier or bridge you can walk on
+typedef struct { float x0, z0, x1, z1, hw, y0, y1; } Deck;           // a pier or bridge you can walk on
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
 enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 #define MAX_BLOCKS 400
@@ -91,7 +91,8 @@ typedef struct {
     uint8_t land[GRID][GRID][4];               // slope x, slope z, light from the sky, jungle
     uint8_t soil[GRID][GRID][4];               // sand, bare soil, dryness, distance to a road (8 m)
     Inst inst[MAX_INST]; uint16_t what[MAX_INST]; uint32_t ninst, cell[NPATCH * NPATCH + 2]; // sorted by patch; the last range is far scenery
-    float low[NPATCH][NPATCH], high[NPATCH][NPATCH], err[NPATCH][NPATCH][NLOD]; uint8_t opened[NPATCH][NPATCH];
+    float low[NPATCH][NPATCH], high[NPATCH][NPATCH], peak[NPATCH][NPATCH], // peak: of the land alone
+         err[NPATCH][NPATCH][NLOD]; uint8_t opened[NPATCH][NPATCH];
     Block blocks[MAX_BLOCKS]; int nblocks; Deck decks[MAX_DECKS]; int ndecks;
     Site site;
     uint16_t brick[BY][BX][BX];                // 0: untouched
@@ -117,6 +118,7 @@ const GameApi *game_api(void);
 void shape_land(State *);
 void world_make(State *);
 void models_build(Mesh *);
+void palette(uint32_t kind, float out[PALETTE][4]);
 void scene_ready(State *);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 extern const char *const LAND_NAME[LANDS];

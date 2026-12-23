@@ -1,10 +1,7 @@
 // Player movement. All state lives in State; nothing here may keep static data.
 #include "game.h"
-#include <math.h>
+#include "noise.h"
 #include <string.h>
-
-int world_build(State *, Mesh *);
-void world_heights(State *);
 
 float ground_at(const State *s, float x, float z) {
     float u = (x + WORLD / 2) / CELL, w = (z + WORLD / 2) / CELL;
@@ -16,10 +13,12 @@ float ground_at(const State *s, float x, float z) {
     return u + w < 1 ? a + (b - a) * u + (c - a) * w : d + (c - d) * (1 - u) + (b - d) * (1 - w);
 }
 
-#define PIER_X0 -8.0f
-#define PIER_X1 47.0f
-#define PIER_Z -5.0f
-#define PIER_Y 1.7f
+// The highest deck of a pier or bridge under your feet, or -1000.
+static float deck_at(const State *s, float x, float z, float feet) {
+    float best = -1000; for (int i = 0; i < s->ndecks; i++) { const Deck *d = &s->decks[i]; float dx = d->x1 - d->x0, dz = d->z1 - d->z0, l = hypotf(dx, dz) + 1e-6f, t = ((x - d->x0) * dx + (z - d->z0) * dz) / (l * l), off = fabsf((x - d->x0) * dz - (z - d->z0) * dx) / l, y = mixf(d->y0, d->y1, clampf(t, 0, 1));
+        if (t >= -.3f / l && t <= 1 + .3f / l && off < d->hw && feet > y - .6f) best = fmaxf(best, y); }
+    return best;
+}
 // The floor under a point, looking down from knee height. 1000 means solid there: a wall.
 static float floor_at(const State *s, float x, float z, float feet) {
     float g = ground_at(s, x, z), y = feet + 0.6f;
@@ -28,14 +27,13 @@ static float floor_at(const State *s, float x, float z, float feet) {
         y = fminf(y, g); while (y > DIG_Y0 && solid_at(s, x, y, z) <= 0) y -= 0.1f;
         float lo = y, hi = y + 0.1f; for (int i = 0; i < 6; i++) { float m = (lo + hi) / 2; if (solid_at(s, x, m, z) > 0) lo = m; else hi = m; } g = lo;
     } else if (y < g) g = 1000;
-    if (x > PIER_X0 && x < PIER_X1 && fabsf(z - PIER_Z) < 1.6f && feet > PIER_Y - 0.6f) g = fmaxf(g, PIER_Y);
-    return g;
+    return g > 999 ? g : fmaxf(g, deck_at(s, x, z, feet));
 }
 
 // Is there room for your body here? Checks chest and head, a little ahead of where you're going.
 static int room(const State *s, float x, float y, float z, float dx, float dz) {
     float l = hypotf(dx, dz), ax = l > 0 ? dx / l * .32f : 0, az = l > 0 ? dz / l * .32f : 0;
-    for (int i = 0; i < 6; i++) { float side = (i % 3 - 1) * .8f, h = i < 3 ? .95f : 1.75f; if (solid_at(s, x + ax - az * side, y + h, z + az + ax * side) > 0) return 0; }
+    for (int i = 0; i < 6; i++) { float side = (float)(i % 3 - 1) * .8f, h = i < 3 ? .95f : 1.75f; if (solid_at(s, x + ax - az * side, y + h, z + az + ax * side) > 0) return 0; }
     return 1;
 }
 
@@ -47,15 +45,18 @@ void player_place(State *s, float x, float z, float yaw, float pitch) {
     cam_ready(s); Cam *c = &s->world.cam; c->mode = CAM_FOOT; c->now.foot = c->prev.foot = 1;
 }
 
-static void init(State *s, int keep) {
-    Player saved = s->player; int same = keep && s->version == STATE_VERSION && s->size == sizeof *s;
-    // Coming from an older layout: the bytes past the old fields were something else.
-    if (!same) memset((char *)&saved + offsetof(Player, admin), 0, sizeof saved - offsetof(Player, admin));
-    if (same) memset((char *)s + SAVED, 0, sizeof *s - SAVED); else memset(s, 0, sizeof *s);
-    s->version = STATE_VERSION; s->size = sizeof *s;
-    world_heights(s);
-    if (keep) s->player = saved; else { player_place(s, 14, 125, 0.02f, -0.15f); s->world.cam.mode = 0; } // you start above
-    cam_ready(s);
+// Rebuilds everything that isn't saved. What you dug, where you are and where you look stay put.
+static void wake(State *s) {
+    memset((char *)s + offsetof(State, version), 0, sizeof *s - offsetof(State, version)); s->version = STATE_VERSION; s->size = sizeof *s;
+    if (s->world.kind >= LANDS) s->world.kind = 0;
+    world_make(s); dig_wake(s); cam_ready(s);
+}
+static void start(State *s, uint32_t kind, uint32_t seed) {
+    memset(s, 0, offsetof(State, version)); s->world.kind = kind % LANDS; s->world.seed = seed; wake(s);
+    const Site *t = &s->site; player_place(s, t->harbour[0] + t->inland[0] * 40, t->harbour[1] + t->inland[1] * 40, atan2f(t->inland[0], -t->inland[1]), -.05f); s->world.cam = (Cam){0}; cam_ready(s); // you start above
+}
+static int build(State *s, Mesh *m) {
+    models_build(m); palette(s->world.kind, m->pal); m->half = m->used = m->ndug = m->fx_count = 0; memset(m->col, 0, sizeof m->col); return m->nv + 1 >= dyn_first(0) || m->nix + 1 >= ICAP;
 }
 
 static void push_out(const State *s, float *x, float *z) {
@@ -115,7 +116,7 @@ static void walk(State *s, const Input *in, uint32_t hit) {
         y += (!!(k & K_JUMP) - !!(k & K_DOWN)) * (p->sprint ? 45 : 22) * dt;
         float g = fmaxf(floor_at(s, x, z, y), bed); if (g > 999) g = ground_at(s, x, z);
         if (y <= g) { y = g; if (k & K_DOWN) { p->fly = 0; push_out(s, &x, &z); y = fmaxf(floor_at(s, x, z, y), bed); if (y > 999) y = ground_at(s, x, z); } } // touch down to land
-        y = fminf(y, 300);
+        y = fminf(y, 700);
     } else {
         // Try the full step, then slide along one axis if the slope is too steep.
         float try[3][2] = {{dx, dz}, {dx, 0}, {0, dz}}; int moved = step == 0;
@@ -160,11 +161,11 @@ static int update(State *s, Mesh *m, int slot) {
     for (int i = 0; i < 48; i++) { const Chip *c = &s->chips[i]; if (!c->life) continue;
         float r = .05f * fminf(c->life / 25.f, 1) * (.7f + (i % 5) * .2f), a = c->life * .13f + i; const float T[4][3] = {{cosf(a), .3f, sinf(a)}, {-sinf(a), .4f, cosf(a)}, {-.6f * cosf(a), -.9f, -.5f}, {.2f, .9f, -cosf(a)}};
         static const uint8_t F[12] = {0, 1, 2, 0, 1, 3, 1, 2, 3, 0, 2, 3};
-        for (int q = 0; q < 12; q++) { const float *t = T[F[q]]; v[n++] = (Vtx){{c->p[0] + t[0] * r, c->p[1] + t[1] * r, c->p[2] + t[2] * r}, {(int8_t)(t[0] * 70), 90, (int8_t)(t[2] * 70), MAT_SOLID}, {c->col >> 16, c->col >> 8 & 255, c->col & 255, 0}}; } }
+        for (int q = 0; q < 12; q++) { const float *t = T[F[q]]; v[n++] = (Vtx){{c->p[0] + t[0] * r, c->p[1] + t[1] * r, c->p[2] + t[2] * r}, {(int8_t)(t[0] * 70), 90, (int8_t)(t[2] * 70), MAT_SOLID}, {c->col >> 16 & 255, c->col >> 8 & 255, c->col & 255, 0}}; } }
     m->fx_count = n; return changed;
 }
 
 const GameApi *game_api(void) {
-    static const GameApi api = { sizeof(State), init, world_build, tick, update, player_place, cam_view };
+    static const GameApi api = { sizeof(State), start, wake, build, tick, update, player_place, cam_view, scene_see };
     return &api;
 }

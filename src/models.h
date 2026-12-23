@@ -9,5 +9,8 @@ enum {
     M_FERN = 12,       // 2
     M_ROCK = 14,       // 5
     M_CLOUD = 19,      // 3
-    M_HAND = 22,
+    M_ISLE = 22,       // 3, far away
+    M_HAND = 25,
+    M_TOWN = 26,       // roads and quays of this world
+    M_TOWN_END = 27,
 };

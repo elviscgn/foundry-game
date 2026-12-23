@@ -1,27 +1,25 @@
 // The view from above: pan, turn, zoom down to the street, and drop in to first person.
 #include "game.h"
-#include <math.h>
+#include "noise.h"
 #include <string.h>
 
 #define NEAREST 9.0f
-#define FARTHEST 900.0f
-#define EDGE 390.0f       // how far from the middle you can look
+#define FARTHEST 1700.0f
+#define EDGE (WORLD / 2 - 40) // how far from the middle you can look
 #define SWAP_TIME 0.8f    // seconds to fly down to your feet or back up
 #define EYE 1.68f
 
-static float clampf(float x, float a, float b) { return fminf(fmaxf(x, a), b); }
-static float smooth(float a, float b, float x) { x = clampf((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
 static float dry(const State *s, float x, float z) { return fmaxf(ground_at(s, x, z), 0); }
 
 void cam_ready(State *s) { // first start, or a save from before this camera existed
     Cam *c = &s->world.cam; if (c->mode) return;
-    c->mode = CAM_ABOVE; c->goal = (Pose){.at = {70, 0, 20}, .yaw = 0.55f, .tilt = 0.72f, .dist = 330};
-    c->goal.at[1] = dry(s, 70, 20); c->now = c->prev = c->goal;
+    const Site *t = &s->site; float x = t->harbour[0] + t->inland[0] * 70, z = t->harbour[1] + t->inland[1] * 70; // from over the sea, looking at the town
+    c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, dry(s, x, z), z}, .yaw = atan2f(t->inland[0], -t->inland[1]) + .38f, .tilt = 0.42f, .dist = 330}; c->now = c->prev = c->goal;
 }
 
 // Where the eye is for a pose seen from above. The view flattens as you come down to the street.
 static void orbit(const Pose *p, float eye[3], float *pitch) {
-    float tilt = clampf(p->tilt - 0.55f * (1 - smooth(NEAREST, 170, p->dist)), 0.10f, 1.52f), flat = p->dist * cosf(tilt);
+    float tilt = clampf(p->tilt - 0.55f * (1 - ramp(NEAREST, 170, p->dist)), 0.10f, 1.52f), flat = p->dist * cosf(tilt);
     eye[0] = p->at[0] - sinf(p->yaw) * flat; eye[2] = p->at[2] + cosf(p->yaw) * flat;
     eye[1] = p->at[1] + 1.5f + p->dist * sinf(tilt) + p->lift; *pitch = -atan2f(eye[1] - p->at[1] - 1.5f, flat);
 }
@@ -34,7 +32,7 @@ static void ray(const Pose *p, float cx, float cy, float eye[3], float dir[3]) {
 
 int cam_pick(const State *s, float cx, float cy, float hit[3]) { // the land or sea under the cursor
     float eye[3], dir[3], t = 0, last = 0; ray(&s->world.cam.now, cx, cy, eye, dir);
-    for (int i = 0; i < 600 && t < 3000; i++) {
+    for (int i = 0; i < 600 && t < 6000; i++) {
         float x = eye[0] + dir[0] * t, y = eye[1] + dir[1] * t, z = eye[2] + dir[2] * t, over = y - dry(s, x, z);
         if (over <= 0) {
             for (int k = 0; k < 14; k++) { float m = (last + t) / 2; if (eye[1] + dir[1] * m > dry(s, eye[0] + dir[0] * m, eye[2] + dir[2] * m)) last = m; else t = m; }
@@ -104,7 +102,7 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     float eye[3], pitch, need = 0; orbit(n, eye, &pitch); eye[1] -= n->lift;
     for (int i = 0; i < 5; i++) need = fmaxf(need, dry(s, eye[0] + (i == 1) * 3 - (i == 2) * 3, eye[2] + (i == 3) * 3 - (i == 4) * 3) + 2.2f - eye[1]);
     for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; float dx = eye[0] - b->x, dz = eye[2] - b->z;
-        if (fabsf(dx * b->c + dz * b->s) < b->hw + 1.5f && fabsf(-dx * b->s + dz * b->c) < b->hd + 1.5f) need = fmaxf(need, dry(s, b->x, b->z) + 6.5f - eye[1]); }
+        if (fabsf(dx * b->c + dz * b->s) < b->hw + 1.5f && fabsf(-dx * b->s + dz * b->c) < b->hd + 1.5f) need = fmaxf(need, dry(s, b->x, b->z) + b->top + 1.5f - eye[1]); }
     n->lift += (need - n->lift) * (1 - expf(-(need > n->lift ? 14 : 3) * dt)); n->lift = fmaxf(n->lift, need - 1.5f);
     return 0;
 }
@@ -113,7 +111,7 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
 void cam_view(State *s, float a, float look_x, float look_y, View3 *v) {
     cam_ready(s); const Cam *c = &s->world.cam; const Player *p = &s->player; Pose q; const float *A = (const float *)&c->prev, *B = (const float *)&c->now; float *Q = (float *)&q;
     for (unsigned i = 0; i < sizeof q / sizeof(float); i++) Q[i] = A[i] + (B[i] - A[i]) * a;
-    float w = smooth(0, 1, q.foot), pitch; orbit(&q, v->eye, &pitch); v->yaw = q.yaw; v->pitch = pitch; v->fov = CAM_FOV; v->foot = w; v->dist = q.dist; memcpy(v->at, q.at, sizeof v->at);
+    float w = ramp(0, 1, q.foot), pitch; orbit(&q, v->eye, &pitch); v->yaw = q.yaw; v->pitch = pitch; v->fov = CAM_FOV; v->foot = w; v->dist = q.dist; memcpy(v->at, q.at, sizeof v->at);
     if (w <= 0) return;
     float going = hypotf(p->pos[0] - p->prev[0], p->pos[2] - p->prev[2]) * TICK_HZ, fy = p->yaw + look_x, fp = clampf(p->pitch + look_y, -1.5f, 1.5f), ff = 1.08f + 0.13f * clampf((going - 8) / 7, 0, 1);
     for (int i = 0; i < 3; i++) { float at = p->prev[i] + (p->pos[i] - p->prev[i]) * a + (i == 1 ? EYE : 0); v->eye[i] += (at - v->eye[i]) * w; }

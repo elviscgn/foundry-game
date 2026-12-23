@@ -2,6 +2,7 @@
 #include "game.h"
 #include "noise.h"
 #include "models.h"
+#include "world.h"
 #include <string.h>
 
 typedef struct { float x, y, z; } V3;
@@ -20,7 +21,7 @@ typedef struct { Mesh *m; Model *o; int lod; uint32_t v0; int full; } B;
 #define TABLE 65536
 static uint32_t table[TABLE]; // scratch while building
 
-static void put(B *b, V3 p, V3 n, uint32_t col, int mat, int extra) {
+static void pt(B *b, V3 p, V3 n, uint32_t col, int mat, int extra) {
     Mesh *m = b->m; if (m->nv + 1 >= dyn_first(0) || m->nix + 1 >= ICAP) { b->full = 1; return; }
     Vtx v = {{p.x, p.y, p.z}, {(int8_t)lrintf(n.x * 127), (int8_t)lrintf(n.y * 127), (int8_t)lrintf(n.z * 127), (int8_t)mat}, {(uint8_t)(col >> 16), (uint8_t)(col >> 8), (uint8_t)col, (uint8_t)extra}};
     uint32_t w[5]; memcpy(w, &v, sizeof v); uint32_t h = (w[0] * 0x9e3779b1u ^ w[1] * 0x85ebca77u ^ w[2] * 0xc2b2ae3du ^ w[3] * 0x27d4eb2fu ^ w[4] * 0x165667b1u); h ^= h >> 15;
@@ -32,7 +33,7 @@ static void begin(B *b, Mesh *m, int id, float far0, float far1, float far2) { *
 static void level(B *b) { if (b->lod >= 0) b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; b->lod++; b->v0 = b->m->nv; memset(table, 0, sizeof table); if (b->lod < 3) b->o->lod[b->lod] = (Span){b->m->nix, 0}; } // closes the last level, opens the next
 static int end(B *b) { b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; return b->full; }
 
-static void tri(B *b, V3 p, V3 q, V3 r, uint32_t col, int mat) { V3 n = norm(cross(sub(q, p), sub(r, p))); put(b, p, n, col, mat, 0); put(b, q, n, col, mat, 0); put(b, r, n, col, mat, 0); }
+static void tri(B *b, V3 p, V3 q, V3 r, uint32_t col, int mat) { V3 n = norm(cross(sub(q, p), sub(r, p))); pt(b, p, n, col, mat, 0); pt(b, q, n, col, mat, 0); pt(b, r, n, col, mat, 0); }
 static uint32_t gray(float v) { int k = (int)clampf(v * 128, 0, 255); return (uint32_t)(k << 16 | k << 8 | k); }
 static uint32_t warm(float v, float w) { int r = (int)clampf(v * 128 * (1 + w), 0, 255), g = (int)clampf(v * 128, 0, 255), l = (int)clampf(v * 128 * (1 - w * 1.6f), 0, 255); return (uint32_t)(r << 16 | g << 8 | l); } // w above 0 is yellower
 static float r1(uint32_t *s) { *s = *s * 1664525u + 1013904223u; uint32_t h = *s; h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 13; return (h >> 8) * 0x1p-24f; }
@@ -46,7 +47,7 @@ static void trunk(B *b, V3 from, V3 to, float bend, float r0, float r1_, int sid
         float t = (float)i / parts, r = mixf(r0, r1_, t) * (step ? flare : 1); V3 c = mad(lerp(from, to, t), side, bend * sinf(t * 3.1416f)), ring[8];
         for (int k = 0; k < sides; k++) { float a = 6.2832f * k / sides; ring[k] = add(c, v3(cosf(a) * r, 0, sinf(a) * r)); }
         if (!step && i) for (int k = 0; k < sides; k++) { int n = (k + 1) % sides; V3 u = norm(v3(ring[k].x - c.x, 0, ring[k].z - c.z)), w = norm(v3(ring[n].x - c.x, 0, ring[n].z - c.z)); uint32_t col = i & 1 ? c0 : c1;
-            put(b, last[k], u, col, MAT_SOLID, 0); put(b, ring[k], u, col, MAT_SOLID, 0); put(b, ring[n], w, col, MAT_SOLID, 0); put(b, last[k], u, col, MAT_SOLID, 0); put(b, ring[n], w, col, MAT_SOLID, 0); put(b, last[n], w, col, MAT_SOLID, 0); }
+            pt(b, last[k], u, col, MAT_SOLID, 0); pt(b, ring[k], u, col, MAT_SOLID, 0); pt(b, ring[n], w, col, MAT_SOLID, 0); pt(b, last[k], u, col, MAT_SOLID, 0); pt(b, ring[n], w, col, MAT_SOLID, 0); pt(b, last[n], w, col, MAT_SOLID, 0); }
         if (step || flare == 1) memcpy(last, ring, sizeof ring); else if (!i) memcpy(last, ring, sizeof ring);
     }
 }
@@ -59,7 +60,7 @@ static void frond(B *b, V3 at, float turn, float rise, float len, float wide, in
         V3 along = sub(P[i + 1], P[i]), o0 = mad(mad(P[i], along, jag ? .55f : 0), side, k * W[i]), o1 = mad(mad(P[i + 1], along, jag ? .85f : 0), side, k * W[i + 1] * (jag ? .82f : 1)); o0.y -= W[i] * .42f; o1.y -= W[i + 1] * .42f;
         float v = bright * (.72f + .42f * (i + .5f) / parts) * rr(s, .93f, 1.07f); V3 n = norm(add(norm(cross(sub(o0, P[i]), along)), v3(0, 0, 0))); if (n.y < 0) n = mul(n, -1); n = norm(add(n, v3(out.x * .25f, .55f, out.z * .25f)));
         uint32_t in = warm(v * .82f, .02f), ex = warm(v * 1.12f, .07f); int s0 = 40 + 150 * i / parts, s1 = 40 + 150 * (i + 1) / parts;
-        put(b, P[i], n, in, MAT_LEAF, s0); put(b, P[i + 1], n, in, MAT_LEAF, s1); put(b, o1, n, ex, MAT_LEAF, s1); if (i || !jag) { put(b, P[i], n, in, MAT_LEAF, s0); put(b, o1, n, ex, MAT_LEAF, s1); put(b, o0, n, ex, MAT_LEAF, s0); }
+        pt(b, P[i], n, in, MAT_LEAF, s0); pt(b, P[i + 1], n, in, MAT_LEAF, s1); pt(b, o1, n, ex, MAT_LEAF, s1); if (i || !jag) { pt(b, P[i], n, in, MAT_LEAF, s0); pt(b, o1, n, ex, MAT_LEAF, s1); pt(b, o0, n, ex, MAT_LEAF, s0); }
     }
 }
 static void palm(Mesh *m, int id, float tall, float lean, uint32_t seed) {
@@ -85,7 +86,7 @@ static void ball(B *b, const Lobe *l, V3 mid, float lo, float hi, float scale, f
         if (!split && q[0].y + q[1].y + q[2].y < -1.55f) continue; // nobody sees the underside
         V3 h[6] = {q[0], q[1], q[2], norm(add(q[0], q[1])), norm(add(q[1], q[2])), norm(add(q[2], q[0]))}; static const uint8_t S[4][3] = {{0, 3, 5}, {3, 1, 4}, {5, 4, 2}, {3, 4, 5}};
         for (int t = 0; t < (split ? 4 : 1); t++) { if (split && h[S[t][0]].y + h[S[t][1]].y + h[S[t][2]].y < -1.7f) continue;
-            for (int k = 0; k < 3; k++) { V3 d = h[split ? S[t][k] : k]; float w = scale * (.88f + .24f * rnd((int)lrintf(d.x * 90 + d.y * 41), (int)lrintf(d.z * 90 - d.y * 57), seed)); V3 p = add(l->c, v3(d.x * l->r.x * w, d.y * l->r.y * w, d.z * l->r.z * w)); float v = light * crown_light(p, lo, hi); put(b, p, crown_normal(p, l, mid), warm(v, .05f * ramp(lo, hi, p.y)), mat, sway); } }
+            for (int k = 0; k < 3; k++) { V3 d = h[split ? S[t][k] : k]; float w = scale * (.88f + .24f * rnd((int)lrintf(d.x * 90 + d.y * 41), (int)lrintf(d.z * 90 - d.y * 57), seed)); V3 p = add(l->c, v3(d.x * l->r.x * w, d.y * l->r.y * w, d.z * l->r.z * w)); float v = light * crown_light(p, lo, hi); pt(b, p, crown_normal(p, l, mid), warm(v, .05f * ramp(lo, hi, p.y)), mat, sway); } }
     }
 }
 static void leaves(B *b, const Lobe *l, V3 mid, float lo, float hi, int n, float size, float light, uint32_t *s) {
@@ -93,7 +94,7 @@ static void leaves(B *b, const Lobe *l, V3 mid, float lo, float hi, int n, float
         float y = 1 - 1.55f * (i + .5f) / n, a = i * 2.39996f + r1(s) * .7f, q = sqrtf(fmaxf(1 - y * y, 0)), w = rr(s, .90f, 1.10f); V3 d = v3(cosf(a) * q, y, sinf(a) * q), p = add(l->c, v3(d.x * l->r.x * w, d.y * l->r.y * w, d.z * l->r.z * w));
         V3 n0 = crown_normal(p, l, mid), t = norm(cross(d, norm(v3(rr(s, -1, 1), rr(s, -1, 1), rr(s, -1, 1))))), u = cross(d, t); t = norm(mad(t, d, rr(s, -.15f, .75f))); u = norm(mad(u, d, rr(s, -.35f, .35f))); float z = size * rr(s, .75f, 1.25f), v = light * crown_light(p, lo, hi) * rr(s, .84f, 1.18f), y0 = rr(s, -.02f, .12f);
         V3 A = mad(p, t, -z * .55f), C = mad(p, t, z * .75f), D = mad(mad(p, u, z * .42f), t, .05f * z), E = mad(mad(p, u, -z * .42f), t, .05f * z); uint32_t c0 = warm(v * .86f, y0 * .5f), c1 = warm(v * 1.10f, y0);
-        put(b, A, n0, c0, MAT_LEAF, 120); put(b, D, n0, c0, MAT_LEAF, 150); put(b, C, n0, c1, MAT_LEAF, 180); put(b, A, n0, c0, MAT_LEAF, 120); put(b, C, n0, c1, MAT_LEAF, 180); put(b, E, n0, c0, MAT_LEAF, 150);
+        pt(b, A, n0, c0, MAT_LEAF, 120); pt(b, D, n0, c0, MAT_LEAF, 150); pt(b, C, n0, c1, MAT_LEAF, 180); pt(b, A, n0, c0, MAT_LEAF, 120); pt(b, C, n0, c1, MAT_LEAF, 180); pt(b, E, n0, c0, MAT_LEAF, 150);
     }
 }
 static void broadleaf(Mesh *m, int id, float tall, float wide, float flat, int nl, uint32_t seed, float size, uint32_t bark, float stem) {
@@ -117,8 +118,8 @@ static void pine(Mesh *m, int id, float tall, float wide, uint32_t seed) {
         for (int i = 0; i < tiers; i++) { float t0 = (float)i / tiers, y0 = tall * (.13f + .80f * t0), y1 = tall * (.13f + .80f * fminf(t0 + 1.55f / tiers, 1.085f)), r = wide * (1 - t0 * .86f) * (l == 1 ? 1.02f : 1), roll = rr(&s, 0, 6); V3 tip = v3(rr(&s, -.05f, .05f), y1, rr(&s, -.05f, .05f));
             for (int k = 0; k < sides; k++) { float a0 = roll + 6.2832f * k / sides, a1 = roll + 6.2832f * (k + 1) / sides, am = (a0 + a1) / 2, rm = l ? r : r * .74f, wob = l ? 1 : rr(&s, .88f, 1.12f); V3 A = v3(cosf(a0) * r * wob, y0 - (l ? 0 : .05f * tall), sinf(a0) * r * wob), C = v3(cosf(a1) * r, y0 - (l ? 0 : .05f * tall), sinf(a1) * r), M = v3(cosf(am) * rm, y0 + .012f * tall, sinf(am) * rm);
                 V3 na = norm(v3(cosf(a0), .62f, sinf(a0))), nc = norm(v3(cosf(a1), .62f, sinf(a1))), nm = norm(v3(cosf(am), .7f, sinf(am))); float v = .72f + .40f * t0; uint32_t dark = warm(v * .70f, 0), lit = warm(v * 1.10f, .03f), ct = warm(v * .92f, .02f);
-                if (l) { put(&b, A, na, lit, MAT_LEAF, 60); put(&b, tip, nm, ct, MAT_LEAF, 120); put(&b, C, nc, lit, MAT_LEAF, 60); }
-                else { put(&b, A, na, lit, MAT_LEAF, 90); put(&b, tip, nm, dark, MAT_LEAF, 120); put(&b, M, nm, dark, MAT_LEAF, 60); put(&b, M, nm, dark, MAT_LEAF, 60); put(&b, tip, nm, dark, MAT_LEAF, 120); put(&b, C, nc, lit, MAT_LEAF, 90); } } }
+                if (l) { pt(&b, A, na, lit, MAT_LEAF, 60); pt(&b, tip, nm, ct, MAT_LEAF, 120); pt(&b, C, nc, lit, MAT_LEAF, 60); }
+                else { pt(&b, A, na, lit, MAT_LEAF, 90); pt(&b, tip, nm, dark, MAT_LEAF, 120); pt(&b, M, nm, dark, MAT_LEAF, 60); pt(&b, M, nm, dark, MAT_LEAF, 60); pt(&b, tip, nm, dark, MAT_LEAF, 120); pt(&b, C, nc, lit, MAT_LEAF, 90); } } }
     }
     b.o->r = wide; b.o->top = tall; end(&b);
 }
@@ -138,7 +139,7 @@ static void cut_stone(B *b, const float (*pl)[4], int n, uint32_t seed, int mat,
             c = k2; memcpy(poly, out, sizeof(V3) * (size_t)c); }
         if (c < 3) continue;
         uint32_t col = gray(bright * mixf(.90f, 1.08f, rnd(i, 3, seed)));
-        for (int k = 1; k + 1 < c; k++) { put(b, poly[0], N, col, mat, 0); put(b, poly[k + 1], N, col, mat, 0); put(b, poly[k], N, col, mat, 0); }
+        for (int k = 1; k + 1 < c; k++) { pt(b, poly[0], N, col, mat, 0); pt(b, poly[k + 1], N, col, mat, 0); pt(b, poly[k], N, col, mat, 0); }
     }
 }
 static void rock(Mesh *m, int id, float sx, float sy, float sz, int blocky, uint32_t seed) {
@@ -161,6 +162,13 @@ static void cloud(Mesh *m, int id, uint32_t seed) { // flat underneath, piled up
     b.o->r = 1.3f; b.o->top = 1; end(&b);
 }
 
+static void isle(Mesh *m, int id, uint32_t seed, float flat) { // an island on the horizon: 1 wide, 1 tall
+    B b; begin(&b, m, id, 1e9f, 0, 0); level(&b); enum { N = 26 }; V3 g[N + 1][N + 1];
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) { float x = i * 2.f / N - 1, z = (j * 2.f / N - 1) * .6f, r = hypotf(x, z * 1.8f) + .35f * fbm(x * 1.7f, z * 1.7f, seed, 3), up = ramp(.98f, .30f, r), h = flat > 0 ? .30f * ramp(1, .72f, r) + .55f * ramp(.60f, .52f, r) * (.8f + .3f * noise(x * 3, z * 3, seed + 3)) + .15f * up : powf(up, 1.5f) * (.45f + .75f * ridges(x * 1.6f, z * 1.6f, seed + 5, 4)); g[j][i] = v3(x, r > 1 ? -.05f : h, z); }
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) for (int k = 0; k < 2; k++) { V3 A = k ? g[j][i + 1] : g[j][i], C = k ? g[j + 1][i + 1] : g[j][i + 1], D = k ? g[j + 1][i] : g[j + 1][i]; if (A.y < -.04f && C.y < -.04f && D.y < -.04f) continue; V3 n = norm(cross(sub(D, A), sub(C, A))); float steep = sqrtf(n.x * n.x + n.z * n.z) / fmaxf(fabsf(n.y), 1e-3f); tri(&b, A, D, C, steep > 2.2f ? 0xff0000 : 0x00ff00, MAT_FAR); }
+    b.o->r = 1; b.o->top = 1; end(&b);
+}
+
 static void pickaxe(Mesh *m) { // held in the hand, drawn by itself
     B b; begin(&b, m, M_HAND, 1e9f, 0, 0); level(&b);
     #define BOX(x0, y0, z0, x1, y1, z1, col) do { V3 q[8]; for (int i = 0; i < 8; i++) q[i] = v3(i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0); static const uint8_t F[6][4] = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}}; for (int f = 0; f < 6; f++) { tri(&b, q[F[f][0]], q[F[f][1]], q[F[f][2]], col, MAT_HAND); tri(&b, q[F[f][0]], q[F[f][2]], q[F[f][3]], col, MAT_HAND); } } while (0)
@@ -180,5 +188,6 @@ void models_build(Mesh *m) {
     fern(m, M_FERN, 9, 1.7f, .95f, .30f, 141); fern(m, M_FERN + 1, 8, 2.9f, 1.25f, .44f, 142);
     rock(m, M_ROCK, 1.5f, 1.05f, 1.2f, 0, 151); rock(m, M_ROCK + 1, 1.2f, 1.25f, 1.35f, 1, 152); rock(m, M_ROCK + 2, 1.9f, .8f, 1.3f, 1, 153); rock(m, M_ROCK + 3, 1.0f, 1.8f, 1.1f, 1, 154); rock(m, M_ROCK + 4, 1.3f, .9f, 1.5f, 0, 155);
     cloud(m, M_CLOUD, 161); cloud(m, M_CLOUD + 1, 172); cloud(m, M_CLOUD + 2, 183);
-    pickaxe(m);
+    isle(m, M_ISLE, 191, 1); isle(m, M_ISLE + 1, 192, 0); isle(m, M_ISLE + 2, 193, 0);
+    pickaxe(m); m->hand = M_HAND; noise_build(m->noise);
 }

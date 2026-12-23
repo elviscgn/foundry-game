@@ -7,7 +7,7 @@ void scene_ready(State *s) { // measured once per world: how tall each patch is,
     for (int b = 0; b < NPATCH; b++) for (int a = 0; a < NPATCH; a++) {
         int i0 = a * PATCH, j0 = b * PATCH; float lo = 1e9f, hi = -1e9f;
         for (int j = 0; j <= PATCH; j++) for (int i = 0; i <= PATCH; i++) { float h = s->h[j0 + j][i0 + i]; lo = fminf(lo, h); hi = fmaxf(hi, h); }
-        s->err[b][a][0] = 0;
+        s->peak[b][a] = hi; s->err[b][a][0] = 0;
         for (int l = 1; l < NLOD; l++) {
             int k = 1 << l; float worst = 0;
             for (int j = 0; j < PATCH; j++) for (int i = 0; i < PATCH; i++) {
@@ -34,7 +34,7 @@ void scene_see(const State *s, const Mesh *m, const Eye *e, uint32_t *list, uint
     for (int b = 0; b < NPATCH; b++) for (int a = 0; a < NPATCH; a++) {
         int q = b * NPATCH + a; float lo[3] = {a * R - WORLD / 2 - 5, s->low[b][a], b * R - WORLD / 2 - 5}, hi[3] = {lo[0] + R + 10, s->high[b][a], lo[2] + R + 10}; lod[q] = 255;
         if (!visible(e, lo, hi)) continue;
-        seen[nseen++] = (uint16_t)q; if (s->high[b][a] < -30) continue;
+        seen[nseen++] = (uint16_t)q; if (s->peak[b][a] < -.3f) continue; // under water: the sea hides it
         float dx = fmaxf(fmaxf(lo[0] - e->eye[0], e->eye[0] - hi[0]), 0), dy = fmaxf(fmaxf(lo[1] - e->eye[1], e->eye[1] - hi[1]), 0), dz = fmaxf(fmaxf(lo[2] - e->eye[2], e->eye[2] - hi[2]), 0), d = sqrtf(dx * dx + dy * dy + dz * dz);
         int l = 0; if (e->shadow) l = e->shadow == 2 ? 1 : 0; else while (l + 1 < NLOD && s->err[b][a][l + 1] * 1500 * e->zoom < 1.1f * d) l++;
         lod[q] = s->opened[b][a] ? NLOD : (uint8_t)l;
@@ -45,7 +45,7 @@ void scene_see(const State *s, const Mesh *m, const Eye *e, uint32_t *list, uint
     for (uint32_t i = 0; i < nseen; i++) for (uint32_t n = s->cell[seen[i]]; n < s->cell[seen[i] + 1]; n++) {
         const Inst *k = &s->inst[n]; const Model *o = &m->model[s->what[n]]; int l = 0;
         if (e->shadow == 2) l = 1; else { float dx = k->p[0] - e->eye[0], dy = k->p[1] - e->eye[1], dz = k->p[2] - e->eye[2], d = (dx * dx + dy * dy + dz * dz) * z2; if (e->shadow) d *= 1.5f; while (l < 3 && d > o->far[l] * o->far[l]) l++; }
-        if (l < 3 && !o->lod[l].count) l = 3;
+        if (l < 3 && (!o->lod[l].count || (e->shadow && o->far[0] > 1e8f))) l = 3; // clouds and far islands cast no shadow
         level[n] = (uint8_t)l; if (l < 3) count[s->what[n]][l]++;
     }
     for (uint32_t q = 0; q < m->nmodel; q++) for (uint32_t l = 0; l < 3; l++) { start[q][l] = at; if (count[q][l]) out->draw[out->ndraw++] = (Draw){q, l, at, count[q][l]}; at += count[q][l]; }
