@@ -201,6 +201,11 @@ static void rain(float *h, int n, float cell, int drops, float strength, uint32_
     }
 }
 
+void shape_sketch(uint32_t kind, uint32_t seed, float out[SKETCH][SKETCH], float town[2]) {
+    Plan *p = malloc(sizeof *p); make_plan(p, kind, seed); town[0] = p->hx + p->nx * 60; town[1] = p->hz + p->nz * 60;
+    dispatch_apply(SKETCH, DISPATCH_APPLY_AUTO, ^(size_t j) { for (int i = 0; i < SKETCH; i++) out[j][i] = shape(p, (i + .5f) * WORLD / SKETCH - WORLD / 2, ((int)j + .5f) * WORLD / SKETCH - WORLD / 2); });
+    free(p);
+}
 void shape_land(State *s) {
     Plan *p = malloc(sizeof *p); make_plan(p, s->world.kind, s->world.seed);
     dispatch_apply(GRID, DISPATCH_APPLY_AUTO, ^(size_t j) { for (int i = 0; i < GRID; i++) s->h[j][i] = shape(p, i * CELL - WORLD / 2, (int)j * CELL - WORLD / 2); });

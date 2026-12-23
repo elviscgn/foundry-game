@@ -8,6 +8,11 @@
 #include <string.h>
 
 const char *const LAND_NAME[LANDS] = {"Red coast", "Island chain", "Volcano", "Dry canyons", "Stone towers", "Pine fjords"};
+void land_name(uint32_t kind, uint32_t seed, char out[40]) { // a first and a second half, chosen by the seed
+    static const char *const A[LANDS][12] = {{"Porto ", "Santa ", "Cabo ", "Punta ", "Villa ", "Costa "}, {"Lantern ", "Swallow ", "Compass ", "Pelican ", "Driftwood ", "Halcyon "}, {"Ember ", "Cinder ", "Ash ", "Smoke ", "Kindle ", "Black "}, {"Sundown ", "Copper ", "Lonely ", "Rattle ", "Dusty ", "Redwall "}, {"Needle ", "Jade ", "Heron ", "Tall ", "Thousand ", "Mist "}, {"Skar", "Grim", "Ulv", "Rav", "Frost", "Storm"}},
+        *const B[LANDS][12] = {{"Amaro", "Serena", "Coral", "Belmar", "Solana", "Tamar", "Corvo", "Palma"}, {"Keys", "Cays", "Banks", "Shallows", "Sands", "Reach", "Isles", "Atolls"}, {"Bay", "Harbour", "Point", "Landing", "Haven", "Shore", "Rest", "Coast"}, {"Wells", "Crossing", "Mesa", "Creek", "Bluff", "Springs", "Gulch", "Ridge"}, {"Bay", "Pillars", "Water", "Harbour", "Landing", "Haven", "Sound", "Cove"}, {"vik", "havn", "fjell", "sund", "nes", "dal", "holm", "berg"}};
+    uint32_t h = hash2((int)seed, (int)kind, 515); const char *a = A[kind % LANDS][h % 6], *b = B[kind % LANDS][h / 6 % 8]; int n = 0; for (; *a; a++) out[n++] = *a; for (; *b; b++) out[n++] = *b; out[n] = 0;
+}
 
 // Colours of each world, in the order of P_ in shared.h.
 static const uint32_t PAL[LANDS][PALETTE] = {
@@ -30,7 +35,7 @@ void palette(uint32_t kind, float out[PALETTE][4]) {
 // ---- placing copies ----
 int put(Make *w, int model, float x, float y, float z, float turn, float wide, float tall, uint32_t a, uint32_t b) {
     if (w->n >= MAX_INST) return 0;
-    w->inst[w->n] = (Inst){{x, y, z}, tall, cosf(turn) * wide, sinf(turn) * wide, a, b}; w->what[w->n++] = (uint16_t)model; return 1;
+    w->inst[w->n] = (Inst){{x, y, z}, tall, cosf(turn) * wide, sinf(turn) * wide, a, b | (uint32_t)(model < M_ROCK) << 31}; w->what[w->n++] = (uint16_t)model; return 1;
 }
 static uint32_t blend(uint32_t a, uint32_t b, float t) { // between two colours, a little brighter or darker is up to the caller
     uint32_t o = 0; for (int k = 16; k >= 0; k -= 8) o |= (uint32_t)clampf(mixf((float)(a >> k & 255), (float)(b >> k & 255), t), 0, 255) << k;
@@ -141,7 +146,7 @@ void world_make(State *s) {
     s->cell[0] = 0; for (int i = 0; i <= NPATCH * NPATCH; i++) s->cell[i + 1] = s->cell[i] + count[i];
     uint32_t next[NPATCH * NPATCH + 1]; memcpy(next, s->cell, sizeof next);
     for (uint32_t i = 0; i < w->n; i++) { uint32_t q = next[key[i]]++; s->inst[q] = w->inst[i]; s->what[q] = w->what[i]; }
-    s->ninst = w->n; free(key); free(w); scene_ready(s);
+    s->ninst = w->n; free(key); free(w); scene_ready(s); ore_make(s);
 }
 
 // Noise that repeats at the edges, so one small picture can cover the whole world.

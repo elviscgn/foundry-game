@@ -53,7 +53,7 @@ static void wake(State *s) {
     world_make(s); dig_wake(s); cam_ready(s);
 }
 static void start(State *s, uint32_t kind, uint32_t seed) {
-    memset(s, 0, offsetof(State, version)); s->world.kind = kind % LANDS; s->world.seed = seed; wake(s);
+    float known[KNOWS]; memcpy(known, s->ui.known, sizeof known); memset(s, 0, offsetof(State, version)); memcpy(s->ui.known, known, sizeof known); s->world.kind = kind % LANDS; s->world.seed = seed; wake(s);
     const Site *t = &s->site; player_place(s, t->harbour[0] + t->inland[0] * 40, t->harbour[1] + t->inland[1] * 40, atan2f(t->inland[0], -t->inland[1]), -.05f); s->world.cam = (Cam){0}; cam_ready(s); // you start above
 }
 static int build(State *s, Mesh *m) {
@@ -103,6 +103,7 @@ static void walk(State *s, const Input *in, uint32_t hit) {
     float sy = sinf(p->yaw), cy = cosf(p->yaw), mx = sy * f + cy * r, mz = -cy * f + sy * r;
     float len = sqrtf(mx * mx + mz * mz);
     if (len > 0) { mx /= len; mz /= len; }
+    float *know = s->ui.known; know[KNOW_WALK] += (len > 0) * dt; know[KNOW_LOOK] += (in->yaw != 0 || in->pitch != 0) * dt; know[KNOW_DIG] += !!(k & K_DIG) * dt;
     float x = p->pos[0], z = p->pos[2], y = p->pos[1];
     int sea = ground_at(s, x, z) < 0.3f, swim = !p->fly && sea && y < -0.75f; // a dry tunnel can go below sea level
     float v = p->fly ? (p->sprint ? FLY_FAST : FLY) : swim ? (p->sprint ? SWIM * 1.6f : SWIM) : (k & K_DOWN) ? SNEAK : p->sprint ? SPRINT : WALK;
@@ -169,6 +170,6 @@ static int update(State *s, Mesh *m, int slot) {
 }
 
 const GameApi *game_api(void) {
-    static const GameApi api = { sizeof(State), start, wake, build, tick, update, player_place, cam_view, scene_see };
+    static const GameApi api = { LAYOUT, start, wake, build, tick, update, player_place, cam_view, scene_see, letters_make, ui_draw };
     return &api;
 }

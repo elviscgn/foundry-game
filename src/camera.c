@@ -32,11 +32,12 @@ static void ray(const Pose *p, float cx, float cy, float eye[3], float dir[3]) {
     float l = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]); for (int a = 0; a < 3; a++) dir[a] /= l;
 }
 
-static int on_screen(const Pose *p, float x, float y, float z, float at[2]) { // where a place appears: the inverse of ray()
-    float eye[3], pitch; orbit(p, eye, &pitch); float t = tanf(CAM_FOV / 2), sy = sinf(p->yaw), cz = cosf(p->yaw), sp = sinf(pitch), cp = cosf(pitch), dx = x - eye[0], dy = y - eye[1], dz = z - eye[2], f = dx * sy * cp + dy * sp - dz * cz * cp;
+int cam_point(const View3 *v, float x, float y, float z, float at[2]) { // the inverse of ray()
+    float t = tanf(v->fov / 2), sy = sinf(v->yaw), cz = cosf(v->yaw), sp = sinf(v->pitch), cp = cosf(v->pitch), dx = x - v->eye[0], dy = y - v->eye[1], dz = z - v->eye[2], f = dx * sy * cp + dy * sp - dz * cz * cp;
     if (f < 1) return 0;
     at[0] = (dx * cz + dz * sy) / (f * t); at[1] = (-dx * sy * sp + dy * cp + dz * cz * sp) / (f * t); return 1;
 }
+static int on_screen(const Pose *p, float x, float y, float z, float at[2]) { View3 v = {.yaw = p->yaw, .fov = CAM_FOV}; orbit(p, v.eye, &v.pitch); return cam_point(&v, x, y, z, at); }
 void cam_ready(State *s) { // the first look at a new world: from over the sea, with the town, the port and the hills behind them in the picture
     Cam *c = &s->world.cam; if (c->mode) return;
     const Site *t = &s->site; const Yard *q = &s->town.port; float x = t->harbour[0] + t->inland[0] * 75, z = t->harbour[1] + t->inland[1] * 75, best = -1, face = atan2f(t->inland[0], -t->inland[1]); c->mode = CAM_ABOVE;
@@ -93,17 +94,21 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     g->tilt = clampf(g->tilt - in->pitch * 1.6f, 0.12f, 1.52f);
     // Slide along the ground, faster the higher you are.
     float f = !!(k & K_FWD) - !!(k & K_BACK), r = !!(k & K_RIGHT) - !!(k & K_LEFT), len = hypotf(f, r);
+    float *know = s->ui.known; know[KNOW_MOVE] += (len > 0 || (k & K_GRAB)) * dt; know[KNOW_ZOOM] += (in->zoom != 0) * .06f; know[KNOW_TURN] += (in->yaw != 0 || in->pitch != 0 || (k & (K_TURNL | K_TURNR))) * dt;
     if (len > 0) {
         float v = (8 + 0.75f * n->dist) * ((k & (K_DOWN | K_RUN)) ? 2.5f : 1) * dt / len, sy = sinf(n->yaw), cy = cosf(n->yaw);
         g->at[0] += (sy * f + cy * r) * v; g->at[2] += (-cy * f + sy * r) * v;
     }
+    // Fly to a place that was picked.
+    if (in->go[2] > 0) { g->at[0] = in->go[0]; g->at[2] = in->go[1]; g->dist = in->go[2]; g->tilt = clampf(g->tilt, .42f, .95f); c->glide = 2 * TICK_HZ; }
     // Zoom towards whatever the cursor is on.
     if (in->zoom != 0) {
         float d = clampf(g->dist * expf(-in->zoom), NEAREST, FARTHEST), q = 1 - d / g->dist, at[3]; g->dist = d;
         if (q > 0 && cam_pick(s, in->cx, in->cy, at)) { g->at[0] += (at[0] - g->at[0]) * q; g->at[2] += (at[2] - g->at[2]) * q; }
     }
     // Everything eases to where you asked.
-    float e = 1 - expf(-11 * dt);
+    if (c->glide) c->glide = len > 0 || in->zoom != 0 || (k & K_GRAB) ? 0 : c->glide - 1;
+    float e = 1 - expf(-(c->glide ? 3.4f : 11) * dt);
     n->yaw += (g->yaw - n->yaw) * e; n->tilt += (g->tilt - n->tilt) * e; n->dist *= powf(g->dist / n->dist, e);
     // Drag the land: the spot you grabbed stays under the cursor.
     if (k & K_GRAB) {

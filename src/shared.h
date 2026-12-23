@@ -9,6 +9,13 @@
 #define SKIRT 4096 // land vertex numbers: column + row * 64, plus this for the flap that hides cracks
 #define TUFTS 84      // grass around the camera: this many tufts along a side
 #define RMAP 2048     // the road map: 1 m per dot. Red: metres right of the nearest centre line, green: dashes, blue: metres inside the paved edge, alpha: the kind of road
+#define LETW 2048 // the picture of all letters. Each dot says how far it is from the letter's edge, so letters stay sharp at any size
+#define LETH 1024
+#define LETTER_REACH 0.16f // how far around a letter its distance is known, in letter heights
+#define ORE_LIGHT {0xff8f63, 0x62ecc8, 0xcdbcff} // iron, copper and coal in a survey: rust, verdigris, and for coal a colour you can see in the dark
+#define SKETCH 256 // the small map in the island picker, dots along a side
+enum { Q_TEXT, Q_GLOW, Q_DIM, Q_ROUND, Q_SHADE, Q_MAP, Q_BLUR }; // what a menu piece is: letter, dark edge around a letter, darker ground behind text, round box or ring, fade to dark, small map
+#define OMAP 512      // the ore map: iron, copper, coal, each above a half where there is ore
 enum { TRACK, ROAD, STREET };
 // Materials. LEAF: colour is brightness (128 is 1) times the copy's first colour, c[3] is sway. PAINT, TRIM: the same with the first, second colour. LAND: c is {material, how deep}.
 enum { MAT_SOLID, MAT_LEAF, MAT_GLASS, MAT_PAINT, MAT_TRIM, MAT_CLOUD, MAT_FAR, MAT_LAND, MAT_HAND, MAT_GLOW, MAT_ROCK, MAT_CROWN, MAT_WALL, MAT_SLAB }; // CROWN: like LEAF, but the shader breaks it up into clumps. SLAB: the port's concrete

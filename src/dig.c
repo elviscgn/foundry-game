@@ -12,13 +12,6 @@ static float rnd3(int x, int y, int z, uint32_t salt) {
     uint32_t h = (uint32_t)x * 0x9e3779b1u ^ (uint32_t)y * 0x85ebca77u ^ (uint32_t)z * 0xc2b2ae3du ^ salt * 0x27d4eb2fu;
     h ^= h >> 15; h *= 0xc2b2ae3du; h ^= h >> 13; h *= 0x165667b1u; h ^= h >> 16; return (h >> 8) * 0x1p-24f;
 }
-static float noise3(float x, float y, float z, uint32_t s) { // -1..1
-    float fx = floorf(x), fy = floorf(y), fz = floorf(z), u = x - fx, v = y - fy, w = z - fz; int i = (int)fx, j = (int)fy, k = (int)fz;
-    u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v); w = w * w * (3 - 2 * w); float c[4];
-    for (int q = 0; q < 4; q++) c[q] = mixf(rnd3(i, j + (q & 1), k + (q >> 1), s), rnd3(i + 1, j + (q & 1), k + (q >> 1), s), u);
-    return 2 * mixf(mixf(c[0], c[1], v), mixf(c[2], c[3], v), w) - 1;
-}
-
 // Lattice points sit at whole metres. x and z count from the island's corner, y from DIG_Y0.
 static int in_grid(int x, int y, int z) { return x >= 0 && z >= 0 && y >= 0 && x < BX * BRICK && z < BX * BRICK && y < NY; }
 static int8_t dig_get(const State *s, int x, int y, int z) {
@@ -39,32 +32,28 @@ float solid_at(const State *s, float x, float y, float z) {
 }
 
 int material_at(const State *s, int x, int y, int z) {
-    float wx = x - HALF, wy = y + DIG_Y0, wz = z - HALF, depth = ground_at(s, wx, wz) - wy;
-    if (depth < 1.1f) return EARTH;
-    if (noise3(wx * .13f, wy * .20f, wz * .13f, 301) > .34f) return IRON;
-    if (wy < 16 && noise3(wx * .12f, wy * .22f, wz * .12f, 302) > .44f) return COPPER;
-    float seam = wy - 9 - 3 * noise3(wx * .02f, 0, wz * .02f, 303); // one thin sloping layer
-    if (fabsf(seam) < .9f && noise3(wx * .06f, 0, wz * .06f, 304) > -.1f) return COAL;
-    return STONE;
+    const float wx = x - HALF, wy = y + DIG_Y0, wz = z - HALF; if (ground_at(s, wx, wz) - wy < 1.1f) return EARTH;
+    int ore = ore_at(s, wx, wy, wz); return ore ? ore : STONE;
 }
 
-static float trunk_r(uint32_t model) { return model < M_BUSH ? .7f : model < M_ACACIA ? 0 : model < M_FERN ? .6f : model >= M_ROCK && model < M_CLOUD ? 1.1f : 0; }
+static void chip(State *s, const float at[3], const float dir[3], uint32_t col) {
+    for (int i = 0; i < 7; i++) {
+        Chip *c = &s->chips[s->nextchip++ % 48]; int t = (int)s->nextchip;
+        for (int a = 0; a < 3; a++) { c->p[a] = at[a] - dir[a] * .15f; c->v[a] = -dir[a] * 2.2f + (rnd3(t, a, 5, 71) - .5f) * 3.6f; }
+        c->v[1] += 1.8f; c->col = col; c->life = 70 + (uint32_t)(30 * rnd3(t, 9, 5, 71));
+    }
+}
+static void fell(State *s, uint32_t from, uint32_t to, int loud) { // trees, rocks and lamps stand only while the ground under their foot is there. Never saved: it follows from the holes
+    for (uint32_t n = from; n < to; n++) { Inst *k = &s->inst[n]; const float y = ground_at(s, k->p[0], k->p[2]); if (s->what[n] == M_TOWN || (k->c == 0 && k->s == 0) || fabsf(k->p[1] - y) > 2 || y < 1) continue; if (solid_at(s, k->p[0], y - .7f, k->p[2]) > 0) continue;
+        if (loud) for (int i = 0; i < 3; i++) chip(s, (float[3]){k->p[0], y + .8f + (float)i * .9f, k->p[2]}, (float[3]){0, -1, 0}, k->a & 0xffffff);
+        k->c = k->s = k->h = 0; }
+}
 static int blocked(const State *s, float x, float z, float r) {
-    int a = (int)((x + WORLD / 2) / (PATCH * CELL)), b = (int)((z + WORLD / 2) / (PATCH * CELL));
-    for (int q = 0; q < 9; q++) { int u = a + q % 3 - 1, v = b + q / 3 - 1; if (u < 0 || v < 0 || u >= NPATCH || v >= NPATCH) continue;
-        for (uint32_t n = s->cell[v * NPATCH + u]; n < s->cell[v * NPATCH + u + 1]; n++) { const Inst *k = &s->inst[n]; float t = trunk_r(s->what[n]); if (t > 0 && hypotf(x - k->p[0], z - k->p[2]) < t * hypotf(k->c, k->s) + r) return 1; } }
     for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; float dx = x - b->x, dz = z - b->z;
         if (fabsf(dx * b->c + dz * b->s) < b->hw + r + .4f && fabsf(-dx * b->s + dz * b->c) < b->hd + r + .4f) return 1; }
     return 0;
 }
 
-static void chip(State *s, const float at[3], const float dir[3], int mat) {
-    for (int i = 0; i < 7; i++) {
-        Chip *c = &s->chips[s->nextchip++ % 48]; int t = (int)s->nextchip;
-        for (int a = 0; a < 3; a++) { c->p[a] = at[a] - dir[a] * .15f; c->v[a] = -dir[a] * 2.2f + (rnd3(t, a, 5, 71) - .5f) * 3.6f; }
-        c->v[1] += 1.8f; c->col = MAT_COL[mat]; c->life = 70 + (uint32_t)(30 * rnd3(t, 9, 5, 71));
-    }
-}
 static int note(State *s, uint32_t n) { s->note = n; s->note_at = (uint32_t)s->player.tick; return 0; }
 
 int dig_strike(State *s, const float eye[3], const float dir[3], float r) {
@@ -80,6 +69,7 @@ int dig_strike(State *s, const float eye[3], const float dir[3], float r) {
     float low = 99; for (int i = 0; i < 9; i++) low = fminf(low, ground_at(s, c[0] + (i % 3 - 1) * (r + 1), c[2] + (i / 3 - 1) * (r + 1)));
     if (low < 2) return note(s, NOTE_WET);
     if (blocked(s, c[0], c[2], r)) return note(s, NOTE_BLOCKED);
+    const int px = (int)((c[0] + WORLD / 2) / (PATCH * CELL)), pz = (int)((c[2] + WORLD / 2) / (PATCH * CELL));
     if (c[1] - r < DIG_Y0 + 2) return note(s, NOTE_DEEP);
     int lo[3], hi[3], off[3] = {HALF, -DIG_Y0, HALF}; const float ring = r * 1.15f + 1.1f; World *w = &s->world;
     for (int a = 0; a < 3; a++) { lo[a] = (int)floorf(c[a] + off[a] - ring); hi[a] = (int)ceilf(c[a] + off[a] + ring); }
@@ -97,7 +87,8 @@ int dig_strike(State *s, const float eye[3], const float dir[3], float r) {
         w->dig[*b - 1][(y % BRICK) * 64 + (z % BRICK) * 8 + x % BRICK] = q;
         for (int e = 0; e < 4; e++) { int u = x - (e & 1), v = z - (e >> 1); if (u >= 0 && v >= 0) s->dirty[v / BRICK][u / BRICK] = 1; }
     }
-    chip(s, p, dir, material_at(s, (int)roundf(c[0]) + HALF, (int)roundf(c[1]) - DIG_Y0, (int)roundf(c[2]) + HALF));
+    chip(s, p, dir, MAT_COL[material_at(s, (int)roundf(c[0]) + HALF, (int)roundf(c[1]) - DIG_Y0, (int)roundf(c[2]) + HALF)]);
+    for (int q = 0; q < 9; q++) { const int u = px + q % 3 - 1, v = pz + q / 3 - 1; if (u >= 0 && v >= 0 && u < NPATCH && v < NPATCH) fell(s, s->cell[v * NPATCH + u], s->cell[v * NPATCH + u + 1], 1); }
     s->note = NOTE_NONE; return n;
 }
 
@@ -171,4 +162,5 @@ void dig_wake(State *s) { // after a load or a reload: find every brick again an
     const World *w = &s->world;
     for (uint32_t n = 0; n < w->nbricks; n++) { uint32_t q = w->where[n]; int x = (int)(q % BX), z = (int)(q / BX % BX), y = (int)(q / BX / BX); s->brick[y][z][x] = (uint16_t)(n + 1);
         for (int e = 0; e < 4; e++) { int u = x - (e & 1), v = z - (e >> 1); if (u >= 0 && v >= 0) s->dirty[v][u] = 1; } }
+    if (w->nbricks) fell(s, 0, s->cell[NPATCH * NPATCH], 0);
 }

@@ -7,7 +7,8 @@
 // ---- input ----
 enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096 };
 // yaw, pitch, zoom: change this tick. cx, cy: the cursor, 0 in the middle, cy 1 at the top, cx scaled to match.
-typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy; } Input;
+// go: fly to x, z and look from this far away, 0 for no.
+typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy, go[3]; } Input;
 
 // ---- what is saved ----
 // Survives every reload, even when the rest of State changes shape. Only append to it.
@@ -27,7 +28,7 @@ enum { LAND_RED, LAND_CHAIN, LAND_VOLCANO, LAND_CANYON, LAND_TOWERS, LAND_PINES,
 #define CAM_FOV 0.76f
 enum { CAM_ABOVE = 1, CAM_FOOT };
 typedef struct { float at[3], yaw, tilt, dist, lift, foot; } Pose; // foot: 0 above, 1 in first person
-typedef struct { Pose now, prev, goal; float held[3]; uint32_t mode, grab; } Cam; // mode 0: never used
+typedef struct { Pose now, prev, goal; float held[3]; uint32_t mode, grab, glide; } Cam; // mode 0: never used. glide: ticks left of a flight to somewhere
 typedef struct { float eye[3], at[3], yaw, pitch, fov, foot, dist; } View3;
 
 // What you have dug. Only 8 m bricks you touched take space; the rest is just the island's shape.
@@ -50,7 +51,7 @@ typedef struct {
 
 // ---- drawing ----
 typedef struct { float p[3]; int8_t n[4]; uint8_t c[4]; } Vtx; // n[3]: material, c[3]: depends on the material
-typedef struct { float p[3], h, c, s; uint32_t a, b; } Inst; // one copy of a model: place, height, turn times width, two colours (0xRRGGBB)
+typedef struct { float p[3], h, c, s; uint32_t a, b; } Inst; // one copy of a model: place, height, turn times width, two colours (0xRRGGBB). The top bit of b: a plant, folded away in a survey
 typedef struct { uint32_t first, count; } Span;
 #define MLOD 4
 typedef struct { Span lod[MLOD]; float far[MLOD], r, top; } Model; // far: where each level of detail ends, in metres
@@ -85,14 +86,33 @@ typedef struct { float x0, z0, x1, z1, hw, y0, y1; int kind; } Deck; // somethin
 typedef struct { float x[WAYP], y[WAYP], z[WAYP], hw; uint8_t air[WAYP]; int n, kind; } Way; // the middle of a road, a point every few metres. air: a bridge starts here
 typedef struct { float x, z, r; } Cross;                                                    // where roads meet: no lines are painted within r
 typedef struct { float x, z, ax, az, ox, oz, y, half, deep; } Yard; // a levelled rectangle: middle of its front edge, the way along it, the way out of it, height, half its length, how far it goes back
-typedef struct { Way way[WAYS]; int nway; Cross cross[96]; int ncross; Yard port, mine; Pt top; int homes, jobs; } Town; // half is 0 when there is no such yard. top: the best lookout, where the mast stands
+typedef struct { Way way[WAYS]; int nway; Cross cross[96]; int ncross; Yard port, mine; Pt top, hall, light; int homes, jobs; } Town; // half is 0 when there is no such yard. top: the best lookout, where the mast stands. Places at 0, 0 were not built
+typedef struct { float x, z, y, r, k, c, s, thick, dip, top, tons; uint32_t salt; uint8_t mat; } Vein; // a deposit: middle, size, k times narrower than long, turned by c and s. top: metres down to it
+#define VEINS 16
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
 enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 #define MAX_BLOCKS 400
 #define MAX_DECKS 24
 
+// ---- letters and menus ----
+enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
+enum { I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, ICONS };
+#define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
+typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
+typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS]; float kern[FONTS][GLYPHS][GLYPHS]; } Type;
+typedef struct { float box[4], tex[4]; uint32_t col, kind; float p, q; } Quad; // one thing on the screen, in points from the top left. col: 0xAARRGGBB, kind: Q_...
+#define QUADS 6000
+typedef struct { float w, h, x, y, dt; int click, key, away; const char *debug; } Face; // the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
+enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_OTHER };
+enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still
+typedef struct { uint32_t n; int hot, drop, start, map; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
+enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS };
+enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
+typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[96], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+
 typedef struct {
     Player player; World world;                // saved
+    Ui ui;                                     // kept over a reload, not saved
     uint32_t version, size;                    // from here on everything is rebuilt
     float h[GRID][GRID];
     uint8_t hole[GRID][GRID];                  // land cells replaced by dug land
@@ -103,6 +123,7 @@ typedef struct {
          err[NPATCH][NPATCH][NLOD]; uint8_t opened[NPATCH][NPATCH];
     Block blocks[MAX_BLOCKS]; int nblocks; Deck decks[MAX_DECKS]; int ndecks;
     Site site; Town town; uint8_t roads[RMAP][RMAP][4];
+    Vein veins[VEINS]; int nveins; uint8_t ore[OMAP][OMAP][4]; float sketch[SKETCH][SKETCH], sketch_at[2];
     uint16_t brick[BY][BX][BX];                // 0: untouched
     uint8_t dirty[BX][BX];                     // 8 m columns to redraw
     Chip chips[48]; uint32_t nextchip, note, note_at;
@@ -110,7 +131,7 @@ typedef struct {
 #define SAVED offsetof(State, world.dig) // plus the bricks in use
 
 typedef struct {
-    size_t state_size;
+    size_t layout;
     void (*start)(State *, uint32_t kind, uint32_t seed); // a new world
     void (*wake)(State *);                                // same world, after a reload or a load: rebuild what isn't saved
     int (*build)(State *, Mesh *);                        // 0 on success
@@ -119,11 +140,20 @@ typedef struct {
     void (*place)(State *, float x, float z, float yaw, float pitch); // on foot
     void (*view)(State *, float alpha, float look_x, float look_y, View3 *);
     void (*see)(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
+    void (*letters)(Type *, uint8_t *picture);            // LETW by LETH
+    void (*ui)(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 } GameApi;
+#define LAYOUT (sizeof(State) + 3 * sizeof(Mesh) + 5 * sizeof(Type) + 7 * sizeof(Input) + 11 * sizeof(Did) + 13 * sizeof(Face) + 17 * sizeof(Quad) + 19 * sizeof(View3) + 23 * sizeof(GameApi)) // changes when memory shared by the host and the game does: then a reload is not enough
 const GameApi *game_api(void);
 
 // shape.c, world.c, models.c, scene.c
 void shape_land(State *);
+void shape_sketch(uint32_t kind, uint32_t seed, float out[SKETCH][SKETCH], float town[2]); // the same land, small and quick
+void ore_make(State *);
+float vein_at(const Vein *, float x, float z);
+int ore_at(const State *, float x, float y, float z);
+extern const char *const MAT_NAME[NMAT];
+extern const uint8_t RICH[LANDS][3];
 void world_make(State *);
 void models_build(Mesh *);
 void works_build(Mesh *, const State *); // built.c: the parts that differ in every world
@@ -131,6 +161,10 @@ void palette(uint32_t kind, float out[PALETTE][4]);
 void scene_ready(State *);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 extern const char *const LAND_NAME[LANDS];
+void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very island is called
+// letters.c, ui.c
+void letters_make(Type *, uint8_t *picture);
+void ui_draw(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 // game.c, dig.c, camera.c
 float ground_at(const State *, float x, float z);
 float solid_at(const State *, float x, float y, float z); // above 0 is solid ground
@@ -143,6 +177,7 @@ void cam_ready(State *);
 int cam_tick(State *, const Input *, uint32_t hit);
 int cam_pick(const State *, float cx, float cy, float hit[3]);
 void cam_view(State *, float alpha, float look_x, float look_y, View3 *);
+int cam_point(const View3 *, float x, float y, float z, float at[2]); // where a place appears on the screen, like Input.cx and cy. 0: behind you
 extern const uint32_t MAT_COL[NMAT];
 static inline uint32_t fx_first(int slot) { return VCAP - FX_SLOT * (3 - slot); }
 static inline uint32_t dyn_first(int half) { return VCAP - FX_SLOT * 3 - DYN_HALF * (2 - half); }

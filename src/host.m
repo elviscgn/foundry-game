@@ -13,9 +13,9 @@
 #define SCALE 1.5 // the 3D picture, in pixels per point. The screen has 2, and text is drawn at 2. Lower is cooler.
 #define NEAR_R 58.0f
 #define FAR_R 1330.0f
-typedef struct { simd_float4x4 vp, shadow[2], inv; simd_float4 eye, sun, fog; simd_float4x4 hand; float pal[PALETTE][4]; } Frame;
+typedef struct { simd_float4x4 vp, shadow[2], inv; simd_float4 eye, sun, fog, scan, mark; simd_float4x4 hand; float pal[PALETTE][4]; } Frame;
 typedef struct { uint32_t magic, version; uint64_t size; } FileHeader; // then everything in State that is saved, then the dug bricks
-#define REC_MAGIC 0x34524446u
+#define REC_MAGIC 0x35524446u
 #define SAVE_MAGIC 0x31534446u
 
 static double now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 1e-9; }
@@ -25,18 +25,19 @@ static int newer(struct timespec a, struct timespec b) { return a.tv_sec != b.tv
 @interface View : NSView @end
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate> @end
 
-enum { PP_MODELS, PP_LAND, PP_CELLS, PP_DUG, PP_GRASS, PP_WATER, PP_SKY, PP_S_MODELS, PP_S_LAND, PP_S_CELLS, PP_S_DUG, PP_POST, NPIPE };
-static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "land_f"}, {"cells_v", "land_f"}, {"dug_v", "land_f"}, {"grass_v", "grass_f"}, {"water_v", "water_f"}, {"sky_v", "sky_f"}, {"scene_s", 0}, {"land_s", 0}, {"cells_s", 0}, {"dug_s", 0}, {"post_v", "post_f"}};
+enum { PP_MODELS, PP_LAND, PP_CELLS, PP_DUG, PP_GRASS, PP_WATER, PP_SKY, PP_S_MODELS, PP_S_LAND, PP_S_CELLS, PP_S_DUG, PP_POST, PP_SOFT, PP_UI, NPIPE };
+static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "land_f"}, {"cells_v", "land_f"}, {"dug_v", "land_f"}, {"grass_v", "grass_f"}, {"water_v", "water_f"}, {"sky_v", "sky_f"}, {"scene_s", 0}, {"land_s", 0}, {"cells_s", 0}, {"dug_s", 0}, {"post_v", "post_f"}, {"post_v", "soft_f"}, {"ui_v", "ui_f"}};
 #define LIST (MAX_INST * 2u + 4096u) // numbers of the copies and patches seen by the camera and by both shadows
 
-static App *app; static View *view; static NSWindow *win; static NSTextField *hud; static CAMetalLayer *layer;
-static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts, ixs, statebuf, lists[3], landix; static Span land_lod[NLOD];
-static id<MTLRenderPipelineState> stage[NPIPE]; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow;
-static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads; static dispatch_semaphore_t inflight;
+static App *app; static View *view; static NSWindow *win; static CAMetalLayer *layer;
+static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts, ixs, statebuf, lists[3], quads[3], landix; static Span land_lod[NLOD];
+static id<MTLRenderPipelineState> stages[2][NPIPE], __strong *stage = stages[0]; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow;
+static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads, t_ore, t_letters, t_sketch, soft, fog; static dispatch_semaphore_t inflight;
 static void *lib; static const GameApi *game; static State *st; static size_t st_cap = sizeof(State); static Mesh mesh;
 static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
 static uint32_t keys; static float look_x, look_y, zoom_in, cur_x, cur_y; static View3 eye3; static int captured; static FILE *rec; static char status[160];
-static simd_float3 near_c = {1e9f, 0, 0}; static int far_ready; static uint32_t tris; static int far_old, saving; static NSTextField *bag, *cross; static double saved_t;
+static simd_float3 near_c = {1e9f, 0, 0}; static int far_ready; static uint32_t tris; static int far_old, saving; static double saved_t;
+static Type *type; static Face face = {.w = 1280, .h = 800}; static Did did; static uint32_t tap; static float fly_to[3], down_x, down_y; static int pressed, numbers, bare; static char debug[400]; // tap: keys held for one tick by the menus. numbers: show the speed. bare: leave out the letters
 static double acc, last_t, stat_t, worst, cpu_sum; static int frames, late; static _Atomic(double) gpu_ms; static double run_for, bench_t0;
 static float *samples; static int nsamples;
 
@@ -46,15 +47,17 @@ static int load_shaders(void) {
     t_shader = mtime("shaders/scene.metal"); src = [[shared stringByReplacingOccurrencesOfString:@"#pragma once" withString:@""] stringByAppendingFormat:@"\n#line 1\n%@", src];
     id<MTLLibrary> l = [dev newLibraryWithSource:src options:nil error:&err];
     if (!l) { fprintf(stderr, "shader: %s\n", err.localizedDescription.UTF8String); return 0; }
-    id<MTLRenderPipelineState> out[NPIPE];
-    for (int i = 0; i < NPIPE; i++) {
-        MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new]; const int shadow = !PIPE[i][1], last = i == PP_POST;
-        d.vertexFunction = [l newFunctionWithName:@(PIPE[i][0])];
-        if (!shadow) { d.fragmentFunction = [l newFunctionWithName:@(PIPE[i][1])]; d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB; d.rasterSampleCount = last ? 1 : 4; }
+    static id<MTLRenderPipelineState> out[2][NPIPE]; static _Atomic int bad; bad = 0;
+    dispatch_apply(2 * NPIPE, DISPATCH_APPLY_AUTO, ^(size_t n) { // once plain, once for surveys, all cores together
+        const int i = (int)(n % NPIPE), shadow = !PIPE[i][1], last = i >= PP_POST; const bool chart = n >= NPIPE; if (chart && (shadow || last)) return;
+        NSError *err = nil; MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new]; MTLFunctionConstantValues *c = [MTLFunctionConstantValues new]; [c setConstantValue:&chart type:MTLDataTypeBool atIndex:0];
+        d.vertexFunction = [l newFunctionWithName:@(PIPE[i][0]) constantValues:c error:&err];
+        if (!shadow) { d.fragmentFunction = [l newFunctionWithName:@(PIPE[i][1]) constantValues:c error:&err]; d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB; d.rasterSampleCount = last ? 1 : 4; }
         if (!last) d.depthAttachmentPixelFormat = shadow ? MTLPixelFormatDepth16Unorm : MTLPixelFormatDepth32Float;
-        if (!(out[i] = [dev newRenderPipelineStateWithDescriptor:d error:&err])) { fprintf(stderr, "pipeline %s: %s\n", PIPE[i][0], err.localizedDescription.UTF8String); return 0; }
-    }
-    for (int i = 0; i < NPIPE; i++) stage[i] = out[i];
+        if (!(out[chart][i] = [dev newRenderPipelineStateWithDescriptor:d error:&err])) { fprintf(stderr, "pipeline %s: %s\n", PIPE[i][0], err.localizedDescription.UTF8String); bad = 1; }
+    });
+    if (bad) return 0;
+    for (int k = 0; k < 2; k++) for (int i = 0; i < NPIPE; i++) stages[k][i] = out[k && out[1][i]][i];
     return 1;
 }
 
@@ -66,7 +69,7 @@ static int put_state(FILE *f, uint32_t magic) { FileHeader h = {magic, STATE_VER
 static int get_state(FILE *f, uint32_t magic) { // all or nothing: a bad file leaves the game as it was
     FileHeader h; if (fread(&h, sizeof h, 1, f) != 1 || h.magic != magic || h.version != STATE_VERSION || h.size != SAVED) return 0;
     State *in = malloc(SAVED + sizeof in->world.dig); size_t n = 0; int ok = fread(in, SAVED, 1, f) == 1 && (n = in->world.nbricks) <= BRICKS && in->world.kind < LANDS && fread(in->world.dig, sizeof in->world.dig[0], n, f) == n;
-    if (ok) { wait_idle(); memset(st, 0, offsetof(State, version)); memcpy(st, in, SAVED + n * sizeof in->world.dig[0]); game->wake(st); }
+    if (ok) { float known[KNOWS]; memcpy(known, st->ui.known, sizeof known); wait_idle(); memset(st, 0, offsetof(State, version)); memcpy(st->ui.known, known, sizeof known); memcpy(st, in, SAVED + n * sizeof in->world.dig[0]); game->wake(st); }
     free(in); return ok;
 }
 static void save_game(void) { // written beside the old one first, so a crash never ruins it
@@ -95,11 +98,15 @@ static id<MTLTexture> picture(MTLPixelFormat f, NSUInteger size, const void *byt
 static void upload(void) { // after the world was rebuilt
     static _Float16 half[GRID * GRID]; for (int i = 0; i < GRID * GRID; i++) half[i] = (_Float16)st->h[0][i];
     if (game->build(st, &mesh)) fprintf(stderr, "game: ran out of vertices, scene is incomplete\n");
-    t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES); t_detail = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.detail, 4, YES); t_roads = picture(MTLPixelFormatRGBA8Unorm, RMAP, st->roads, 4, YES);
+    t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES); t_detail = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.detail, 4, YES); t_roads = picture(MTLPixelFormatRGBA8Unorm, RMAP, st->roads, 4, YES); t_ore = picture(MTLPixelFormatRGBA8Unorm, OMAP, st->ore, 4, NO);
     far_ready = 0; near_c.x = 1e9f;
 }
 static void new_world(uint32_t kind, uint32_t seed) { double t = now(); wait_idle(); game->start(st, kind, seed); upload(); snprintf(status, sizeof status, "world %u-%u in %.0f ms, %u things", kind, seed, (now() - t) * 1e3, st->ninst); printf("%s\n", status); }
 
+static void write_letters(void) { // the letters are drawn once, at every start
+    uint8_t *p = malloc(LETW * LETH); game->letters(type, p); MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR8Unorm width:LETW height:LETH mipmapped:NO]; d.usage = MTLTextureUsageShaderRead; d.storageMode = MTLStorageModeShared;
+    t_letters = [dev newTextureWithDescriptor:d]; [t_letters replaceRegion:MTLRegionMake2D(0, 0, LETW, LETH) mipmapLevel:0 withBytes:p bytesPerRow:LETW]; free(p);
+}
 static int load_game(void) {
     NSError *err = nil; static int gen; struct timespec stamp = mtime("build/game.dylib");
     NSString *copy = [NSString stringWithFormat:@"build/live-%d-%d.dylib", getpid(), gen++]; // a fresh name, or macOS keeps the old code
@@ -108,8 +115,8 @@ static int load_game(void) {
     void *h = dlopen([NSURL fileURLWithPath:copy].path.UTF8String, RTLD_NOW | RTLD_LOCAL); unlink(copy.fileSystemRepresentation);
     const GameApi *(*get)(void) = h ? (const GameApi *(*)(void))dlsym(h, "game_api") : NULL;
     if (!get) { fprintf(stderr, "game: %s\n", dlerror()); if (h) dlclose(h); return 0; }
-    const GameApi *g = get(); if (g->state_size != st_cap) { t_dylib = stamp; snprintf(status, sizeof status, "RESTART NEEDED: the game's memory layout changed"); printf("%s\n", status); dlclose(h); return 0; }
-    double t = now(); int first = !game; wait_idle(); void *old = lib; lib = h; game = g; t_dylib = stamp;
+    const GameApi *g = get(); if (g->layout != LAYOUT) { t_dylib = stamp; snprintf(status, sizeof status, "RESTART NEEDED: the game's memory layout changed"); printf("%s\n", status); dlclose(h); return 0; }
+    double t = now(); int first = !game; wait_idle(); void *old = lib; lib = h; game = g; t_dylib = stamp; write_letters();
     if (!first) { game->wake(st); upload(); snprintf(status, sizeof status, "reloaded in %.0f ms", (now() - t) * 1e3); printf("%s\n", status); } // the world is rebuilt from code; you stay put
     if (old) dlclose(old);
     return 1;
@@ -164,8 +171,8 @@ static void draw_shadow(id<MTLCommandBuffer> cb, id<MTLTexture> t, simd_float4x4
 
 static void sync_world(void) { slot = (slot + 1) % 3; if (game->update(st, &mesh, slot)) { near_c.x = 1e9f; far_old = 1; } }
 static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, id<CAMetalDrawable> present) {
-    int w = (int)lrint(dst.width * SCALE / 2), h = (int)lrint(dst.height * SCALE / 2);
-    if (!pic || (int)pic.width != w || (int)pic.height != h) { msaa = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); depth = target(MTLPixelFormatDepth32Float, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); pic = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); }
+    static int drawn; int w = (int)lrint(dst.width * SCALE / 2), h = (int)lrint(dst.height * SCALE / 2);
+    if (!pic || (int)pic.width != w || (int)pic.height != h) { drawn = 0; msaa = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); depth = target(MTLPixelFormatDepth32Float, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); pic = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); soft = target(MTLPixelFormatBGRA8Unorm_sRGB, (w + 7) / 8, (h + 7) / 8, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); fog = target(MTLPixelFormatBGRA8Unorm_sRGB, (w + 31) / 32, (h + 31) / 32, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); }
     const Player *p = &st->player; game->view(st, alpha, look_x, look_y, &eye3); simd_float3 eye = {eye3.eye[0], eye3.eye[1], eye3.eye[2]};
     float yaw = eye3.yaw, pitch = eye3.pitch, cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
     simd_float3 r = {cy, 0, sy}, fwd = {sy * cp, sp, -cy * cp}, u = simd_cross(r, fwd);
@@ -175,7 +182,10 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
     static Frame F; simd_float3 sun = simd_normalize((simd_float3){.62f, .66f, .42f}); memcpy(F.pal, mesh.pal, sizeof F.pal);
     F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, st->town.port.ax); F.fog.y = st->town.port.az; F.fog.z = eye3.foot; F.fog.w = .00019f - .00014f * fminf(fmaxf(eye.y - 60, 0) / 900, 1); // thinner air when you look down
+    game->ui(st, type, &face, &eye3, quads[slot].contents, &did); memcpy(&F.scan, did.scan, sizeof did.scan); memcpy(&F.mark, did.mark, sizeof did.mark); stage = stages[did.scan[3] > 0 || did.mark[3] > 0];
+    if (did.map || !t_sketch) { static _Float16 half[SKETCH * SKETCH]; for (int i = 0; i < SKETCH * SKETCH; i++) half[i] = (_Float16)st->sketch[0][i]; t_sketch = picture(MTLPixelFormatR16Float, SKETCH, half, 2, NO); }
     id<MTLCommandBuffer> cb = [queue commandBuffer]; uint32_t *list = lists[slot].contents; list[0] = st->cell[NPATCH * NPATCH]; listed = 1; // number 0: a copy that is not moved or turned
+    if (!(did.hot & HOT_STILL) || !drawn) { drawn = 1; // behind a page that covers everything, the last picture will do
     // Shadows are only redrawn when you walk far enough or dig. Digging is always close, so the far one can wait.
     // On foot the sharp shadows sit around you; from above, around what you look at, wider as you climb.
     static float near_r = NEAR_R; float dist = eye3.dist * (1 - eye3.foot), want = dist < 45 ? NEAR_R : dist < 95 ? 100 : dist < 200 ? 190 : 330;
@@ -192,7 +202,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     d.colorAttachments[0].texture = msaa; d.colorAttachments[0].resolveTexture = pic; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
     d.depthAttachment.texture = depth; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = 0; d.depthAttachment.storeAction = MTLStoreActionDontCare;
     id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setVertexBytes:&F length:sizeof F atIndex:1]; [e setFragmentBytes:&F length:sizeof F atIndex:1];
-    id<MTLTexture> tex[8] = {sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 8)]; [e setVertexTextures:tex withRange:NSMakeRange(0, 8)]; [e setDepthStencilState:ds_on];
+    id<MTLTexture> tex[9] = {sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads, t_ore}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 9)]; [e setVertexTextures:tex withRange:NSMakeRange(0, 9)]; [e setDepthStencilState:ds_on];
     Eye k = look_from(F.vp, eye, zoom, 0); k.clear = 9 * (1 - eye3.foot); draw_world(e, &k, &tris);
     [e setRenderPipelineState:stage[PP_MODELS]];
     if (mesh.fx_count) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:fx_first(slot) vertexCount:mesh.fx_count instanceCount:1 baseInstance:0];
@@ -200,10 +210,25 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     if (eye3.foot > .5f || dist < 70) { [e setRenderPipelineState:stage[PP_GRASS]]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:45 instanceCount:TUFTS * TUFTS]; tris += TUFTS * TUFTS * 15; }
     [e setRenderPipelineState:stage[PP_WATER]]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
     [e setRenderPipelineState:stage[PP_SKY]]; [e setDepthStencilState:ds_sky]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding];
-    // Up to the screen's own resolution.
-    d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = dst; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionStore;
-    e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stage[PP_POST]]; [e setFragmentTexture:pic atIndex:0]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding];
+    for (int i = 0; i < 2; i++) { // twice smaller and softer: for the menus
+        d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = i ? fog : soft; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionStore;
+        e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stage[PP_SOFT]]; [e setFragmentTexture:i ? soft : pic atIndex:0]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding];
+    } }
+    // Up to the screen's own resolution, and the menus on top.
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = dst; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stage[PP_POST]]; [e setFragmentTexture:pic atIndex:0]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    if (did.n) { simd_float4 screen = {face.w, face.h, dst.width / face.w, bare}; id<MTLTexture> t[5] = {pic, soft, t_letters, t_sketch, fog}; [e setRenderPipelineState:stage[PP_UI]]; [e setFragmentTextures:t withRange:NSMakeRange(0, 5)]; [e setVertexBuffer:quads[slot] offset:0 atIndex:0]; [e setVertexBytes:&screen length:sizeof screen atIndex:1]; [e setFragmentBytes:&screen length:sizeof screen atIndex:1]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:did.n]; }
+    [e endEncoding];
     if (present) [cb presentDrawable:present]; return cb;
+}
+
+static void record(void) { // every second of play can be replayed exactly
+    if (rec) fclose(rec);
+    rename("build/last.rec", "build/previous.rec"); if ((rec = fopen("build/last.rec", "wb"))) put_state(rec, REC_MAGIC);
+}
+static void go_to(uint32_t kind, uint32_t seed) { // another island: pick up where you left it, or start there
+    save_game(); char path[96]; snprintf(path, sizeof path, "saves/world-%u-%u.sav", kind, seed); if (load_save(path)) upload(); else new_world(kind, seed);
+    if (rec) record();
 }
 
 static int cmpf(const void *a, const void *b) { float x = *(float *)a, y = *(float *)b; return (x > y) - (x < y); }
@@ -216,8 +241,8 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (CALayer *)makeBackingLayer { return layer; }
 - (void)setFrameSize:(NSSize)s { [super setFrameSize:s]; layer.contentsScale = 2; layer.drawableSize = CGSizeMake(fmax(16, s.width * 2), fmax(16, s.height * 2)); }
 - (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
-- (void)mouseDown:(NSEvent *)e { [self at:e]; if (above()) keys |= K_GRAB; else if (captured) keys |= K_DIG; else [self capture:1]; }
-- (void)mouseUp:(NSEvent *)e { keys &= ~(K_DIG | K_GRAB); }
+- (void)mouseDown:(NSEvent *)e { [self at:e]; down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & (HOT_HAND | HOT_COVER))) keys |= K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
+- (void)mouseUp:(NSEvent *)e { [self at:e]; if (above() && pressed && hypotf(cur_x - down_x, cur_y - down_y) < .014f) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB); } // a click is a press that did not become a drag
 - (void)rightMouseDragged:(NSEvent *)e { [self at:e]; if (above()) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
 - (void)otherMouseDragged:(NSEvent *)e { [self rightMouseDragged:e]; }
 - (void)scrollWheel:(NSEvent *)e { if (above()) zoom_in += e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? .006f : .12f); }
@@ -227,7 +252,13 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (void)mouseMoved:(NSEvent *)e { if (above()) [self at:e]; else if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
 - (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
 static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 5: return K_ADMIN; case 12: return K_TURNL; case 14: return K_TURNR; case 48: return K_SWAP; } return 0; }
-- (void)keyDown:(NSEvent *)e { if (e.keyCode == 53) { [self capture:0]; return; } keys |= bit(e.keyCode); }
+- (void)keyDown:(NSEvent *)e {
+    const int page = did.hot & HOT_COVER; int k = 0;
+    switch (e.keyCode) { case 53: if (captured) { [self capture:0]; return; } k = KEY_ESC; break; case 18: k = KEY_SURVEY; break; case 19: k = KEY_WALK; break; case 20: k = KEY_WORLDS; break; case 36: case 76: k = KEY_ENTER; break; case 4: k = KEY_HIDE; break;
+        case 50: case 10: if (!e.ARepeat) numbers ^= 1; return; case 126: case 13: k = page ? KEY_UP : 0; break; case 125: case 1: k = page ? KEY_DOWN : 0; break; case 123: case 0: k = page ? KEY_LEFT : 0; break; case 124: case 2: k = page ? KEY_RIGHT : 0; break; }
+    if (k ? k >= KEY_UP && k <= KEY_RIGHT : 0 || !e.ARepeat) face.key = k ? k : KEY_OTHER;
+    if (!page && !k) keys |= bit(e.keyCode);
+}
 - (void)keyUp:(NSEvent *)e { keys &= ~bit(e.keyCode); }
 - (void)flagsChanged:(NSEvent *)e { keys &= ~(K_RUN | K_DOWN); if (e.modifierFlags & NSEventModifierFlagShift) keys |= K_DOWN; if (e.modifierFlags & NSEventModifierFlagControl) keys |= K_RUN; }
 @end
@@ -239,10 +270,6 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     win.title = @"Foundry"; win.delegate = self; win.releasedWhenClosed = NO; win.acceptsMouseMovedEvents = YES; win.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
     layer = [CAMetalLayer layer]; layer.device = dev; layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB; layer.framebufferOnly = YES; layer.maximumDrawableCount = 3;
     view = [[View alloc] initWithFrame:f]; view.wantsLayer = YES; win.contentView = view; [view setFrameSize:f.size];
-    hud = [NSTextField labelWithString:@""]; hud.font = [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightMedium]; hud.textColor = NSColor.whiteColor; hud.maximumNumberOfLines = 4; hud.frame = NSMakeRect(12, 728, 620, 62); hud.autoresizingMask = NSViewMinYMargin; hud.wantsLayer = YES;
-    NSShadow *sh = [NSShadow new]; sh.shadowColor = [NSColor colorWithWhite:0 alpha:.8]; sh.shadowBlurRadius = 2; hud.shadow = sh; [view addSubview:hud];
-    cross = [NSTextField labelWithString:@"+"]; cross.font = [NSFont systemFontOfSize:20 weight:NSFontWeightLight]; cross.textColor = [NSColor colorWithWhite:1 alpha:.9]; cross.alignment = NSTextAlignmentCenter; cross.frame = NSMakeRect(620, 387, 40, 28); cross.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin | NSViewMaxYMargin; cross.wantsLayer = YES; cross.shadow = sh; [view addSubview:cross];
-    bag = [NSTextField labelWithString:@""]; bag.font = [NSFont systemFontOfSize:16 weight:NSFontWeightSemibold]; bag.textColor = NSColor.whiteColor; bag.alignment = NSTextAlignmentCenter; bag.maximumNumberOfLines = 2; bag.frame = NSMakeRect(240, 22, 800, 46); bag.autoresizingMask = NSViewMinXMargin | NSViewMaxXMargin | NSViewMaxYMargin; bag.wantsLayer = YES; bag.shadow = sh; [view addSubview:bag];
     [win center]; [win makeKeyAndOrderFront:nil]; [win makeFirstResponder:view]; [NSApp activateIgnoringOtherApps:YES];
     CADisplayLink *dl = [view displayLinkWithTarget:self selector:@selector(frame:)]; dl.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60); [dl addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     last_t = stat_t = bench_t0 = now();
@@ -255,27 +282,30 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
 - (void)frame:(CADisplayLink *)dl {
     double t = now(), dt = t - last_t; last_t = t;
     if (!(win.occlusionState & NSWindowOcclusionStateVisible)) { stat_t = t; frames = late = 0; worst = cpu_sum = 0; return; } // hidden: do nothing at all
-    acc += fmin(dt, .1);
+    acc += fmin(dt, .1); const NSSize z = view.bounds.size;
+    if (!captured && win.isKeyWindow) { NSPoint p = [view convertPoint:win.mouseLocationOutsideOfEventStream fromView:nil]; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
     if (run_for > 0) keys = ((int)((t - bench_t0) / 6) & 1) ? K_FWD | K_RUN : K_FWD, look_x += .004f, zoom_in = .02f * sinf((t - bench_t0) * 1.5f), cur_x = cur_y = 0; // hands-free tour
-    int was = above();
-    while (acc >= 1.0 / TICK_HZ) { Input in = {keys, look_x, look_y, zoom_in, cur_x, cur_y}; look_x = look_y = zoom_in = 0; game->tick(st, &in); if (rec) fwrite(&in, sizeof in, 1, rec); acc -= 1.0 / TICK_HZ; }
-    if (above() != was) { [view capture:was]; look_x = look_y = zoom_in = 0; } cross.hidden = above();
+    int was = above(); const int page = did.hot & HOT_COVER; if (page) look_x = look_y = zoom_in = 0;
+    while (acc >= 1.0 / TICK_HZ) { Input in = {(page ? 0 : keys) | tap, look_x, look_y, zoom_in, cur_x, cur_y, {fly_to[0], fly_to[1], fly_to[2]}}; look_x = look_y = zoom_in = fly_to[2] = 0; tap = 0; game->tick(st, &in); if (rec) fwrite(&in, sizeof in, 1, rec); acc -= 1.0 / TICK_HZ; }
+    if (above() != was) { [view capture:was]; look_x = look_y = zoom_in = 0; }
+    face.w = z.width; face.h = z.height; face.x = (cur_x * z.height / z.width + 1) / 2 * z.width; face.y = (1 - cur_y) / 2 * z.height; face.dt = fmin(dt, .1); face.away = !captured;
+    const int bad = building || strstr(status, "ERROR") || strstr(status, "NEEDED") || strstr(status, "COULD NOT"); face.debug = numbers ? debug : bad ? status : "";
     dispatch_semaphore_wait(inflight, DISPATCH_TIME_FOREVER); sync_world();
-    static uint64_t shown = ~0ull; const uint32_t *b = st->world.bag; static const char *NOTES[] = {"", "Too close to the water to dig here", "Something is in the way", "Too deep for a pickaxe", "This island can't take any more holes", "That's water. Point at land to drop in"};
-    uint32_t nt = (uint32_t)st->player.tick - st->note_at < 150 ? st->note : 0; uint64_t sig = (b[0] + b[1] + b[2] + b[3] + b[4]) * 16ull + nt * 2 + above(); bag.hidden = above() && nt != NOTE_SEA;
-    if (sig != shown) { shown = sig; bag.stringValue = above() ? @(NOTES[nt]) : [NSString stringWithFormat:@"%s\nIron %u    Copper %u    Coal %u    Stone %u    Earth %u", NOTES[nt], b[IRON], b[COPPER], b[COAL], b[STONE], b[EARTH]]; }
     @autoreleasepool {
         id<CAMetalDrawable> d = [layer nextDrawable];
         if (!d) { dispatch_semaphore_signal(inflight); return; }
         double c0 = now(); id<MTLCommandBuffer> cb = render(d.texture, acc * TICK_HZ, fmod(t, 3600), d);
         [cb addCompletedHandler:^(id<MTLCommandBuffer> b) { gpu_ms = gpu_ms * .9 + (b.GPUEndTime - b.GPUStartTime) * 1e2; dispatch_semaphore_signal(inflight); }]; [cb commit]; cpu_sum += now() - c0;
     }
+    face.click = face.key = 0; if (did.drop) tap |= K_SWAP; if (did.go[2] > 0) memcpy(fly_to, did.go, sizeof fly_to);
+    if (!captured) { static int shape = -1; int s = did.hot & HOT_HAND ? 1 : did.hot & HOT_AIM ? 2 : keys & K_GRAB ? 3 : 0; if (s != shape) { shape = s; [s == 1 ? NSCursor.pointingHandCursor : s == 2 ? NSCursor.crosshairCursor : s == 3 ? NSCursor.closedHandCursor : NSCursor.arrowCursor set]; } }
+    if (did.start) { go_to(did.kind, did.seed); last_t = stat_t = now(); acc = 0; return; }
     frames++; worst = fmax(worst, dt); late += dt > .025; if (samples && nsamples < 1 << 20) samples[nsamples++] = dt * 1e3;
     if (t - stat_t >= .5) {
         if (t - saved_t > 20) save_game();
         if (rec) fflush(rec); // so a crash can still be replayed
         static const char *th[] = {"cool", "warm", "HOT", "CRITICAL"};
-        hud.stringValue = [NSString stringWithFormat:@"%.0f fps   worst frame %.1f ms   GPU %.1f ms   CPU %.2f ms   %.0fk triangles   Mac: %s\n%s\n%s", frames / (t - stat_t), worst * 1e3, (double)gpu_ms, cpu_sum / frames * 1e3, tris / 1e3, th[NSProcessInfo.processInfo.thermalState & 3], status, above() ? "Drag or WASD move, scroll or pinch zoom, right-drag or Q/E turn, Shift faster, Tab: drop in where you point" : captured ? st->player.admin ? "ADMIN: double-tap space to fly, space up, shift down, G to leave" : "Hold click to dig, WASD walk, double-tap W or ctrl sprint, shift sneak, space jump, G admin mode, Tab: back up" : "click to look around"];
+        snprintf(debug, sizeof debug, "%.0f fps, worst frame %.1f ms, graphics %.1f ms, processor %.2f ms, %.0fk triangles, Mac %s. %s", frames / (t - stat_t), worst * 1e3, (double)gpu_ms, cpu_sum / frames * 1e3, tris / 1e3, th[NSProcessInfo.processInfo.thermalState & 3], status);
         stat_t = t; frames = late = 0; worst = cpu_sum = 0;
     }
 }
@@ -294,31 +324,50 @@ static void save_png(id<MTLTexture> t, NSString *path) {
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
 }
 // Pictures for checking the look. Places are metres forward and to the right of something every world has.
-enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP };
-static const struct { const char *name; int foot, by; float in, side, yaw, tilt, dist; } SHOTS[] = {
+enum { SHOW_TITLE = TOOL_WORLDS + 1, SHOW_SONAR };
+enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP, BY_ORE };
+static const struct { const char *name; int foot, by; float in, side, yaw, tilt, dist; int show, dig; } SHOTS[] = {
     {"above", 0, BY_HARBOUR, 0, 0, 0, 0, 0}, {"town", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 150}, {"bay", 0, BY_HARBOUR, 40, 0, .5f, .20f, 420}, {"port", 0, BY_PORT, 10, 0, -.6f, .42f, 190}, {"quay", 1, BY_PORT, 4.5f, -60, 1.35f, .06f, 0}, {"mine", 0, BY_MINE, 18, 0, .5f, .48f, 120},
     {"street", 1, BY_FRONT, 0, 5.8f, -.05f, .06f, 0}, {"avenue", 1, BY_AVENUE, 6, 1.6f, 0, .08f, 0}, {"beach", 1, BY_BEACH, 0, 0, 1.75f, .03f, 0}, {"pier", 1, BY_HARBOUR, -2, 0, 2.6f, .04f, 0}, {"walk", 1, BY_MINE, -120, 40, 2.6f, .02f, 0},
-    {"cliff", 0, BY_MINE, 30, 0, 0, .12f, 110}, {"hill", 1, BY_TOP, 0, 0, 3.1416f, -.16f, 0}, {"wide", 0, BY_HARBOUR, 260, 0, -.6f, .50f, 900}, {"whole", 0, BY_MIDDLE, 0, 0, .2f, .9f, 2000}};
+    {"cliff", 0, BY_MINE, 30, 0, 0, .12f, 110}, {"hill", 1, BY_TOP, 0, 0, 3.1416f, -.16f, 0}, {"wide", 0, BY_HARBOUR, 260, 0, -.6f, .50f, 900}, {"whole", 0, BY_MIDDLE, 0, 0, .2f, .9f, 2000},
+    {"title", 0, 0, 0, 0, 0, 0, 0, SHOW_TITLE}, {"sonar", 0, 0, 0, 0, 0, 0, 0, SHOW_SONAR}, {"survey", 0, 0, 0, 0, 0, 0, 0, TOOL_SURVEY}, {"chart", 0, BY_MIDDLE, 0, 0, .2f, .9f, 1500, TOOL_SURVEY}, {"land", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 220, TOOL_WALK}, {"islands", 0, 0, 0, 0, 0, 0, 0, TOOL_WORLDS}, {"tunnel", 1, BY_ORE, 0, 0, 0, -.42f, 0, 0, 24}};
 static void by(int what, float *x, float *z, float *fx, float *fz) { // the place, and which way is forward
     const Site *q = &st->site; const Town *t = &st->town; const Yard *y = what == BY_PORT ? &t->port : &t->mine; *x = q->harbour[0]; *z = q->harbour[1]; *fx = q->inland[0]; *fz = q->inland[1];
     #define UP(x, z) st->h[(int)(((z) + WORLD / 2) / CELL)][(int)(((x) + WORLD / 2) / CELL)]
     if (what == BY_BEACH && t->nway) { const Way *a = &t->way[0]; int e = a->n / 2; float most = 0; for (int i = 4; i < a->n - 4; i++) { float d = hypotf(a->x[i] - t->port.x, a->z[i] - t->port.z); if (d < 190 && d > most) { most = d; e = i; } } *x = a->x[e]; *z = a->z[e]; for (int k = 0; k < 60 && UP(*x, *z) > 1.3f; k++) { *x -= *fx; *z -= *fz; } return; }
     if (what == BY_TOP) { float a = q->harbour[0] - t->top.x, b = q->harbour[1] - t->top.z, l = hypotf(a, b) + 1e-6f, y0 = UP(t->top.x, t->top.z); *x = t->top.x; *z = t->top.z; *fx = -a / l; *fz = -b / l; for (int k = 0; k < 160 && UP(*x - *fx * 3, *z - *fz * 3) > y0 - 7; k++) { float gap = 99; for (int i = 0; i < st->nblocks && k > 24; i++) gap = fminf(gap, hypotf(*x - st->blocks[i].x, *z - st->blocks[i].z) - fmaxf(st->blocks[i].hw, st->blocks[i].hd)); if (gap < 14 && k > 24) break; *x -= *fx; *z -= *fz; } return; } // the edge of the hill, facing the town
+    if (what == BY_ORE) { const Vein *best = NULL; for (int i = 0; i < st->nveins; i++) { const Vein *v = &st->veins[i]; int free = UP(v->x, v->z) > 6; for (int b = 0; b < st->nblocks; b++) free &= hypotf(st->blocks[b].x - v->x, st->blocks[b].z - v->z) > 25; if (free && (!best || v->top < best->top)) best = v; } if (best) { *x = best->x; *z = best->z; } }
     if (what == BY_MIDDLE) *x = *z = 0; else if ((what == BY_PORT || what == BY_MINE) && y->half > 0) { *x = y->x; *z = y->z; *fx = -y->ox; *fz = -y->oz; }
     else if (what == BY_FRONT || what == BY_AVENUE) for (int k = 0; k < t->nway; k++) { const Way *a = &t->way[k]; if (what == BY_FRONT ? k == 0 : a->hw > 5) { int e = what == BY_FRONT ? a->n * 3 / 5 : 1; if (e > a->n - 2) return; float u = a->x[e + 1] - a->x[e], v = a->z[e + 1] - a->z[e], l = hypotf(u, v) + 1e-6f; *x = a->x[e]; *z = a->z[e]; *fx = u / l; *fz = v / l; return; } }
 }
-static double shoot(id<MTLTexture> t, int n, double *worst_g) { // average GPU time of n frames
-    double g = 0; *worst_g = 0; for (int k = 0; k < n + 8; k++) { @autoreleasepool { sync_world(); id<MTLCommandBuffer> cb = render(t, 1, 12 + k / 60.f, nil); [cb commit]; [cb waitUntilCompleted]; if (cb.error) { fprintf(stderr, "GPU: %s\n", cb.error.localizedDescription.UTF8String); exit(1); }
-        double ms = (cb.GPUEndTime - cb.GPUStartTime) * 1e3; if (k >= 8) { g += ms / n; *worst_g = fmax(*worst_g, ms); } usleep(6000); } }
-    return g;
+static double shoot(id<MTLTexture> t, int n, double *best) { // GPU time of the middle one of n frames, and of the best: other programs draw too
+    float ms[64]; for (int k = 0; k < n + 8; k++) { @autoreleasepool { sync_world(); id<MTLCommandBuffer> cb = render(t, 1, 12 + k / 60.f, nil); [cb commit]; [cb waitUntilCompleted]; if (cb.error) { fprintf(stderr, "GPU: %s\n", cb.error.localizedDescription.UTF8String); exit(1); }
+        if (k >= 8) ms[k - 8] = (float)((cb.GPUEndTime - cb.GPUStartTime) * 1e3); usleep(6000); } }
+    qsort(ms, n, sizeof *ms, cmpf); *best = ms[0]; return ms[n / 2];
+}
+static float shine_of(const uint8_t *c) { static float l[256]; if (!l[255]) for (int i = 0; i < 256; i++) { float x = i / 255.f; l[i] = x <= .04045f ? x / 12.92f : powf((x + .055f) / 1.055f, 2.4f); } return .0722f * l[c[0]] + .7152f * l[c[1]] + .2126f * l[c[2]]; }
+static void readable(id<MTLTexture> t, float low[2], float at[2][2]) { // the lowest contrast between a letter and what is right around it, for small and big letters. 4.5 and 3 are the usual limits
+    const int W = (int)t.width, H = (int)t.height; uint8_t *px[2]; const float dt = face.dt; face.dt = 0; low[0] = low[1] = 99;
+    for (int i = 0; i < 2; i++) { @autoreleasepool { bare = i; sync_world(); id<MTLCommandBuffer> cb = render(t, 1, 12.5f, nil); [cb commit]; [cb waitUntilCompleted]; px[i] = malloc((size_t)W * H * 4); [t getBytes:px[i] bytesPerRow:W * 4 fromRegion:MTLRegionMake2D(0, 0, W, H) mipmapLevel:0]; } }
+    bare = 0; face.dt = dt; const Quad *q = quads[slot].contents; uint32_t from = 0; const float S = W / face.w; for (uint32_t n = 0; n < did.n; n++) if (q[n].kind == Q_BLUR && q[n].col >> 24 > 200) from = n; // what a page covers can't be read anyway
+    for (uint32_t n = from; n < did.n; n++) { if (q[n].kind != Q_TEXT || q[n].col >> 24 < 150) continue;
+        const int x0 = (int)fmaxf(q[n].box[0] * S, 2), y0 = (int)fmaxf(q[n].box[1] * S, 2), x1 = (int)fminf(q[n].box[2] * S, W - 3), y1 = (int)fminf(q[n].box[3] * S, H - 3); float most = 0, on = 0, off = 0; int non = 0, noff = 0;
+        #define L(i, x, y) shine_of(px[i] + ((y) * W + (x)) * 4)
+        #define CHANGE(x, y) fabsf(L(0, x, y) - L(1, x, y))
+        for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) most = fmaxf(most, CHANGE(x, y));
+        for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) { float c = CHANGE(x, y); if (c > .8f * most) { on += L(0, x, y); non++; } else if (c < .1f * most && fmaxf(fmaxf(CHANGE(x - 2, y), CHANGE(x + 2, y)), fmaxf(CHANGE(x, y - 2), CHANGE(x, y + 2))) > .5f * most) { off += L(1, x, y); noff++; } }
+        if (non < 20 || noff < 20 || x0 >= x1) continue;
+        on /= non; off /= noff; const float c = (fmaxf(on, off) + .05f) / (fminf(on, off) + .05f); const int big = q[n].p >= 18; if (c < low[big]) { low[big] = c; at[big][0] = q[n].box[0]; at[big][1] = q[n].box[1]; } }
+    free(px[0]); free(px[1]);
 }
 static void shots(NSString *dir, const char *only, id<MTLTexture> t, const char *prefix) {
-    for (unsigned i = 0; i < sizeof SHOTS / sizeof *SHOTS; i++) { if (*only && !strstr(only, SHOTS[i].name)) continue;
+    for (unsigned i = 0; i < sizeof SHOTS / sizeof *SHOTS; i++) { if (*only) { char all[512], one[32]; snprintf(all, sizeof all, ",%s,", only); snprintf(one, sizeof one, ",%s,", SHOTS[i].name); if (!strstr(all, one)) continue; }
         float x, z, fx, fz; by(SHOTS[i].by, &x, &z, &fx, &fz); x += fx * SHOTS[i].in - fz * SHOTS[i].side; z += fz * SHOTS[i].in + fx * SHOTS[i].side; const float yaw = atan2f(fx, -fz) + SHOTS[i].yaw;
-        if (!i) { st->world.cam = (Cam){0}; Input none = {0}; game->tick(st, &none); } // what you see when a new game opens
-        else if (SHOTS[i].foot) game->place(st, x, z, yaw, SHOTS[i].tilt);
+        const int show = SHOTS[i].show; if (!SHOTS[i].foot && !SHOTS[i].dist) { st->world.cam = (Cam){0}; Input none = {0}; game->tick(st, &none); } // what you see when a new game opens
+        else if (SHOTS[i].foot) { game->place(st, x, z, yaw, SHOTS[i].tilt); Input in = {K_DIG | K_FWD, 0, 0}, rest = {0}; for (int k = 0; k < SHOTS[i].dig * TICK_HZ; k++) game->tick(st, k % 8 < 5 ? &in : &(Input){K_DIG, 0, 0}); in.keys = K_BACK; for (int k = 0; k < SHOTS[i].dig * 5; k++) game->tick(st, k < SHOTS[i].dig * 2 ? &in : &rest); }
         else { Cam *c = &st->world.cam; c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, 0, z}, .yaw = yaw, .tilt = SHOTS[i].tilt, .dist = SHOTS[i].dist}; c->now = c->prev = c->goal; Input none = {0}; for (int k = 0; k < 240; k++) game->tick(st, &none); }
-        double w, g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (worst %.2f), %uk triangles\n", prefix, SHOTS[i].name, g, w, tris / 1000); }
+        st->ui = (Ui){.open = show == SHOW_TITLE ? 1.4f : 99, .tool = show == SHOW_SONAR ? TOOL_SURVEY : show <= TOOL_WORLDS ? show : 0, .kind = (st->world.kind + 2) % LANDS, .seed = 7}; memcpy(st->ui.from, (float[2]){st->world.cam.now.at[0], st->world.cam.now.at[2]}, sizeof st->ui.from); st->ui.reach = show == TOOL_SURVEY ? 4000 : show == SHOW_SONAR ? 60 : 0;
+        face = (Face){.w = t.width / 2.f, .h = t.height / 2.f, .x = show == TOOL_WALK ? t.width * .3f : -99, .y = t.height * .24f, .dt = show == TOOL_WORLDS ? .1f : 1 / 60.f}; double w, g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (best %.2f), %uk triangles", prefix, SHOTS[i].name, g, w, tris / 1000); float low[2], where[2][2]; readable(t, low, where); for (int b = 0; b < 2; b++) if (low[b] < 99) printf(", %s letters %.1f:1 at %.0f,%.0f", b ? "big" : "small", low[b], where[b][0], where[b][1]); putchar(10); }
 }
 
 int main(int argc, char **argv) { @autoreleasepool {
@@ -327,7 +376,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     dev = MTLCreateSystemDefaultDevice(); queue = [dev newCommandQueue]; inflight = dispatch_semaphore_create(2);
     verts = [dev newBufferWithLength:(NSUInteger)VCAP * sizeof(Vtx) options:MTLResourceStorageModeShared]; ixs = [dev newBufferWithLength:(NSUInteger)ICAP * 4 options:MTLResourceStorageModeShared]; mesh.v = verts.contents; mesh.ix = ixs.contents;
     statebuf = [dev newBufferWithLength:st_cap options:MTLResourceStorageModeShared]; st = statebuf.contents; // the graphics chip reads the land and the copies straight from the game's memory
-    for (int i = 0; i < 3; i++) lists[i] = [dev newBufferWithLength:(NSUInteger)LIST * 4 options:MTLResourceStorageModeShared];
+    for (int i = 0; i < 3; i++) lists[i] = [dev newBufferWithLength:(NSUInteger)LIST * 4 options:MTLResourceStorageModeShared], quads[i] = [dev newBufferWithLength:QUADS * sizeof(Quad) options:MTLResourceStorageModeShared]; type = malloc(sizeof *type);
     { // The land's triangles at each level of detail, with a flap around the edge that hides cracks between levels.
         static uint16_t ix[60000]; uint32_t n = 0;
         for (int l = 0; l < NLOD; l++) { const int k = 1 << l; land_lod[l].first = n; 
@@ -341,9 +390,9 @@ int main(int argc, char **argv) { @autoreleasepool {
     sm_near = target(MTLPixelFormatDepth16Unorm, 2048, 2048, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); sm_far = target(MTLPixelFormatDepth16Unorm, 4096, 4096, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
     if (!load_shaders() || !load_game()) return 1;
     t_src = newest_src();
-    if (!strcmp(mode, "--shots")) { // pictures without opening a window: --shots folder kind seed names
-        NSString *dir = @(*arg ? arg : "build/shots"); [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]; const char *kind = argc > 3 ? argv[3] : "0", *seed = argc > 4 ? argv[4] : "1", *only = argc > 5 ? argv[5] : "";
-        id<MTLTexture> t = target(MTLPixelFormatBGRA8Unorm_sRGB, 2560, 1600, 1, MTLStorageModeShared, MTLTextureUsageRenderTarget);
+    if (!strcmp(mode, "--shots")) { // pictures without opening a window: --shots folder kind seed names 1280x800
+        NSString *dir = @(*arg ? arg : "build/shots"); [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]; const char *kind = argc > 3 ? argv[3] : "0", *seed = argc > 4 ? argv[4] : "1", *only = argc > 5 ? argv[5] : "", *size = argc > 6 ? argv[6] : ""; int w = 1280, h = 800; sscanf(size, "%dx%d", &w, &h);
+        id<MTLTexture> t = target(MTLPixelFormatBGRA8Unorm_sRGB, w * 2, h * 2, 1, MTLStorageModeShared, MTLTextureUsageRenderTarget);
         for (uint32_t k = 0; k < LANDS; k++) if (!strcmp(kind, "all") || atoi(kind) == (int)k) { char pre[16] = ""; if (!strcmp(kind, "all")) snprintf(pre, sizeof pre, "%u-", k); new_world(k, (uint32_t)atoi(seed)); shots(dir, only, t, pre); }
         return 0;
     }
@@ -361,9 +410,9 @@ int main(int argc, char **argv) { @autoreleasepool {
     }
     saving = !*mode; static const char *const SAV[] = {".sav", 0}; char last[512] = ""; newest("saves", SAV, last, sizeof last); // the world you played last
     if (!strcmp(mode, "--world")) { saving = 1; new_world((uint32_t)atoi(arg), argc > 3 ? (uint32_t)atoi(argv[3]) : 1); }
-    else if (saving && *last && load_save(last)) upload(); else new_world(LAND_RED, 1);
+    else if (saving && strstr(last, "world-") && load_save(last)) upload(); else new_world(LAND_RED, 1);
     if (!strcmp(mode, "--bench")) { run_for = *arg ? atof(arg) : 30; samples = malloc(4 << 20); }
-    else { rename("build/last.rec", "build/previous.rec"); if ((rec = fopen("build/last.rec", "wb"))) put_state(rec, REC_MAGIC); }
+    else record();
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
     NSApplication *a = NSApplication.sharedApplication; a.activationPolicy = NSApplicationActivationPolicyRegular; app = [App new]; a.delegate = app;
     NSMenu *bar = [NSMenu new], *sub = [NSMenu new]; NSMenuItem *it = [NSMenuItem new]; [bar addItem:it]; it.submenu = sub; [sub addItemWithTitle:@"Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"]; [sub addItemWithTitle:@"Quit Foundry" action:@selector(terminate:) keyEquivalent:@"q"]; a.mainMenu = bar;
