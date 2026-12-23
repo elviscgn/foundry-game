@@ -38,8 +38,10 @@ static int room(const State *s, float x, float y, float z, float dx, float dz) {
 }
 
 static void push_out(const State *s, float *x, float *z);
+static int walled(const State *s, float x, float z) { for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; const float dx = x - b->x, dz = z - b->z; if (fabsf(dx * b->c + dz * b->s) < b->hw + .3f && fabsf(-dx * b->s + dz * b->c) < b->hd + .3f) return 1; } return 0; }
 void player_place(State *s, float x, float z, float yaw, float pitch) {
     Player *p = &s->player; push_out(s, &x, &z);
+    const float x0 = x, z0 = z; for (int i = 1; i < 600 && (walled(s, x, z) || (i > 1 && ground_at(s, x, z) < .4f)); i++) { const float r = .9f * sqrtf((float)i); x = x0 + cosf(i * 2.4f) * r; z = z0 + sinf(i * 2.4f) * r; } // out of one building into the next: look around for a free spot
     p->pos[0] = x; p->pos[2] = z; p->pos[1] = floor_at(s, x, z, fmaxf(ground_at(s, x, z), 0) + 100); // look down from above whatever is there, however high
     memcpy(p->prev, p->pos, sizeof p->pos);
     p->yaw = yaw; p->pitch = pitch; p->vy = p->vel[0] = p->vel[1] = 0; p->fly = p->sprint = 0;

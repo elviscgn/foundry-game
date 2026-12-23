@@ -12,7 +12,7 @@ enum { MID = 72, LINE = 2 * MID + 1, ROWS = 4, SIDE = 15 }; // the shore is samp
 static const float ROW[ROWS] = {30, 82, 134, 184}; // streets along the shore: metres from the waterline
 static const int REACH[ROWS] = {64, 47, 37, 27};   // how far each may go, in samples
 
-typedef struct { State *s; Make *w; Town *t; uint32_t kind, sd; Pt line[LINE], in[LINE]; int lo[ROWS], hi[ROWS], rows, side; float beach; } Plan; // side: 1 when the port is towards higher samples. beach: from deep water to the waterline
+typedef struct { State *s; Make *w; Town *t; uint32_t kind, sd; Pt line[LINE], in[LINE]; int lo[ROWS], hi[ROWS], rows, side; uint32_t paint; float beach; } Plan; // side: 1 when the port is towards higher samples. beach: from deep water to the waterline. paint: the colour of the last house, so that neighbours differ
 
 static float field(const float *f, float x, float z) {
     x = clampf((x + WORLD / 2) / CELL, 0, GRID - 1.001f); z = clampf((z + WORLD / 2) / CELL, 0, GRID - 1.001f); int i = (int)x, j = (int)z; float u = x - i, v = z - j; f += j * GRID + i;
@@ -80,13 +80,13 @@ static void plan_port(Plan *p) { // a straight quay where the water in front is 
     for (int turn = 0; turn < 2 && best > 1e8f; turn++) { int side = turn ? -p->side : p->side; const int w = (int)(HALF / STEP);
         for (int c = 24 + w / 2; c <= MID - w; c++) {
             int m = MID + side * c; Pt a = p->line[m - w], b = p->line[m + w]; float x = b.x - a.x, z = b.z - a.z, l = hyp(x, z); if (l < HALF * 1.6f) continue; x /= l; z /= l; Yard y = {.x = (a.x + b.x) / 2, .z = (a.z + b.z) / 2, .ax = x, .az = z, .ox = -z, .oz = x, .y = 2.7f, .half = HALF};
-            float f = 56, up = 0; for (; f < 104; f += 2) { int ok = 1; for (float t = -HALF - 6; t <= HALF + 6 && ok; t += 6) { Pt q = yard_at(&y, t, -f); ok = high(p, q.x, q.z) < -.7f; } if (ok) break; }
+            float f = 67, up = 0; for (; f < 112; f += 2) { int ok = 1; for (float t = -HALF - 6; t <= HALF + 6 && ok; t += 6) { Pt q = yard_at(&y, t, -f); ok = high(p, q.x, q.z) < -.7f; } if (ok) break; }
             for (float t = -HALF; t <= HALF; t += 8) for (float o = 4; o < f; o += 8) { Pt q = yard_at(&y, t, -o); up += fmaxf(high(p, q.x, q.z) - 4, 0); }
-            float cost = f + up * .5f + fabsf(c - 42.f) * .7f + (f >= 104 ? 1e9f : 0); if (cost < best) { best = cost; p->side = side; y.x += y.ox * f; y.z += y.oz * f; y.deep = f - 9; p->t->port = y; }
+            float cost = f + up * .5f + fabsf(c - 42.f) * .7f + (f >= 112 ? 1e9f : 0); if (cost < best) { best = cost; p->side = side; y.x += y.ox * f; y.z += y.oz * f; y.deep = f - 9; p->t->port = y; }
         } }
     if (best > 1e8f) { p->t->port = (Yard){0}; return; }
-    Yard *y = &p->t->port; for (int k = -1; k <= 1; k += 2) { // two ways in from the shore road
-        Pt a = yard_at(y, k * y->half * .62f, y->deep - 5), b = a; float d = 1e9f; for (int i = p->lo[0]; i <= p->hi[0]; i++) { Pt q = p->line[i]; float e = hyp(q.x - a.x, q.z - a.z); if (e < d) { d = e; b = q; } } if (d > 60) continue;
+    Yard *y = &p->t->port; for (int k = 0; k < (HALF > 60 ? 2 : 1); k++) { // the ways in from the shore road, between the sheds
+        Pt a = yard_at(y, HALF > 60 ? (k ? 8.7f : -29.9f) : -8.1f, y->deep - 5), b = a; float d = 1e9f; for (int i = p->lo[0]; i <= p->hi[0]; i++) { Pt q = p->line[i]; float e = hyp(q.x - a.x, q.z - a.z); if (e < d) { d = e; b = q; } } if (d > 60) continue;
         Way *q = way(p, ROAD, 3.6f); if (!q) return; for (int i = 0; i <= 8; i++) go(q, (Pt){mixf(b.x, a.x, i / 8.f), mixf(b.z, a.z, i / 8.f)}); meet(p, b, 5.4f); }
 }
 static void plan_mine(Plan *p) { // flat ground at the foot of a cliff, not too close
@@ -124,11 +124,15 @@ static void mine_road(Plan *p) {
 
 // ---- levelling ----
 static void profile(Plan *p, Way *a) { // the road's own height, and where it needs a bridge
-    float raw[WAYP]; for (int i = 0; i < a->n; i++) raw[i] = high(p, a->x[i], a->z[i]);
+    const Yard *const port = &p->t->port, *const mine = &p->t->mine; const int last = a->n - 1; if (last < 1) return;
+    if (a->kind == ROAD && port->half > 0 && yard_out(port, a->x[last], a->z[last]) < 0) { // down to the quay in one slope, whatever stood there before the port
+        const Way *shore = &p->t->way[0]; float near = 1e9f, from = 3; for (int e = 0; e < shore->n; e++) { float d = hyp(shore->x[e] - a->x[0], shore->z[e] - a->z[0]); if (d < near) near = d, from = shore->y[e]; }
+        for (int i = 0; i <= last; i++) a->y[i] = mixf(from, port->y, ramp(0, last - 1.5f, (float)i)); return; }
+    float raw[WAYP]; int hold[WAYP]; for (int i = 0; i < a->n; i++) { raw[i] = high(p, a->x[i], a->z[i]); hold[i] = a->kind == ROAD && mine->half > 0 && yard_out(mine, a->x[i], a->z[i]) < 0; if (hold[i]) raw[i] = mine->y; }
     for (int i = 0; i < a->n; i++) if (raw[i] < 1.2f) { int k = i; while (k < a->n && raw[k] < 1.2f) k++; int u = i - 1, v = k; float low = 9; for (int e = i; e < k; e++) low = fminf(low, raw[e]); if (low > -.7f && u >= 0 && v < a->n) { for (int e = i; e < k; e++) raw[e] = 1.6f; i = k - 1; continue; } // only damp: fill it up
-        if (u < 0 || v >= a->n) { if (u < 0) { memmove(a->x, a->x + v, sizeof(float) * (size_t)(a->n - v)); memmove(a->z, a->z + v, sizeof(float) * (size_t)(a->n - v)); memmove(raw, raw + v, sizeof(float) * (size_t)(a->n - v)); a->n -= v; i = -1; } else a->n = i; continue; }
+        if (u < 0 || v >= a->n) { if (u < 0) { memmove(a->x, a->x + v, sizeof(float) * (size_t)(a->n - v)); memmove(a->z, a->z + v, sizeof(float) * (size_t)(a->n - v)); memmove(raw, raw + v, sizeof(float) * (size_t)(a->n - v)); memmove(hold, hold + v, sizeof(int) * (size_t)(a->n - v)); a->n -= v; i = -1; } else a->n = i; continue; }
         u = u > 0 ? u - 1 : u; v = v < a->n - 1 ? v + 1 : v; float y = fmaxf(3.6f, fmaxf(raw[u], raw[v])); for (int e = u; e <= v; e++) { float f = (float)(e - u) / (v - u); a->x[e] = mixf(a->x[u], a->x[v], f); a->z[e] = mixf(a->z[u], a->z[v], f); raw[e] = y; a->air[e] = e < v; } i = v; }
-    float y[WAYP]; memcpy(y, raw, sizeof y); for (int n = 0; n < 26; n++) { float b[WAYP]; memcpy(b, y, sizeof b); for (int i = 0; i < a->n; i++) { int u = i ? i - 1 : 0, v = i < a->n - 1 ? i + 1 : i; if (!a->air[i] && !a->air[u]) y[i] = .5f * b[i] + .25f * (b[u] + b[v]); } } // bridges stay level
+    float y[WAYP]; memcpy(y, raw, sizeof y); for (int n = 0; n < 26; n++) { float b[WAYP]; memcpy(b, y, sizeof b); for (int i = 0; i < a->n; i++) { int u = i ? i - 1 : 0, v = i < a->n - 1 ? i + 1 : i; if (!a->air[i] && !a->air[u] && !hold[i]) y[i] = .5f * b[i] + .25f * (b[u] + b[v]); } } // bridges stay level
     for (int i = 0; i < a->n; i++) a->y[i] = fmaxf(y[i], 2.2f);
     for (int i = 0; i < a->n - 1; i++) if (a->air[i]) { int k = i; while (k < a->n - 1 && a->air[k]) k++; State *s = p->s; if (s->ndecks < MAX_DECKS) s->decks[s->ndecks++] = (Deck){a->x[i], a->z[i], a->x[k], a->z[k], a->hw + 1.2f, a->y[i], a->y[k], DECK_BRIDGE}; i = k; }
 }
@@ -206,7 +210,7 @@ static int pick(Plan *p, float centre, uint32_t *seed, int last) { // what kind 
         if (wood && m >= M_HOUSE && m < M_SHOP) m = v < .6f ? M_HOUSE + 2 : M_HOUSE + 5; if (m != last) return m; }
     return M_HOUSE;
 }
-static void colours(Plan *p, uint32_t n, uint32_t *a, uint32_t *b) { static uint32_t last; uint32_t k = hash2((int)n, 3, p->sd + 60); if (!n) last = 9; if ((k & 7) == last) k += 3; last = k & 7; *a = WALL[p->kind][k & 7]; *b = EDGE[p->kind][k >> 4 & 3]; if (*a == *b) *b = EDGE[p->kind][(k >> 4) + 1 & 3]; }
+static void colours(Plan *p, uint32_t n, uint32_t *a, uint32_t *b) { uint32_t k = hash2((int)n, 3, p->sd + 60); if ((k & 7) == p->paint) k += 3; p->paint = k & 7; *a = WALL[p->kind][k & 7]; *b = EDGE[p->kind][k >> 4 & 3]; if (*a == *b) *b = EDGE[p->kind][(k >> 4) + 1 & 3]; }
 
 static int way_at(const Way *a, float d, Pt *at, Pt *dir) { // the place d metres along a road. Returns the piece, or -1 on a bridge
     int e = 0; for (float l; e < a->n - 2 && (l = hyp(a->x[e + 1] - a->x[e], a->z[e + 1] - a->z[e])) < d; e++) d -= l;
@@ -246,10 +250,10 @@ static void port_things(Plan *p) {
     const uint32_t steel = p->kind == LAND_VOLCANO ? 0x2f6fb4 : p->kind == LAND_CHAIN ? 0x1f9bb0 : 0xe24a30; for (int k = 0; k < 2; k++) { q = yard_at(y, L * (k ? .30f : -.22f), 11); put(p->w, M_CRANE, q.x, y->y + .1f, q.z, out, 1, 1, steel, 0xf4efe2); for (int e = 0; e < 4; e++) { Pt g = yard_at(y, L * (k ? .30f : -.22f) + (e & 1 ? 7.5f : -7.5f), 11 + (e & 2 ? 8 : -8)); block(s, g.x, g.z, out, 1.4f, 0, 1.6f, y->y + 20); } }
     q = yard_at(y, L * .04f, -9.4f); put(p->w, M_SHIP, q.x, 0, q.z, turn_to(y->ox, y->oz) + (p->side > 0 ? 0 : 3.1416f), 1, 1, 0, 0); block(s, q.x, q.z, out, 45, 0, 7, 15);
     static const uint32_t SHED[4] = {0xf4efe2, 0xe8702a, 0x1f8a8c, 0xf2b632}; const float back = y->deep - 12; // warehouses at the back, containers in rows, lorries between them
-    for (int k = 0; k < 3; k++) { float a = L * (-.70f + .56f * k); int m = M_SHED + (k == 1); q = yard_at(y, a, back + (k == 1 ? 1 : 2)); put(p->w, m, q.x, y->y, q.z, out, 1, 1, SHED[(p->sd + (uint32_t)k) & 3], k == 1 ? 0x2f8a92 : 0xb9c0c6); block(s, q.x, q.z, out, k == 1 ? 12 : 16, 0, k == 1 ? 9 : 8, y->y + 8); }
-    for (int k = 0; k < 2; k++) { q = yard_at(y, L * .76f, back - 6 + k * 16); put(p->w, M_TANK, q.x, y->y, q.z, k * 2.f, .92f, 1, k ? 0xe0553d : 0x1f8a8c, 0); block(s, q.x, q.z, 0, 5.5f, 0, 5.5f, y->y + 9); }
-    for (int r = 0; r < 3; r++) for (int k = 0; k < 10; k++) { float a = -L * .82f + k * 13.2f; if (a > L * .86f || RND < .16f) continue; int up = 1 + (int)(RND * RND * 3.6f); q = yard_at(y, a, 25 + r * 3.1f); for (int e = 0; e < up; e++) put(p->w, M_BOX, q.x, y->y + e * 2.6f, q.z, out + (RND < .5f ? 0 : 3.1416f), 1, 1, (uint32_t)(RND * 1e6f), 0); block(s, q.x, q.z, out, 6.1f, 0, 1.3f, y->y + up * 2.6f); }
-    for (int k = 0; k < 5; k++) { q = yard_at(y, L * (-.7f + .34f * k), 36.5f); put(p->w, M_TRUCK, q.x, y->y, q.z, out + (k & 1 ? 0 : 3.1416f), 1, 1, k & 1 ? 0xf2b632 : 0xf4efe2, 0x5a6068); }
+    for (int k = 0; k < 3; k++) { if (k == 1 && L < 60) continue; float a = L * (-.70f + .56f * k); int m = M_SHED + (k == 1); q = yard_at(y, a, back + (k == 1 ? 1 : 2)); put(p->w, m, q.x, y->y, q.z, out, 1, 1, SHED[(p->sd + (uint32_t)k) & 3], k == 1 ? 0x2f8a92 : 0xb9c0c6); block(s, q.x, q.z, out, k == 1 ? 12 : 16, 0, k == 1 ? 9 : 8, y->y + 8); }
+    for (int k = 0; k < 2; k++) { q = yard_at(y, L * .83f, back + 4.5f - k * 12.7f); put(p->w, M_TANK, q.x, y->y, q.z, k * 2.f, .92f, 1, k ? 0xe0553d : 0x1f8a8c, 0); block(s, q.x, q.z, out, 5.5f, 0, 5.5f, y->y + 9); }
+    for (int r = 0; r < 3; r++) for (int k = 0; k < 10; k++) { float a = -L * .82f + k * 13.2f; if (a > L * .86f || RND < .16f) continue; int up = 1 + (int)(RND * RND * 3.6f); q = yard_at(y, a, 23.6f + r * 3.1f); for (int e = 0; e < up; e++) put(p->w, M_BOX, q.x, y->y + e * 2.6f, q.z, out + (RND < .5f ? 0 : 3.1416f), 1, 1, (uint32_t)(RND * 1e6f), 0); block(s, q.x, q.z, out, 6.1f, 0, 1.3f, y->y + up * 2.6f); }
+    for (int k = 0; k < 5; k++) { q = yard_at(y, L * (-.7f + .34f * k), 35); put(p->w, M_TRUCK, q.x, y->y, q.z, out + (k & 1 ? 0 : 3.1416f), 1, 1, k & 1 ? 0xf2b632 : 0xf4efe2, 0x5a6068); }
     for (int e = -1; e <= 1; e += 2) for (int k = 0; k < 26; k++) { float o = 2 + k * 1.9f + RND * 2, a = y->half + 6 + 5 * RND; q = yard_at(y, e * a, o); float h = high(p, q.x, q.z); if (h > 2.2f) continue; float big = .55f + .5f * RND; put(p->w, M_ROCK + (int)(RND * 4.99f), q.x, fmaxf(h, -1.3f) - .1f, q.z, RND * 6.28f, big, big, colour_of(p->kind, P_ROCK1), 0); } // loose rock against the waves
     for (int k = 0; k < 7; k++) { q = yard_at(y, L * (-.9f + .3f * k), 20.2f); put(p->w, M_LAMP, q.x, y->y, q.z, out, 1, 1.5f, 0, 0); }
 }
@@ -291,7 +295,7 @@ static void landmarks(Plan *p) { // a mast on a hill, a lighthouse where the bay
 }
 
 void town_make(State *s, Make *w) {
-    Plan *p = calloc(1, sizeof *p); *p = (Plan){.s = s, .w = w, .t = &s->town, .kind = s->world.kind, .sd = w->seed + 4000, .side = s->site.port > 0 ? 1 : -1}; for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
+    Plan *p = calloc(1, sizeof *p); *p = (Plan){.s = s, .w = w, .t = &s->town, .kind = s->world.kind, .sd = w->seed + 4000, .side = s->site.port > 0 ? 1 : -1, .paint = 9}; for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
     measure_beach(p); streets(p); plan_port(p); plan_mine(p); mine_road(p); for (int k = 0; k < p->t->nway; k++) profile(p, &p->t->way[k]);
     level_roads(p); level_yard(p, &p->t->port, 1); level_yard(p, &p->t->mine, 0); paint(p);
     shore_distance(s, w->shore, 0); shore_distance(s, w->sea, s->world.kind == LAND_CHAIN ? -1.3f : -2.7f); // the port moved the coast

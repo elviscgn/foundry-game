@@ -14,5 +14,6 @@ build/foundry: src/host.m $(HEAD)
 	@$(CC) $(CFLAGS) -fobjc-arc -o $@ src/host.m -framework Cocoa -framework Metal -framework QuartzCore
 test: $(GAME) tests/test.c all
 	@./build/foundry --savetest
-	@$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -o build/test $(GAME) tests/test.c $(TEXT) && ./build/test
+	@$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -o build/test $(GAME) tests/test.c $(TEXT)
+	@printf '%s\n' 'worlds 0 2' 'worlds 1 2' 'worlds 2 2' 'worlds 3 2' 'worlds 4 2' 'worlds 5 2' foot dig camera menus | xargs -P 4 -L 1 ./build/test
 .PHONY: all test

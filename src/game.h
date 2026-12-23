@@ -28,7 +28,7 @@ enum { LAND_RED, LAND_CHAIN, LAND_VOLCANO, LAND_CANYON, LAND_TOWERS, LAND_PINES,
 #define CAM_FOV 0.76f
 enum { CAM_ABOVE = 1, CAM_FOOT };
 typedef struct { float at[3], yaw, tilt, dist, lift, foot; } Pose; // foot: 0 above, 1 in first person
-typedef struct { Pose now, prev, goal; float held[3]; uint32_t mode, grab, glide; } Cam; // mode 0: never used. glide: ticks left of a flight to somewhere
+typedef struct { Pose now, prev, goal; float held[3]; uint32_t mode, grab; float trip, takes; Pose from; } Cam; // mode 0: never used. trip: how much of a flight to somewhere is done, 0 when there is none. takes: its seconds
 typedef struct { float eye[3], at[3], yaw, pitch, fov, foot, dist; } View3;
 
 // What you have dug. Only 8 m bricks you touched take space; the rest is just the island's shape.

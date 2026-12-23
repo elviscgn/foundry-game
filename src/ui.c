@@ -61,22 +61,26 @@ static int behind_house(const State *s, const float eye[3], float x, float y, fl
     }
     return 0;
 }
-static int in_sight(const State *s, const float eye[3], float x, float y, float z) { if (behind_house(s, eye, x, y, z)) return 0; for (float t = .03f; t < .97f; t += .025f) if (mixf(eye[1], y, t) < ground_at(s, mixf(eye[0], x, t), mixf(eye[2], z, t))) return 0; return 1; }
+static int in_sight(const State *s, const float eye[3], float x, float y, float z) { if (behind_house(s, eye, x, y, z)) return 0; for (float t = .03f; t < .97f; t += .01f) if (mixf(eye[1], y, t) < ground_at(s, mixf(eye[0], x, t), mixf(eye[2], z, t))) return 0; return 1; }
 static void keep_clear(Pen *p, float x0, float y0, float x1, float y1, int words) { if (p->ntaken < 64) { float *r = p->taken[p->ntaken++]; r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1; r[4] = (float)words; } }
 static float label(Pen *p, int id, float x, float y, float z, float dist, uint32_t dot, const char *name, const char *more, int through, int ready) { // a name on a thin line above a place. Click it to fly there. through: also when something is in front of it. Returns how lit it is
     const float k = p->k, W = p->f->w, H = p->f->h; float at[2], sx = 0, sy = 0; int ok = p->a > .02f && cam_point(p->v, x, y, z, at), clear = 1; if (ok) { sx = W / 2 + at[0] * H / 2; sy = H / 2 - at[1] * H / 2; clear = in_sight(p->s, p->v->eye, x, y + 2, z); ok = ready && sx > 24 * k && sx < W - 24 * k && sy > 90 * k && sy < H - 40 * k && (clear || through); }
     const float w = fmaxf(wide(p, F_BIG, 18, name), more ? wide(p, F_TEXT, 14, more) : 0) / 2 + 8 * k, tall = (more ? 42 : 24) * k; float up = 0, mx = 0, side = 0; int fits = 0; // mx: the middle of the words, kept on the screen
-    for (int n = 0; ok && n < 24 && !fits; n++) { static const float SIDE[3] = {0, -1, 1}; fits = 1; side = SIDE[n % 3]; up = (44 + 26 * (float)(n / 3 & 3)) * k; mx = clampf(sx + side * (w - 12 * k), w + 14 * k, W - w - 14 * k); for (int i = 0; i < p->ntaken && fits; i++) { const float *r = p->taken[i]; if (r[4] == -(float)id) continue; if (mx + w > r[0] && mx - w < r[2] && sy - up > r[1] && sy - up - tall < r[3]) fits = 0; if (n < 12 && r[4] > 0 && sx > r[0] && sx < r[2] && sy > r[1] && sy - up < r[3]) fits = 0; } } // clear of other words and lines. If there is room, its own line crosses no words either
-    ok &= fits; float *seen = &p->u->warm[id], *lift = &p->u->warm[id + 1], *lean = &p->u->warm[id + 2]; if (*seen < .02f) *lift = up / k, *lean = side; ease(seen, ok, ok ? 9 : 16, p->f->dt); if (ok) ease(lift, up / k, 12, p->f->dt), ease(lean, side, 12, p->f->dt); if (*seen < .01f || !(sx || sy)) return 0;
-    up = *lift * k; mx = clampf(sx + *lean * (w - 12 * k), w + 14 * k, W - w - 14 * k); if (ok) keep_clear(p, mx - w, sy - up - tall, mx + w, sy - up, 1), keep_clear(p, sx - 3 * k, sy - up, sx + 3 * k, sy + 5 * k, 0);
-    const int in = ok && over(p, mx - w, sy - up - tall, mx + w, sy + 6 * k); const float a = p->a; p->a *= *seen; dim(p, sx, sy - up, sx, sy, 6 * k, .25f, .8f);
-    round_box(p, sx - .8f * k, sy - up + 5 * k, sx + .8f * k, sy, .8f * k, 0, in ? RED : WHITE, .95f); disc(p, sx, sy, (in ? 6.4f : 5.2f) * k, 0, NAVY, .55f); disc(p, sx, sy, (in ? 5 : 3.8f) * k, clear || in ? 0 : 1.4f * k, in ? RED : dot, 1);
+    for (int n = 0; ok && n < 21 && !fits; n++) { // above the place, nearest first, then hanging below it. Clear of other words and lines, and its own line crosses no words. If that can't be, it stays away
+        static const float SIDE[3] = {0, -1, 1}; const int row = n / 3; side = SIDE[n % 3]; up = row < 5 ? (44 + 26 * (float)row) * k : (row == 5 ? -24 : -50) * k - tall; mx = clampf(sx + side * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float y1 = sy - up, y0 = y1 - tall, l0 = up > 0 ? y1 : sy, l1 = up > 0 ? sy : y0; fits = y0 > 12 * k && y1 < H - 12 * k;
+        for (int i = 0; i < p->ntaken && fits; i++) { const float *r = p->taken[i]; if (r[4] == -(float)id) continue; if (mx + w > r[0] && mx - w < r[2] && y1 > r[1] && y0 < r[3]) fits = 0; if (r[4] > 0 && sx > r[0] - 4 * k && sx < r[2] + 4 * k && l1 > r[1] && l0 < r[3]) fits = 0; } }
+    // From above to below it fades over.
+    float *seen = &p->u->warm[id], *lift = &p->u->warm[id + 1], *lean = &p->u->warm[id + 2]; ok &= fits && (*seen < .02f || up * *lift > 0); if (*seen < .02f) *lift = up / k, *lean = side;
+    ease(seen, ok, ok ? 9 : 16, p->f->dt); if (ok) ease(lift, up / k, 12, p->f->dt), ease(lean, side, 12, p->f->dt); if (*seen < .01f || !(sx || sy)) return 0;
+    up = *lift * k; mx = clampf(sx + *lean * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float l0 = up > 0 ? sy - up + 5 * k : sy, l1 = up > 0 ? sy : sy - up - tall - 1 * k; if (ok) keep_clear(p, mx - w, sy - up - tall, mx + w, sy - up, 1), keep_clear(p, sx - 3 * k, l0 - 5 * k, sx + 3 * k, l1 + 5 * k, 0);
+    const int in = ok && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); const float a = p->a; p->a *= *seen; dim(p, sx, l0, sx, l1, 6 * k, .25f, .8f);
+    round_box(p, sx - .8f * k, l0, sx + .8f * k, l1, .8f * k, 0, in ? RED : WHITE, .95f); disc(p, sx, sy, (in ? 6.4f : 5.2f) * k, 0, NAVY, .55f); disc(p, sx, sy, (in ? 5 : 3.8f) * k, clear || in ? 0 : 1.4f * k, in ? RED : dot, 1);
     say(p, F_BIG, 18, mx, sy - up - (more ? 20 : 3) * k, MIDDLE, WHITE, 1, "%s", name); if (more) say(p, F_TEXT, 14, mx, sy - up - 2 * k, MIDDLE, WHITE, .92f, "%s", more);
     p->a = a; if (in && p->f->click) { p->d->go[0] = x; p->d->go[1] = z; p->d->go[2] = dist; } return in ? *seen : 0;
 }
 static void places(Pen *p) {
     const Town *t = &p->s->town; if (p->a < .01f) return;
-    if (t->port.half > 0) label(p, W_PLACE, t->port.x - t->port.ox * t->port.deep * .5f, t->port.y + 8, t->port.z - t->port.oz * t->port.deep * .5f, 210, WHITE, "Port", NULL, 0, 1);
+    if (t->port.half > 0) label(p, W_PLACE, t->port.x - t->port.ax * t->port.half * .22f - t->port.ox * 11, t->port.y + 26, t->port.z - t->port.az * t->port.half * .22f - t->port.oz * 11, 210, WHITE, "Port", NULL, 0, 1);
     if (t->mine.half > 0) label(p, W_PLACE + 3, t->mine.x - t->mine.ox * 16, t->mine.y + 16, t->mine.z - t->mine.oz * 16, 130, WHITE, "Mine", NULL, 0, 1);
     if (t->hall.x || t->hall.z) label(p, W_PLACE + 6, t->hall.x, ground_at(p->s, t->hall.x, t->hall.z) + 13, t->hall.z, 110, WHITE, "Your house", NULL, 0, 1);
     if (t->light.x || t->light.z) label(p, W_PLACE + 9, t->light.x, ground_at(p->s, t->light.x, t->light.z) + 19, t->light.z, 130, WHITE, "Lighthouse", NULL, 0, 1);
@@ -141,7 +145,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     char name[40]; land_name(s->world.kind, s->world.seed, name);
 
     p->a = above; quad(p, Q_SHADE, 0, H - 190 * k, W, H, DEEP, .6f)->p = -1; // a little deeper where the tools are
-    keep_clear(p, 0, 0, 340 * k, 84 * k, 1); keep_clear(p, W - 330 * k, 0, W, 72 * k, 1); keep_clear(p, W / 2 - 170 * k, H - 130 * k, W / 2 + 170 * k, H, 1);
+    keep_clear(p, 0, 0, 340 * k, 84 * k, 1); keep_clear(p, W - 330 * k, 0, W, 72 * k, 1); keep_clear(p, W / 2 - 170 * k, H - 130 * k, W / 2 + 170 * k, H, 1); keep_clear(p, 0, H - 104 * k, 210 * k, H, 1);
     // Who lives here.
     { const float y = 52 * k; float x = W - 30 * k; x -= say(p, F_TEXT, 15, x, y, RIGHT, WHITE, .92f, "jobs") + 7 * k; x -= say(p, F_BIG, 26, x, y, RIGHT, WHITE, 1, "%s", commas(n, s->town.jobs)) + 26 * k; x -= say(p, F_TEXT, 15, x, y, RIGHT, WHITE, .92f, "people") + 7 * k; say(p, F_BIG, 26, x, y, RIGHT, WHITE, 1, "%s", commas(n, s->town.homes)); }
     // The three tools.

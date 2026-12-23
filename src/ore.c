@@ -27,12 +27,12 @@ void ore_make(State *s) {
     for (int total = rich[0] + rich[1] + rich[2], k = 0; k < total && s->nveins < VEINS; k++) {
         int a = most; if (!first) while (!left[a = (int)(R * 2.999f)]) ; // the mine already stands on what this world has most of
         left[a]--;
-        Vein v = {.mat = (uint8_t)(IRON + a), .salt = sd + 40 + (uint32_t)s->nveins}; v.k = 1.1f + .7f * R; v.r = 34 + 34 * R; v.thick = 6 + 8 * R; v.dip = (R - .5f) * .12f; float turn = R * 3.14f, down = R, best = -1, deep = 2 + 26 * down * down; v.c = cosf(turn); v.s = sinf(turn);
+        Vein v = {.mat = (uint8_t)(IRON + a), .salt = sd + 40 + (uint32_t)s->nveins}; v.k = 1.1f + .7f * R; v.r = 34 + 34 * R; v.thick = 6 + 8 * R; v.dip = (R - .5f) * .12f; float turn = R * 3.14f, down = R, best = -1e9f, deep = 2 + 26 * down * down; v.c = cosf(turn); v.s = sinf(turn);
         if (first) { v.x = m->x - m->ox * (m->deep + 34); v.z = m->z - m->oz * (m->deep + 34); v.r = 58; v.thick = 12; v.y = m->y + 3; best = 1; }
-        for (int q = 0; q < 90 && !first; q++) { // the spot farthest from the others, on dry land
-            float x = (R - .5f) * WORLD * .86f, z = (R - .5f) * WORLD * .86f, h = ground_at(s, x, z), gap = 700; if (h < 4 || dry_around(s, x, z, v.r * .8f) < .8f) continue;
+        for (int q = 0, good = 0; q < 700 && good < 40 && !first; q++) { // the spot farthest from the others, on dry land
+            float x = (R - .5f) * WORLD * .86f, z = (R - .5f) * WORLD * .86f, h = ground_at(s, x, z), gap = 700; if (h < 4 || dry_around(s, x, z, v.r * .8f) < .8f) continue; good++;
             for (int i = 0; i < s->nveins; i++) gap = fminf(gap, hyp(x - s->veins[i].x, z - s->veins[i].z) - s->veins[i].r); gap *= .7f + .3f * R; if (gap > best) { best = gap; v.x = x; v.z = z; v.y = fmaxf(h - deep - v.thick / 2, DIG_Y0 + 5 + v.thick / 2); } }
-        first = 0; if (best < 0) continue; // no room for it
+        first = 0; if (best < -1e8f) continue; // no room for it
         // Draw it on the map of ore, and weigh it on the way.
         const float cell = WORLD / OMAP; float sum = 0; int i0 = (int)((v.x - v.r * 1.75f + WORLD / 2) / cell), j0 = (int)((v.z - v.r * 1.75f + WORLD / 2) / cell), w = (int)(v.r * 3.5f / cell) + 1;
         for (int j = j0 < 0 ? 0 : j0; j <= j0 + w && j < OMAP; j++) for (int i = i0 < 0 ? 0 : i0; i <= i0 + w && i < OMAP; i++) { float x = (i + .5f) * cell - WORLD / 2, z = (j + .5f) * cell - WORLD / 2, f = vein_at(&v, x, z); if (f <= -1) continue; uint8_t *o = &s->ore[j][i][a], t = (uint8_t)(127.5f + 127.5f * clampf(f, -1, 1)); if (t > *o) *o = t; if (f > 0) sum += v.thick * sqrtf(fminf(f, 1)) * cell * cell; }
