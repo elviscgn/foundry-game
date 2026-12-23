@@ -68,7 +68,7 @@ static float3 place(const device Inst &k, float3 p) { return float3(k.p) + float
 vertex V scene_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device uint *list [[buffer(3)]], const device Inst *inst [[buffer(5)]]) {
     Vtx i = v[id]; const device Inst &k = inst[list[n]]; ushort m = ushort(i.n.w); V o; float3 q = float3(i.p), c = float3(uchar3(i.c[0], i.c[1], i.c[2])) / 255, N = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127;
     float3 w = place(k, q); N = normalize(float3(N.x * k.c - N.z * k.s, N.y, N.x * k.s + N.z * k.c)); o.ao = half(mix(0.62, 1.0, saturate(q.y * k.h / 2.2))); o.sway = 0;
-    if (m == MAT_LEAF) { float a = float(i.c[3]) / 255; w = sway(w, a, f.eye.w); float3 b = c * 255 / 128; o.col = half3(hex(k.a) * b * b); o.ao = 1; o.sway = half(a); }
+    if (m == MAT_LEAF || m == MAT_CROWN) { float a = float(i.c[3]) / 255; w = sway(w, a, f.eye.w); float3 b = c * 255 / 128; o.col = half3(hex(k.a) * b * b); o.ao = 1; o.sway = half(a); }
     else if (m == MAT_PAINT || m == MAT_TRIM || m == MAT_ROCK) { float3 b = c * 255 / 128; o.col = half3(hex(m == MAT_TRIM ? k.b : k.a) * b * b); }
     else if (m == MAT_FAR) { o.col = half3(mix(hex(k.a) * 1.5, hex(k.b), c.r)); o.ao = 1; }
     else o.col = half3(lin(c));
@@ -85,9 +85,13 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
     if (i.mat == MAT_FAR) return float4(tone(haze(c * (SUN * saturate(d) + ambient(n)), i.w, f, 0.55)), 1);
     float s = d > -0.25 ? lit(i.w, n, f, near, far) * drift(i.w.xz, f, noise) : 0;
     float3 e = normalize(f.eye.xyz - i.w);
-    if (i.mat == MAT_LEAF) { // light wraps around leaves and glows through them
+    if (i.mat == MAT_CROWN) { // a crown seen from further away: clumps of leaves with dark gaps between them
+        float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; float4 a = noise.sample(rep, q / 8.6), b = noise.sample(rep, q / 23); float clump = smoothstep(0.02, 0.42, a.a);
+        c *= mix(0.50, 1.16, clump) * (0.80 + 0.40 * b.b); d += (a.g - 0.5) * 0.9 * clump;
+    }
+    if (i.mat == MAT_LEAF || i.mat == MAT_CROWN) { // light wraps around leaves and glows through them
         float l = saturate(d * 0.72 + 0.28), through = pow(saturate(dot(-e, f.sun.xyz)), 3.0) * 0.5 + 0.10;
-        c *= SUN * s * (l + through * float3(1.05, 1.1, 0.4)) + ambient(n) * 1.05;
+        c *= SUN * s * (l + through * float3(1.05, 1.1, 0.4)) + ambient(n) * 1.30;
         return float4(tone(haze(c, i.w, f, 1)), 1);
     }
     float3 r = c * (SUN * saturate(d) * s + ambient(n) * float(i.ao));
@@ -138,7 +142,7 @@ fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2
         if (i.ore > 1.5h) { const uint O[3] = {0x8b9bb0, 0x2fb595, 0x23262e}; float3 q = i.w * 0.29; float v = noise.sample(rep, q.xy + q.z * 0.71).g + noise.sample(rep, q.zy * 1.1 + q.x * 0.63).g - 1; c = mix(c * (i.ore > 3.5h ? 0.45 : 0.80), hex(O[clamp(int(i.ore) - 2, 0, 2)]), over(v, i.ore > 3.5h ? -0.08 : 0.02, 0.02)); }
     }
     float d = dot(n, f.sun.xyz), s = d > 0 ? lit(i.w, fn, f, near, far) * drift(p, f, noise) : 0; float open = a.z * a.z * mix(1.0, 0.62, wild * (1 - rock));
-    float3 amb = ambient(n) * mix(0.35, 1.0, open) * mix(1.0, 0.16, saturate(dug * 0.35 + deep * 1.3)); float3 to = f.eye.xyz - i.w; float r2 = dot(to, to); // your lamp, only underground
+    float3 amb = ambient(n) * mix(0.50, 1.12, open) * mix(1.0, 0.16, saturate(dug * 0.35 + deep * 1.3)); float3 to = f.eye.xyz - i.w; float r2 = dot(to, to); // your lamp, only underground
     amb += float3(1.0, 0.74, 0.46) * dug * (0.25 + deep) * (0.35 + 0.65 * saturate(dot(n, to / sqrt(r2 + 0.01)))) * 0.85 / (1.6 + r2 * 0.05);
     return float4(tone(haze(c * (SUN * saturate(d) * s * mix(0.80, 1.0, open) + amb), i.w, f, 1)), 1);
 }
@@ -169,12 +173,12 @@ fragment float4 water_f(W i [[stage_in]], constant Frame &f [[buffer(1)]], depth
     float4 a = noise.sample(rep, p / 61 + t * float2(0.013, 0.007)), b = noise.sample(rep, float2(p.y, -p.x) / 23 + t * float2(-0.021, 0.016)), c4 = noise.sample(rep, p / 540 + t * 0.002);
     float2 g = (a.rg - 0.5) * 0.30 + (b.gb - 0.5) * 0.26; g /= 1 + l * 0.0035; float3 n = normalize(float3(g.x, 1, g.y));
     float dd = depth + (a.g - 0.5) * 0.5 * saturate(depth); float3 c = mix(f.pal[P_SHALLOW].rgb, f.pal[P_MID].rgb, smoothstep(0.1, 3.4, dd)); c = mix(c, f.pal[P_DEEP].rgb, smoothstep(3.2, 15.0, dd)); c = mix(c, f.pal[P_SAND].rgb * float3(0.80, 0.98, 0.86), 0.55 * smoothstep(0.9, 0.0, dd)); c *= 0.92 + 0.22 * c4.r;
-    float web = noise.sample(rep, p / 29 + (a.rg - 0.5) * 0.10 + t * 0.006).a; c += c * 0.55 * smoothstep(0.16, 0.0, web) * smoothstep(5.0, 0.5, dd) * saturate(1 - l / 700); // light dancing on the sand
-    float s = lit(i.w, float3(0, 1, 0), f, near, far) * drift(p, f, noise); c *= SUN * 0.60 * s + SKY_L * 0.66;
+    float w1 = noise.sample(rep, p / 31 + (a.rg - 0.5) * 0.16 + t * 0.006).a, w2 = noise.sample(rep, float2(p.y, p.x) / 22 + (b.gb - 0.5) * 0.14 - t * 0.008).a; c += c * 0.42 * (1 - smoothstep(0.0, 0.42, min(w1, w2 + 0.12))) * smoothstep(5.0, 0.6, dd) * saturate(1.1 - l / 520); // light dancing on the sand
+    float s = lit(i.w, float3(0, 1, 0), f, near, far) * mix(drift(p, f, noise), 0.93, saturate(l / 1500)); c *= SUN * 0.60 * s + SKY_L * 0.66;
     float3 r = reflect(-e, n); r.y = abs(r.y); float fr = 0.02 + 0.98 * pow(1 - saturate(dot(e, n)), 5.0); c = mix(c, min(sky(r, f), 1.4), fr * 0.60);
     float3 half_ = normalize(e + f.sun.xyz); float2 gs = (a.rb - 0.5) * 0.9 + (b.br - 0.5) * 0.9; c += SUN * s * pow(saturate(dot(normalize(float3(gs.x, 2.2, gs.y)), half_)), 420.0) * 2.2; // glitter
     float wave = sin(t * 0.55 + (p.x + p.y) * 0.045 + 5 * (a.r - 0.5)) * 0.5 + 0.5, lap = 0.10 + 0.24 * wave, broken = b.g * 0.7 + a.b * 0.5;
-    float foam = smoothstep(lap + 0.10, lap - 0.04, depth) + 0.65 * smoothstep(0.10, 0.02, abs(depth - lap - 0.36 - 0.25 * wave)) * smoothstep(0.42, 0.62, broken); c = mix(c, float3(0.94, 0.98, 0.97) * (0.45 + 0.70 * s), saturate(foam) * 0.90);
+    float foam = smoothstep(lap + 0.12, lap - 0.05, depth) + 0.40 * smoothstep(0.13, 0.02, abs(depth - lap - 0.34 - 0.25 * wave)) * smoothstep(0.50, 0.72, broken) * saturate(1.2 - l / 900); c = mix(c, float3(0.94, 0.98, 0.97) * (0.45 + 0.70 * s), saturate(foam) * 0.90);
     return float4(tone(haze(c, i.w, f, 0.55)), 1);
 }
 

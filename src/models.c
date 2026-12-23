@@ -29,8 +29,8 @@ static void pt(B *b, V3 p, V3 n, uint32_t col, int mat, int extra) {
     if (m->nv - b->v0 < TABLE * 3 / 4) table[h] = m->nv + 1;
     m->v[m->nv] = v; m->ix[m->nix++] = m->nv++;
 }
-static void begin(B *b, Mesh *m, int id, float far0, float far1, float far2) { *b = (B){.m = m, .o = &m->model[id], .lod = -1, .v0 = m->nv}; b->o->far[0] = far0; b->o->far[1] = far1; b->o->far[2] = far2; if ((uint32_t)id >= m->nmodel) m->nmodel = (uint32_t)id + 1; }
-static void level(B *b) { if (b->lod >= 0) b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; b->lod++; b->v0 = b->m->nv; memset(table, 0, sizeof table); if (b->lod < 3) b->o->lod[b->lod] = (Span){b->m->nix, 0}; } // closes the last level, opens the next
+static void begin(B *b, Mesh *m, int id, float far0, float far1, float far2, float far3) { *b = (B){.m = m, .o = &m->model[id], .lod = -1, .v0 = m->nv}; b->o->far[0] = far0; b->o->far[1] = far1; b->o->far[2] = far2; b->o->far[3] = far3; if ((uint32_t)id >= m->nmodel) m->nmodel = (uint32_t)id + 1; }
+static void level(B *b) { if (b->lod >= 0) b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; b->lod++; b->v0 = b->m->nv; memset(table, 0, sizeof table); if (b->lod < MLOD) b->o->lod[b->lod] = (Span){b->m->nix, 0}; } // closes the last level, opens the next
 static int end(B *b) { b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; return b->full; }
 
 static void tri(B *b, V3 p, V3 q, V3 r, uint32_t col, int mat) { V3 n = norm(cross(sub(q, p), sub(r, p))); pt(b, p, n, col, mat, 0); pt(b, q, n, col, mat, 0); pt(b, r, n, col, mat, 0); }
@@ -63,10 +63,15 @@ static void frond(B *b, V3 at, float turn, float rise, float len, float wide, in
         pt(b, P[i], n, in, MAT_LEAF, s0); pt(b, P[i + 1], n, in, MAT_LEAF, s1); pt(b, o1, n, ex, MAT_LEAF, s1); if (i || !jag) { pt(b, P[i], n, in, MAT_LEAF, s0); pt(b, o1, n, ex, MAT_LEAF, s1); pt(b, o0, n, ex, MAT_LEAF, s0); }
     }
 }
+static void umbrella(B *b, V3 tip, float r, float drop, float light, float dark) { // five triangles that stand for a whole crown, far away
+    for (int k = 0; k < 5; k++) { float a = 1.2566f * k, c = 1.2566f * (k + 1); V3 A = add(tip, v3(cosf(a) * r, -drop, sinf(a) * r)), C = add(tip, v3(cosf(c) * r, -drop, sinf(c) * r));
+        pt(b, tip, v3(0, 1, 0), warm(light, .04f), MAT_LEAF, 60); pt(b, C, norm(v3(cosf(c), .7f, sinf(c))), warm(dark, 0), MAT_LEAF, 60); pt(b, A, norm(v3(cosf(a), .7f, sinf(a))), warm(dark, 0), MAT_LEAF, 60); }
+}
 static void palm(Mesh *m, int id, float tall, float lean, uint32_t seed) {
-    B b; begin(&b, m, id, 95, 330, 1500); const uint32_t C0 = 0xb87a48, C1 = 0x9c6238;
-    for (int l = 0; l < 3; l++) {
-        uint32_t s = seed; level(&b); V3 top = v3(lean, tall, lean * .3f); const int n = l == 0 ? 13 : l == 1 ? 9 : 6, parts = l == 0 ? 8 : l == 1 ? 3 : 2;
+    B b; begin(&b, m, id, 95, 300, 800, 4000); const uint32_t C0 = 0xb87a48, C1 = 0x9c6238;
+    for (int l = 0; l < 4; l++) {
+        uint32_t s = seed; level(&b); V3 top = v3(lean, tall, lean * .3f); const int n = l == 0 ? 13 : l == 1 ? 9 : 6, parts = l == 0 ? 8 : l == 1 ? 3 : 1;
+        if (l == 3) { umbrella(&b, add(top, v3(0, 1.0f, 0)), 3.3f, 2.1f, .84f, .50f); break; }
         trunk(&b, v3(0, -.5f, 0), top, .12f * tall * (lean > 1 ? 1 : .4f), l ? .30f : .34f, .19f, l == 0 ? 7 : 3, l == 0 ? 9 : l == 1 ? 2 : 1, C0, l ? C0 : C1, l ? 1 : 1.22f);
         for (int i = 0; i < n; i++) { int low = i % 2; float a = 6.2832f * (i + rr(&s, -.22f, .22f)) / n; frond(&b, add(top, v3(0, .05f, 0)), a, low ? rr(&s, .18f, .42f) : rr(&s, .72f, 1.0f), rr(&s, 3.7f, 4.7f) * (low ? 1.04f : .92f), l == 2 ? 1.0f : .74f, parts, l == 0, low ? .80f : 1.04f, &s); }
         if (l == 0) for (int i = 0; i < 4; i++) { V3 c = add(top, v3(cosf(i * 1.7f) * .32f, -.28f, sinf(i * 1.7f) * .32f)); static const float O[6][3] = {{1, 0, 0}, {0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}}; for (int f = 0; f < 4; f++) for (int u = 4; u < 6; u++) { const float *p = O[f], *q = O[(f + 1) % 4], *r = O[u]; V3 A = mad(c, v3(p[0], p[1], p[2]), .19f), C = mad(c, v3(q[0], q[1], q[2]), .19f), D = mad(c, v3(r[0], r[1], r[2]), .22f); if (u == 4) tri(&b, A, D, C, 0x7c5a2c, MAT_SOLID); else tri(&b, A, C, D, 0x6a4a24, MAT_SOLID); } }
@@ -86,33 +91,33 @@ static void ball(B *b, const Lobe *l, V3 mid, float lo, float hi, float scale, f
         if (!split && q[0].y + q[1].y + q[2].y < -1.55f) continue; // nobody sees the underside
         V3 h[6] = {q[0], q[1], q[2], norm(add(q[0], q[1])), norm(add(q[1], q[2])), norm(add(q[2], q[0]))}; static const uint8_t S[4][3] = {{0, 3, 5}, {3, 1, 4}, {5, 4, 2}, {3, 4, 5}};
         for (int t = 0; t < (split ? 4 : 1); t++) { if (split && h[S[t][0]].y + h[S[t][1]].y + h[S[t][2]].y < -1.7f) continue;
-            for (int k = 0; k < 3; k++) { V3 d = h[split ? S[t][k] : k]; float w = scale * (.88f + .24f * rnd((int)lrintf(d.x * 90 + d.y * 41), (int)lrintf(d.z * 90 - d.y * 57), seed)); V3 p = add(l->c, v3(d.x * l->r.x * w, d.y * l->r.y * w, d.z * l->r.z * w)); float v = light * crown_light(p, lo, hi); pt(b, p, crown_normal(p, l, mid), warm(v, .05f * ramp(lo, hi, p.y)), mat, sway); } }
+            for (int k = 0; k < 3; k++) { V3 d = h[split ? S[t][k] : k]; float w = scale * (.84f + .32f * rnd((int)lrintf(d.x * 90 + d.y * 41), (int)lrintf(d.z * 90 - d.y * 57), seed)); V3 p = add(l->c, v3(d.x * l->r.x * w, d.y * l->r.y * w, d.z * l->r.z * w)); float v = light * crown_light(p, lo, hi); pt(b, p, crown_normal(p, l, mid), warm(v, .05f * ramp(lo, hi, p.y)), mat, sway); } }
     }
 }
 static void leaves(B *b, const Lobe *l, V3 mid, float lo, float hi, int n, float size, float light, uint32_t *s) {
     for (int i = 0; i < n; i++) {
         float y = 1 - 1.55f * (i + .5f) / n, a = i * 2.39996f + r1(s) * .7f, q = sqrtf(fmaxf(1 - y * y, 0)), w = rr(s, .90f, 1.10f); V3 d = v3(cosf(a) * q, y, sinf(a) * q), p = add(l->c, v3(d.x * l->r.x * w, d.y * l->r.y * w, d.z * l->r.z * w));
         V3 n0 = crown_normal(p, l, mid), t = norm(cross(d, norm(v3(rr(s, -1, 1), rr(s, -1, 1), rr(s, -1, 1))))), u = cross(d, t); t = norm(mad(t, d, rr(s, -.15f, .75f))); u = norm(mad(u, d, rr(s, -.35f, .35f))); float z = size * rr(s, .75f, 1.25f), v = light * crown_light(p, lo, hi) * rr(s, .84f, 1.18f), y0 = rr(s, -.02f, .12f);
-        V3 A = mad(p, t, -z * .55f), C = mad(p, t, z * .75f), D = mad(mad(p, u, z * .42f), t, .05f * z), E = mad(mad(p, u, -z * .42f), t, .05f * z); uint32_t c0 = warm(v * .86f, y0 * .5f), c1 = warm(v * 1.10f, y0);
-        pt(b, A, n0, c0, MAT_LEAF, 120); pt(b, D, n0, c0, MAT_LEAF, 150); pt(b, C, n0, c1, MAT_LEAF, 180); pt(b, A, n0, c0, MAT_LEAF, 120); pt(b, C, n0, c1, MAT_LEAF, 180); pt(b, E, n0, c0, MAT_LEAF, 150);
+        V3 A = mad(p, t, -z * .55f), C = mad(p, t, z * .75f), D = mad(mad(p, u, z * .42f), t, .05f * z), E = mad(mad(p, u, -z * .42f), t, .05f * z); uint32_t c0 = warm(v * .92f, y0 * .5f), c1 = warm(v * 1.14f, y0), d0 = warm(v * .70f, y0 * .4f), d1 = warm(v * .92f, y0 * .8f); D = mad(D, d, z * .10f); E = mad(E, d, z * .10f);
+        pt(b, A, n0, c0, MAT_LEAF, 120); pt(b, D, n0, c0, MAT_LEAF, 150); pt(b, C, n0, c1, MAT_LEAF, 180); pt(b, A, n0, d0, MAT_LEAF, 120); pt(b, C, n0, d1, MAT_LEAF, 180); pt(b, E, n0, d0, MAT_LEAF, 150);
     }
 }
 static void broadleaf(Mesh *m, int id, float tall, float wide, float flat, int nl, uint32_t seed, float size, uint32_t bark, float stem) {
-    B b; begin(&b, m, id, tall > 3 ? 90 : 60, tall > 3 ? 420 : 200, tall > 3 ? 4000 : 700); uint32_t s = seed; Lobe L[8]; const float base = tall * stem; V3 mid = v3(0, base + (tall - base) * .28f, 0);
+    B b; begin(&b, m, id, tall > 3 ? 85 : 55, tall > 3 ? 380 : 190, tall > 3 ? 850 : 650, tall > 3 ? 4000 : 0); uint32_t s = seed; Lobe L[8]; const float base = tall * stem; V3 mid = v3(0, base + (tall - base) * .28f, 0);
     for (int i = 0; i < nl; i++) { float a = 6.2832f * i / fmaxf(nl - 1, 1) + rr(&s, -.3f, .3f), q = i ? wide * rr(&s, .46f, .60f) : 0, r = wide * (i ? rr(&s, .44f, .58f) : .62f), h = i ? rr(&s, .30f, .62f) : .68f; L[i] = (Lobe){v3(cosf(a) * q, base + (tall - base) * h, sinf(a) * q), v3(r, r * flat, r)}; }
     float lo = base - .1f * tall, hi = tall * 1.02f;
-    for (int l = 0; l < 3; l++) {
-        level(&b);
+    for (int l = 0; l < (tall > 3 ? 4 : 3); l++) {
+        level(&b); if (l == 3) { umbrella(&b, v3(0, tall, 0), wide * 1.05f, (tall - base) * .66f, 1.02f, .52f); break; }
         if (l < 2 && base > .6f) { trunk(&b, v3(0, -.6f, 0), v3(wide * .05f, base + (tall - base) * .4f, 0), tall * .02f, .055f * tall, .03f * tall, l ? 3 : 6, l ? 1 : 3, bark, bark, 1);
             if (!l) for (int i = 1; i < nl; i++) trunk(&b, v3(0, base * .72f, 0), L[i].c, 0, .026f * tall, .012f * tall, 3, 1, bark, bark, 1); }
-        if (l == 0) for (int i = 0; i < nl; i++) { ball(&b, &L[i], mid, lo, hi, .86f, .62f, 0, seed + (uint32_t)i, MAT_LEAF, 110); leaves(&b, &L[i], mid, lo, hi, (int)(i ? 40 : 58), size, 1.02f, &s); }
-        if (l == 1) for (int i = 0; i < nl; i += nl > 5 ? 2 : 1) ball(&b, &L[i], mid, lo, hi, 1.06f, .98f, 0, seed + (uint32_t)i, MAT_LEAF, 110);
-        if (l == 2) { Lobe one = {v3(0, base + (tall - base) * .46f, 0), v3(wide * .98f, (tall - base) * .56f, wide * .98f)}; ball(&b, &one, mid, lo, hi, 1.02f, .98f, 0, seed, MAT_LEAF, 110); }
+        if (l == 0) for (int i = 0; i < nl; i++) { ball(&b, &L[i], mid, lo, hi, .90f, .66f, 0, seed + (uint32_t)i, MAT_CROWN, 110); leaves(&b, &L[i], mid, lo, hi, (int)(i ? 62 : 84), size * .80f, 1.02f, &s); }
+        if (l == 1) for (int i = 0; i < nl; i += nl > 5 ? 2 : 1) ball(&b, &L[i], mid, lo, hi, 1.06f, 1.0f, 0, seed + (uint32_t)i, MAT_CROWN, 110);
+        if (l == 2) { Lobe one = {v3(0, base + (tall - base) * .46f, 0), v3(wide * .98f, (tall - base) * .56f, wide * .98f)}; ball(&b, &one, mid, lo, hi, 1.02f, 1.0f, 0, seed, MAT_CROWN, 110); }
     }
     b.o->r = wide; b.o->top = tall; end(&b);
 }
 static void pine(Mesh *m, int id, float tall, float wide, uint32_t seed) {
-    B b; begin(&b, m, id, 95, 420, 4000);
+    B b; begin(&b, m, id, 95, 420, 4000, 0);
     for (int l = 0; l < 3; l++) {
         uint32_t s = seed; level(&b); const int tiers = l == 0 ? 6 : l == 1 ? 3 : 1, sides = l == 0 ? 11 : l == 1 ? 6 : 5; if (l < 2) trunk(&b, v3(0, -.6f, 0), v3(0, tall * .3f, 0), 0, .036f * tall, .03f * tall, l ? 3 : 5, 1, 0x7a5538, 0x7a5538, 1);
         for (int i = 0; i < tiers; i++) { float t0 = (float)i / tiers, y0 = tall * (.13f + .80f * t0), y1 = tall * (.13f + .80f * fminf(t0 + 1.55f / tiers, 1.085f)), r = wide * (1 - t0 * .86f) * (l == 1 ? 1.02f : 1), roll = rr(&s, 0, 6); V3 tip = v3(rr(&s, -.05f, .05f), y1, rr(&s, -.05f, .05f));
@@ -124,7 +129,7 @@ static void pine(Mesh *m, int id, float tall, float wide, uint32_t seed) {
     b.o->r = wide; b.o->top = tall; end(&b);
 }
 static void fern(Mesh *m, int id, int n, float len, float rise, float wide, uint32_t seed) { // big leaves from one spot
-    B b; begin(&b, m, id, 70, 190, 0);
+    B b; begin(&b, m, id, 70, 190, 0, 0);
     for (int l = 0; l < 2; l++) { uint32_t s = seed; level(&b); for (int i = 0; i < (l ? n * 2 / 3 : n); i++) frond(&b, v3(0, .05f, 0), 6.2832f * i / (l ? n * 2 / 3 : n) + rr(&s, -.3f, .3f), rise * rr(&s, .8f, 1.25f), len * rr(&s, .75f, 1.15f), wide, l ? 2 : 5, 0, rr(&s, .8f, 1.08f), &s); }
     b.o->r = len * .7f; b.o->top = len * .6f; end(&b);
 }
@@ -143,7 +148,7 @@ static void cut_stone(B *b, const float (*pl)[4], int n, uint32_t seed, int mat,
     }
 }
 static void rock(Mesh *m, int id, float sx, float sy, float sz, int blocky, uint32_t seed) {
-    B b; begin(&b, m, id, 130, 380, 1600); float pl[22][4]; uint32_t s = seed; int n = 0;
+    B b; begin(&b, m, id, 130, 380, 1600, 0); float pl[22][4]; uint32_t s = seed; int n = 0;
     // The big faces come first, so the simple versions keep the same outline.
     static const float box[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}}, S[3] = {1, 1, 1};
     for (int i = 0; i < 20; i++) {
@@ -157,20 +162,20 @@ static void rock(Mesh *m, int id, float sx, float sy, float sz, int blocky, uint
 }
 
 static void cloud(Mesh *m, int id, uint32_t seed) { // flat underneath, piled up on top. Seen from kilometres away.
-    B b; begin(&b, m, id, 1e9f, 0, 0); level(&b); uint32_t s = seed; const int n = 9;
+    B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); uint32_t s = seed; const int n = 9;
     for (int i = 0; i < n; i++) { float t = (i + .5f) / n * 2 - 1, r = (1 - t * t * .72f) * rr(&s, .26f, .42f); Lobe L = {v3(t * 1.0f, r * .55f + rr(&s, 0, .16f) * (1 - t * t), rr(&s, -.22f, .22f)), v3(r * 1.05f, r, r)}; uint32_t v0 = m->nv; ball(&b, &L, v3(0, -.2f, 0), -9, 9, 1, 1, 1, seed + (uint32_t)i, MAT_CLOUD, 0); for (uint32_t k = v0; k < m->nv; k++) if (m->v[k].p[1] < 0) m->v[k].p[1] *= .12f; }
     b.o->r = 1.3f; b.o->top = 1; end(&b);
 }
 
 static void isle(Mesh *m, int id, uint32_t seed, float flat) { // an island on the horizon: 1 wide, 1 tall
-    B b; begin(&b, m, id, 1e9f, 0, 0); level(&b); enum { N = 26 }; V3 g[N + 1][N + 1];
+    B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); enum { N = 26 }; V3 g[N + 1][N + 1];
     for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) { float x = i * 2.f / N - 1, z = (j * 2.f / N - 1) * .6f, r = hypotf(x, z * 1.8f) + .35f * fbm(x * 1.7f, z * 1.7f, seed, 3), up = ramp(.98f, .30f, r), h = flat > 0 ? .30f * ramp(1, .72f, r) + .55f * ramp(.60f, .52f, r) * (.8f + .3f * noise(x * 3, z * 3, seed + 3)) + .15f * up : powf(up, 1.5f) * (.45f + .75f * ridges(x * 1.6f, z * 1.6f, seed + 5, 4)); g[j][i] = v3(x, r > 1 ? -.05f : h, z); }
     for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) for (int k = 0; k < 2; k++) { V3 A = k ? g[j][i + 1] : g[j][i], C = k ? g[j + 1][i + 1] : g[j][i + 1], D = k ? g[j + 1][i] : g[j + 1][i]; if (A.y < -.04f && C.y < -.04f && D.y < -.04f) continue; V3 n = norm(cross(sub(D, A), sub(C, A))); float steep = sqrtf(n.x * n.x + n.z * n.z) / fmaxf(fabsf(n.y), 1e-3f); tri(&b, A, D, C, steep > 2.2f ? 0xff0000 : 0x00ff00, MAT_FAR); }
     b.o->r = 1; b.o->top = 1; end(&b);
 }
 
 static void pickaxe(Mesh *m) { // held in the hand, drawn by itself
-    B b; begin(&b, m, M_HAND, 1e9f, 0, 0); level(&b);
+    B b; begin(&b, m, M_HAND, 1e9f, 0, 0, 0); level(&b);
     #define BOX(x0, y0, z0, x1, y1, z1, col) do { V3 q[8]; for (int i = 0; i < 8; i++) q[i] = v3(i & 1 ? x1 : x0, i & 2 ? y1 : y0, i & 4 ? z1 : z0); static const uint8_t F[6][4] = {{0, 4, 6, 2}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 2, 3, 1}, {4, 5, 7, 6}}; for (int f = 0; f < 6; f++) { tri(&b, q[F[f][0]], q[F[f][1]], q[F[f][2]], col, MAT_HAND); tri(&b, q[F[f][0]], q[F[f][2]], q[F[f][3]], col, MAT_HAND); } } while (0)
     BOX(-.022f, -.42f, -.022f, .022f, .30f, .022f, 0x9a6a3c); BOX(-.035f, .26f, -.05f, .035f, .345f, .05f, 0x59626e);
     for (int k = -1; k <= 1; k += 2) { V3 a = v3(-.028f, .275f, k * .05f), c = v3(.028f, .275f, k * .05f), d = v3(.028f, .335f, k * .05f), e = v3(-.028f, .335f, k * .05f), t = v3(0, .20f, k * .34f), u = v3(0, .27f, k * .20f); (void)u; if (k > 0) { tri(&b, a, c, t, 0x4a525d, MAT_HAND); tri(&b, c, d, t, 0x8c97a3, MAT_HAND); tri(&b, d, e, t, 0xaab4be, MAT_HAND); tri(&b, e, a, t, 0x6d7782, MAT_HAND); } else { tri(&b, c, a, t, 0x4a525d, MAT_HAND); tri(&b, d, c, t, 0x8c97a3, MAT_HAND); tri(&b, e, d, t, 0xaab4be, MAT_HAND); tri(&b, a, e, t, 0x6d7782, MAT_HAND); } }

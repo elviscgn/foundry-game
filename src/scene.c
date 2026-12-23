@@ -29,7 +29,7 @@ static int visible(const Eye *e, const float lo[3], const float hi[3]) {
 
 void scene_see(const State *s, const Mesh *m, const Eye *e, uint32_t *list, uint32_t first, Scene *out) {
     static uint16_t seen[NPATCH * NPATCH + 1]; static uint8_t level[MAX_INST]; // scratch, only valid inside this call
-    uint32_t nseen = 0, at = first, count[MODELS][3], start[MODELS][3]; memset(count, 0, sizeof count); out->ndraw = 0;
+    uint32_t nseen = 0, at = first, count[MODELS][MLOD], start[MODELS][MLOD]; memset(count, 0, sizeof count); out->ndraw = 0;
     uint8_t lod[NPATCH * NPATCH]; const float R = PATCH * CELL;
     for (int b = 0; b < NPATCH; b++) for (int a = 0; a < NPATCH; a++) {
         int q = b * NPATCH + a; float lo[3] = {a * R - WORLD / 2 - 5, s->low[b][a], b * R - WORLD / 2 - 5}, hi[3] = {lo[0] + R + 10, s->high[b][a], lo[2] + R + 10}; lod[q] = 255;
@@ -44,11 +44,11 @@ void scene_see(const State *s, const Mesh *m, const Eye *e, uint32_t *list, uint
     seen[nseen++] = NPATCH * NPATCH; const float z2 = 1 / (e->zoom * e->zoom);
     for (uint32_t i = 0; i < nseen; i++) for (uint32_t n = s->cell[seen[i]]; n < s->cell[seen[i] + 1]; n++) {
         const Inst *k = &s->inst[n]; const Model *o = &m->model[s->what[n]]; int l = 0;
-        if (e->shadow == 2) l = 1; else { float dx = k->p[0] - e->eye[0], dy = k->p[1] - e->eye[1], dz = k->p[2] - e->eye[2], d = (dx * dx + dy * dy + dz * dz) * z2; if (e->shadow) d *= 1.5f; while (l < 3 && d > o->far[l] * o->far[l]) l++; }
-        if (l < 3 && (!o->lod[l].count || (e->shadow && o->far[0] > 1e8f))) l = 3; // clouds and far islands cast no shadow
-        level[n] = (uint8_t)l; if (l < 3) count[s->what[n]][l]++;
+        if (e->shadow == 2) { l = 2; while (l && !o->lod[l].count) l--; } else { float dx = k->p[0] - e->eye[0], dy = k->p[1] - e->eye[1], dz = k->p[2] - e->eye[2], d = (dx * dx + dy * dy + dz * dz) * z2; if (e->shadow) d *= 1.5f; while (l < MLOD && d > o->far[l] * o->far[l]) l++; }
+        if (l < MLOD && (!o->lod[l].count || (e->shadow && o->far[0] > 1e8f))) l = MLOD; // clouds and far islands cast no shadow
+        level[n] = (uint8_t)l; if (l < MLOD) count[s->what[n]][l]++;
     }
-    for (uint32_t q = 0; q < m->nmodel; q++) for (uint32_t l = 0; l < 3; l++) { start[q][l] = at; if (count[q][l]) out->draw[out->ndraw++] = (Draw){q, l, at, count[q][l]}; at += count[q][l]; }
-    for (uint32_t i = 0; i < nseen; i++) for (uint32_t n = s->cell[seen[i]]; n < s->cell[seen[i] + 1]; n++) if (level[n] < 3) list[start[s->what[n]][level[n]]++] = n;
+    for (uint32_t q = 0; q < m->nmodel; q++) for (uint32_t l = 0; l < MLOD; l++) { start[q][l] = at; if (count[q][l]) out->draw[out->ndraw++] = (Draw){q, l, at, count[q][l]}; at += count[q][l]; }
+    for (uint32_t i = 0; i < nseen; i++) for (uint32_t n = s->cell[seen[i]]; n < s->cell[seen[i] + 1]; n++) if (level[n] < MLOD) list[start[s->what[n]][level[n]]++] = n;
     out->used = at - first;
 }

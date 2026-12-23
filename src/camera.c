@@ -14,7 +14,7 @@ static float dry(const State *s, float x, float z) { return fmaxf(ground_at(s, x
 void cam_ready(State *s) { // first start, or a save from before this camera existed
     Cam *c = &s->world.cam; if (c->mode) return;
     const Site *t = &s->site; float x = t->harbour[0] + t->inland[0] * 70, z = t->harbour[1] + t->inland[1] * 70; // from over the sea, looking at the town
-    c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, dry(s, x, z), z}, .yaw = atan2f(t->inland[0], -t->inland[1]) + .38f, .tilt = 0.42f, .dist = 330}; c->now = c->prev = c->goal;
+    c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, dry(s, x, z), z}, .yaw = atan2f(t->inland[0], -t->inland[1]) + .38f, .tilt = 0.25f, .dist = 300}; c->now = c->prev = c->goal;
 }
 
 // Where the eye is for a pose seen from above. The view flattens as you come down to the street.

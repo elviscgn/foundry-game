@@ -52,7 +52,8 @@ typedef struct {
 typedef struct { float p[3]; int8_t n[4]; uint8_t c[4]; } Vtx; // n[3]: material, c[3]: depends on the material
 typedef struct { float p[3], h, c, s; uint32_t a, b; } Inst; // one copy of a model: place, height, turn times width, two colours (0xRRGGBB)
 typedef struct { uint32_t first, count; } Span;
-typedef struct { Span lod[3]; float far[3], r, top; } Model; // far: where each level of detail ends, in metres
+#define MLOD 4
+typedef struct { Span lod[MLOD]; float far[MLOD], r, top; } Model; // far: where each level of detail ends, in metres
 
 #define MODELS 128
 #define MAX_INST 90000u
@@ -63,7 +64,7 @@ typedef struct { Span lod[3]; float far[3], r, top; } Model; // far: where each 
 #define NOISE 256
 
 typedef struct { uint32_t model, lod, first, count; } Draw;
-typedef struct { Draw draw[MODELS * 3]; uint32_t ndraw, used; Span patch[NLOD]; Span dug; } Scene; // what one camera sees; copies and patches are listed by number
+typedef struct { Draw draw[MODELS * MLOD]; uint32_t ndraw, used; Span patch[NLOD]; Span dug; } Scene; // what one camera sees; copies and patches are listed by number
 typedef struct { float plane[5][4]; int planes; float eye[3], zoom; int shadow; } Eye;           // zoom: 1 is normal, higher shows more detail. shadow: 1 near, 2 far
 
 typedef struct {

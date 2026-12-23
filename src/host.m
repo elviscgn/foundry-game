@@ -295,7 +295,7 @@ static void save_png(id<MTLTexture> t, NSString *path) {
 }
 // Pictures for checking the look. Places are metres inland from the harbour and to the right of it, so they work in every world.
 static const struct { const char *name; int foot; float in, side, yaw, tilt, dist; } SHOTS[] = {
-    {"above", 0, 70, 0, .38f, .42f, 330}, {"town", 0, 130, 0, -.5f, .62f, 150}, {"street", 0, 130, 10, .3f, .8f, 24}, {"wide", 0, 260, 0, -.6f, .50f, 900}, {"whole", 0, 0, 0, .2f, .9f, 2000},
+    {"above", 0, 70, 0, .38f, .25f, 300}, {"town", 0, 130, 0, -.5f, .62f, 150}, {"street", 0, 130, 10, .3f, .8f, 24}, {"wide", 0, 260, 0, -.6f, .50f, 900}, {"whole", 0, 0, 0, .2f, .9f, 2000},
     {"walk", 1, 60, 6, 0, .02f, 0}, {"hill", 1, 330, 60, 2.8f, -.12f, 0}, {"beach", 1, 12, -60, .9f, .0f, 0}};
 static double shoot(id<MTLTexture> t, int n, double *worst_g) { // average GPU time of n frames
     double g = 0; *worst_g = 0; for (int k = 0; k < n + 8; k++) { @autoreleasepool { sync_world(); id<MTLCommandBuffer> cb = render(t, 1, 12 + k / 60.f, nil); [cb commit]; [cb waitUntilCompleted]; if (cb.error) { fprintf(stderr, "GPU: %s\n", cb.error.localizedDescription.UTF8String); exit(1); }
