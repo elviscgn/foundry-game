@@ -93,7 +93,7 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     g->yaw += -in->yaw * 1.6f + (!!(k & K_TURNR) - !!(k & K_TURNL)) * 1.7f * dt;
     g->tilt = clampf(g->tilt - in->pitch * 1.6f, 0.12f, 1.52f);
     // Slide along the ground, faster the higher you are.
-    float f = !!(k & K_FWD) - !!(k & K_BACK), r = !!(k & K_RIGHT) - !!(k & K_LEFT), len = hypotf(f, r);
+    float f = !!(k & K_FWD) - !!(k & K_BACK), r = !!(k & K_RIGHT) - !!(k & K_LEFT), len = hyp(f, r);
     float *know = s->ui.known; know[KNOW_MOVE] += (len > 0 || (k & K_GRAB)) * dt; know[KNOW_ZOOM] += (in->zoom != 0) * .06f; know[KNOW_TURN] += (in->yaw != 0 || in->pitch != 0 || (k & (K_TURNL | K_TURNR))) * dt;
     if (len > 0) {
         float v = (8 + 0.75f * n->dist) * ((k & (K_DOWN | K_RUN)) ? 2.5f : 1) * dt / len, sy = sinf(n->yaw), cy = cosf(n->yaw);
@@ -115,7 +115,7 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
         float eye[3], dir[3]; if (!c->grab) c->grab = cam_pick(s, in->cx, in->cy, c->held) ? 1 : 2;
         ray(n, in->cx, in->cy, eye, dir);
         if (c->grab == 1 && dir[1] < -0.04f && eye[1] > c->held[1] + 0.5f) {
-            float t = (c->held[1] - eye[1]) / dir[1], dx = c->held[0] - eye[0] - dir[0] * t, dz = c->held[2] - eye[2] - dir[2] * t, l = hypotf(dx, dz), most = n->dist * 6 * dt; // no flinging near the horizon
+            float t = (c->held[1] - eye[1]) / dir[1], dx = c->held[0] - eye[0] - dir[0] * t, dz = c->held[2] - eye[2] - dir[2] * t, l = hyp(dx, dz), most = n->dist * 6 * dt; // no flinging near the horizon
             if (l > most) { dx *= most / l; dz *= most / l; }
             g->at[0] = n->at[0] += dx; g->at[2] = n->at[2] += dz;
         }
@@ -138,7 +138,7 @@ void cam_view(State *s, float a, float look_x, float look_y, View3 *v) {
     for (unsigned i = 0; i < sizeof q / sizeof(float); i++) Q[i] = A[i] + (B[i] - A[i]) * a;
     float w = ramp(0, 1, q.foot), pitch; orbit(&q, v->eye, &pitch); v->yaw = q.yaw; v->pitch = pitch; v->fov = CAM_FOV; v->foot = w; v->dist = q.dist; memcpy(v->at, q.at, sizeof v->at);
     if (w <= 0) return;
-    float going = hypotf(p->pos[0] - p->prev[0], p->pos[2] - p->prev[2]) * TICK_HZ, fy = p->yaw + look_x, fp = clampf(p->pitch + look_y, -1.5f, 1.5f), ff = 1.08f + 0.13f * clampf((going - 8) / 7, 0, 1);
+    float going = hyp(p->pos[0] - p->prev[0], p->pos[2] - p->prev[2]) * TICK_HZ, fy = p->yaw + look_x, fp = clampf(p->pitch + look_y, -1.5f, 1.5f), ff = 1.08f + 0.13f * clampf((going - 8) / 7, 0, 1);
     for (int i = 0; i < 3; i++) { float at = p->prev[i] + (p->pos[i] - p->prev[i]) * a + (i == 1 ? EYE : 0); v->eye[i] += (at - v->eye[i]) * w; }
     v->yaw += remainderf(fy - v->yaw, 6.2831853f) * w; v->pitch += (fp - v->pitch) * w; v->fov += (ff - v->fov) * w;
 }

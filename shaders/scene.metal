@@ -92,6 +92,7 @@ vertex V scene_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vtx
     if (m == MAT_LEAF || m == MAT_CROWN) { float a = float(i.c[3]) / 255; w = sway(w, a, f.eye.w); float3 b = c * 255 / 128; o.col = half3(hex(k.a) * b * b); o.ao = 1; o.sway = half(a); }
     else if (m == MAT_PAINT || m == MAT_TRIM || m == MAT_ROCK) { float3 b = c * 255 / 128; o.col = half3(hex(m == MAT_TRIM ? k.b : k.a) * b * b); }
     else if (m == MAT_WALL) { float b = c.r * 255 / 128; o.style = ushort(i.c[3]); o.col = half3(hex(i.c[3] & W_B ? k.b : k.a) * b * b); o.uv = float2(i.c[1], i.c[2]) / 16; uint st = i.c[3] & 127; o.seed = st >= W_BOX ? ushort((k.a & 0xfff) * 16 + i.c[0]) : ushort(list[n]); }
+    else if (m == MAT_ROOF) { float r = h1(uint2(list[n], 3), 11); o.col = half3(mix(lin(c), hex(k.b) * 0.92 + 0.03, r < 0.42 ? 0 : r < 0.70 ? 0.42 : 0.80)); }
     else if (m == MAT_FAR) { o.col = half3(mix(hex(k.a) * 1.3, hex(k.b) * 0.75 + hex(k.a) * 0.3, c.r * 0.7)); o.ao = 1; }
     else o.col = half3(lin(c));
     uint moves = m == MAT_WALL || m == MAT_LEAF || m == MAT_CROWN ? 0 : i.c[3]; float t = f.eye.w;
@@ -149,7 +150,7 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
         float l = saturate(d * 0.42 + 0.40) * 0.62 + 0.38 * saturate(c.r * 2.2); c = mix(float3(0.42, 0.58, 0.86), float3(0.98, 0.96, 0.94), smoothstep(0.12, 0.78, l)); if (CHART) c *= 1 - 0.72 * charted(i.w.xz, f); return float4(tone(thing(c, i.w, f, 0.16)), 1);
     }
     if (i.mat == MAT_FAR) return float4(tone(thing(c * (SUN * saturate(d) + ambient(n, f)), i.w, f, 1.9)), 1);
-    float s = d > -0.25 ? lit(i.w, n, f, near, far) * drift(i.w.xz, f, noise) : 0; if (CHART) s = mix(s, 1.0, charted(i.w.xz, f)); // no shadows on a chart
+    float chart = charted(i.w.xz, f), s = d > -0.25 && chart < 0.998 ? lit(i.w, n, f, near, far) * drift(i.w.xz, f, noise) : 0; if (CHART) s = mix(s, 1.0, chart); // no shadows on a chart
     float3 e = normalize(f.eye.xyz - i.w);
     if (i.mat == MAT_CROWN) { // a crown seen from further away: clumps of leaves with dark gaps between them
         float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; float a = detail.sample(rep, q / 13.5).r, b = noise.sample(rep, q / 23).b;
@@ -229,10 +230,10 @@ fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2
         path = mix(path, float3(0.70, 0.66, 0.58), saturate((0.13 - abs(in + 0.13)) / px + 0.5)); path *= 1 - 0.35 * smoothstep(-2.0, -2.5, in); tar *= 1 - 0.30 * street * smoothstep(0.35, 0.0, in);
         c = mix(c, path, walk); c = mix(c, tar, on); n = normalize(mix(n, sn, max(on, walk)));
     }
-    float d = dot(n, f.sun.xyz), s = d > 0 ? lit(i.w, fn, f, near, far) * drift(p, f, noise) : 0; float open = a.z * a.z * mix(1.0, 0.62, wild * (1 - rock));
+    float d = dot(n, f.sun.xyz), chart = charted(p, f), s = d > 0 && chart < 0.998 ? lit(i.w, fn, f, near, far) * drift(p, f, noise) : 0; float open = a.z * a.z * mix(1.0, 0.62, wild * (1 - rock));
     float3 amb = ambient(n, f) * mix(0.50, 1.12, open) * mix(1.0, 0.16, saturate(dug * 0.35 + deep * 1.3)); float3 to = f.eye.xyz - i.w; float r2 = dot(to, to); // your lamp, only underground
     amb += float3(1.0, 0.74, 0.46) * dug * (0.25 + deep) * (0.35 + 0.65 * saturate(dot(n, to / sqrt(r2 + 0.01)))) * 0.85 / (1.6 + r2 * 0.05);
-    float3 r = c * (SUN * saturate(d) * s * mix(0.80, 1.0, open) + amb); if (CHART) r = mix(r, chart_land(c, i.w, sn, ore.sample(flat_smp, (p + WORLD / 2) / WORLD), f), charted(p, f));
+    float3 r = c * (SUN * saturate(d) * s * mix(0.80, 1.0, open) + amb); if (CHART) r = mix(r, chart_land(c, i.w, sn, ore.sample(flat_smp, (p + WORLD / 2) / WORLD), f), chart);
     return float4(tone(haze(r, i.w, f, 1)), 1);
 }
 
@@ -311,7 +312,7 @@ static float smooth_height(texture2d<float> t, float2 uv) { // bends between the
 fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float4 &view [[buffer(1)]], texture2d<float> pic [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> letters [[texture(2)]], texture2d<float> map [[texture(3)]], texture2d<float> fog [[texture(4)]]) {
     float a = i.col.a; float3 c = i.col.rgb;
     if (i.kind == Q_TEXT) a *= saturate((letters.sample(flat_smp, i.uv).r - 0.5) * 2 * LETTER_REACH * i.p * view.z + 0.5) * (1 - view.w);
-    else if (i.kind == Q_GLOW) { float d = 1 - saturate(letters.sample(flat_smp, i.uv).r * 2); a *= 1 - d * d; }
+    else if (i.kind == Q_GLOW) { float d = 1 - saturate(letters.sample(flat_smp, i.uv).r * 2); d *= d; a *= 1 - mix(d, d * d, saturate((30 - i.p) / 12)); } // small letters get the firmer edge
     else if (i.kind == Q_DIM) { // white letters need dark ground: take away only the light that is too much
         float2 uv = i.pos.xy / (view.xy * view.z); float e = saturate(1 - length(max(abs(i.at) - i.half_ + i.p, 0.0)) / i.p); float3 mean = 0; float most = 0; const float3 Y = float3(0.2126, 0.7152, 0.0722);
         for (int k = 0; k < 9; k++) { float3 s = soft.sample(flat_smp, uv + (float2(k % 3, k / 3) - 1) * 8 / view.xy).rgb; mean += s / 9; most = max(most, dot(s, Y)); }

@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 static inline float clampf(float x, float a, float b) { return fminf(fmaxf(x, a), b); }
+static inline float hyp(float x, float y) { return sqrtf(x * x + y * y); } // hypotf also survives numbers near the limits, which costs a quarter of the time it takes to make a world
 static inline float mixf(float a, float b, float t) { return a + (b - a) * t; }
 static inline float ramp(float a, float b, float x) { x = clampf((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); } // 0 at a, 1 at b, eased
 static inline float smin(float a, float b, float k) { float h = clampf(.5f + .5f * (b - a) / k, 0, 1); return mixf(b, a, h) - k * h * (1 - h); }

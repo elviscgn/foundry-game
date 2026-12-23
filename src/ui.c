@@ -32,9 +32,9 @@ static void icon(Pen *p, int i, float x, float y, float size, uint32_t rgb, floa
 static float say(Pen *p, int font, float size, float x, float y, int side, uint32_t rgb, float alpha, const char *how, ...) __attribute__((format(printf, 9, 10)));
 static float say(Pen *p, int font, float size, float x, float y, int side, uint32_t rgb, float alpha, const char *how, ...) { // returns how wide it was. Light letters with a dark edge, on ground that is never too bright
     char s[200]; va_list v; va_start(v, how); vsnprintf(s, sizeof s, how, v); va_end(v); const float w = wide(p, font, size, s), e = size * p->k; x -= w * (float)side / 2; if (alpha * p->a < .004f) return w;
-    dim(p, x, y - e * .62f, x + w, y + e * .06f, fmaxf(e * 1.05f, 22 * p->k), size < 17 ? .21f : .40f, alpha);
+    const float huge = ramp(30, 90, size); dim(p, x, y - e * .62f, x + w, y + e * .06f, fmaxf(e * 1.05f, 20 * p->k), size < 17 ? .47f : .55f, alpha * (1 - huge));
     for (int pass = 0; pass < 2; pass++) { float at = x; int a = -1, n = 0; for (const char *c = s; *c; n++) { int b = next(&c); const Glyph *g = &p->t->g[font][b]; if (a >= 0) at += p->t->kern[font][a][b] * e; a = b; float in = p->slow < 0 ? 1 : ramp(0, .5f, p->slow - n * .05f);
-        letters(p, g, at, y + (1 - in) * e * .22f, e, pass ? Q_TEXT : Q_GLOW, pass ? rgb : NAVY, in * alpha * (pass ? 1 : .80f)); at += g->adv * e; } }
+        letters(p, g, at, y + (1 - in) * e * .22f, e, pass ? Q_TEXT : Q_GLOW, pass ? rgb : NAVY, in * alpha * (pass ? 1 : mixf(.94f, .60f, huge))); at += g->adv * e; } }
     return w;
 }
 static const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
@@ -47,7 +47,7 @@ static float warm(Pen *p, int id, int on) { return ease(&p->u->warm[id], on ? 1 
 static int tool(Pen *p, int id, float x, float y, int art, const char *name, const char *key, int on) {
     const float k = p->k, r = 27 * k; const int in = over(p, x - r * 1.4f, y - r * 1.2f, x + r * 1.4f, y + r + 30 * k); const float w = warm(p, W_TOOL + id, in), o = warm(p, W_TOOL + 4 + id, on), R = r * (1 + .05f * w + .07f * o);
     dim(p, x - R * .5f, y - R * .5f, x + R * .5f, y + R * .5f, R * .95f, .20f, 1); disc(p, x, y, R, 0, RED, o); disc(p, x, y, R, 1.6f * k, WHITE, (1 - o) * (.8f + .2f * w)); icon(p, art, x, y, 27, WHITE, 1);
-    const float a = wide(p, F_BOLD, 14, name), b = wide(p, F_TEXT, 14, key), l = x - (a + b + 6 * k) / 2; say(p, F_BOLD, 14, l, y + r + 24 * k, LEFT, WHITE, 1, "%s", name); say(p, F_TEXT, 14, l + a + 6 * k, y + r + 24 * k, LEFT, WHITE, .72f, "%s", key);
+    const float a = wide(p, F_BOLD, 14, name), b = wide(p, F_TEXT, 14, key), l = x - (a + b + 6 * k) / 2; say(p, F_BOLD, 14, l, y + r + 24 * k, LEFT, WHITE, 1, "%s", name); say(p, F_TEXT, 14, l + a + 6 * k, y + r + 24 * k, LEFT, WHITE, .86f, "%s", key);
     return in && p->f->click;
 }
 
@@ -89,7 +89,7 @@ static void survey(Pen *p) {
     keep_clear(p, 0, H - 170 * k, 330 * k, H, 1);
     for (int i = 0; i < s->nveins; i++) { float at[2]; if (cam_point(p->v, s->veins[i].x, ground_at(s, s->veins[i].x, s->veins[i].z) + 1, s->veins[i].z, at)) { float x = p->f->w / 2 + at[0] * H / 2, y = H / 2 - at[1] * H / 2; keep_clear(p, x - 3 * k, y - 60 * k, x + 3 * k, y + 5 * k, -(W_VEIN + i * 3)); } } // no name in front of another one's line
     for (int e = 0; e < s->nveins; e++) { const int i = order[e]; const Vein *v = &s->veins[i]; char more[80], t[40]; snprintf(more, sizeof more, "%s, %.0f m down", tonnes(t, v->tons), v->top); if (v->top < 1.5f) snprintf(more, sizeof more, "%s, at the surface", tonnes(t, v->tons));
-        float in = label(p, W_VEIN + i * 3, v->x, ground_at(s, v->x, v->z) + 1, v->z, fmaxf(v->r * 4.2f, 150), SHINE[v->mat - IRON], MAT_NAME[v->mat], more, 1, hypotf(v->x - p->u->from[0], v->z - p->u->from[1]) < p->u->reach * .96f); if (in > 0) { p->d->mark[0] = v->x; p->d->mark[1] = v->z; p->d->mark[2] = v->r * 1.25f; p->d->mark[3] = in; } }
+        float in = label(p, W_VEIN + i * 3, v->x, ground_at(s, v->x, v->z) + 1, v->z, fmaxf(v->r * 4.2f, 150), SHINE[v->mat - IRON], MAT_NAME[v->mat], more, 1, hyp(v->x - p->u->from[0], v->z - p->u->from[1]) < p->u->reach * .96f); if (in > 0) { p->d->mark[0] = v->x; p->d->mark[1] = v->z; p->d->mark[2] = v->r * 1.25f; p->d->mark[3] = in; } }
     float y = H - 118 * k; say(p, F_BOLD, 14, 30 * k, y, LEFT, WHITE, .85f, "Under this island"); for (int m = IRON; m <= COAL; m++) { char t[40]; y += 28 * k; disc(p, 36 * k, y - 5.5f * k, 6 * k, all[m] > 0 ? 0 : 1.5f * k, SHINE[m - IRON], all[m] > 0 ? 1 : .8f); float w = say(p, F_BIG, 18, 52 * k, y, LEFT, WHITE, all[m] > 0 ? 1 : .8f, "%s", MAT_NAME[m]); say(p, F_TEXT, 15, 62 * k + w, y, LEFT, WHITE, .9f, "%s", all[m] > 0 ? tonnes(t, all[m]) : "none here"); }
     p->a = a;
 }
@@ -158,7 +158,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     { float y = H - 32 * k; p->a *= u->tool == TOOL_WALK ? 0 : 1; y -= hint(p, y, KNOW_TURN, "Right-drag", "to turn"); y -= hint(p, y, KNOW_ZOOM, "Scroll", "to zoom"); hint(p, y, KNOW_MOVE, "Drag", "to move"); }
 
     // Landing somewhere on foot.
-    p->a = above; if (u->tool == TOOL_WALK) { float hit[3]; const int free = !(did->hot & HOT_HAND), ok = free && cam_pick(s, (f->x - W / 2) / (H / 2), (H / 2 - f->y) / (H / 2), hit) && ground_at(s, hit[0], hit[2]) > .3f; if (ok) { float d = hypotf(hypotf(hit[0] - v->eye[0], hit[2] - v->eye[2]), hit[1] - v->eye[1]); did->mark[0] = hit[0]; did->mark[1] = hit[2]; did->mark[2] = .6f + d * .021f; did->mark[3] = 1; }
+    p->a = above; if (u->tool == TOOL_WALK) { float hit[3]; const int free = !(did->hot & HOT_HAND), ok = free && cam_pick(s, (f->x - W / 2) / (H / 2), (H / 2 - f->y) / (H / 2), hit) && ground_at(s, hit[0], hit[2]) > .3f; if (ok) { float d = hyp(hyp(hit[0] - v->eye[0], hit[2] - v->eye[2]), hit[1] - v->eye[1]); did->mark[0] = hit[0]; did->mark[1] = hit[2]; did->mark[2] = .6f + d * .021f; did->mark[3] = 1; }
         if (free) { const float y = f->y - 46 * k, r = 18 * k; round_box(p, f->x - .8f * k, y + r, f->x + .8f * k, f->y - 7 * k, .8f * k, 0, WHITE, .95f); disc(p, f->x, y, r, 0, ok ? RED : NAVY, ok ? 1 : .6f); disc(p, f->x, y, r, 1.6f * k, WHITE, 1); icon(p, ok ? I_WALK : I_CLOSE, f->x, y, ok ? 22 : 15, WHITE, 1); } // you, on a pin
         say(p, F_BIG, 22, W / 2, H - 158 * k, MIDDLE, WHITE, 1, "Click where you want to land"); if (free) { did->hot |= HOT_AIM; if (f->click) { did->drop = 1; if (ok) u->tool = TOOL_NONE; } } }
 

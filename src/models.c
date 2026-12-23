@@ -157,7 +157,7 @@ static void cloud(Mesh *m, int id, uint32_t seed) { // flat underneath, piled up
 
 static void isle(Mesh *m, int id, uint32_t seed, float flat) { // an island on the horizon: 1 wide, 1 tall
     B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); enum { N = 26 }; V3 g[N + 1][N + 1];
-    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) { float x = i * 2.f / N - 1, z = (j * 2.f / N - 1) * .6f, r = hypotf(x, z * 1.8f) + .35f * fbm(x * 1.7f, z * 1.7f, seed, 3), up = ramp(.98f, .30f, r), h = flat > 0 ? .30f * ramp(1, .72f, r) + .55f * ramp(.60f, .52f, r) * (.8f + .3f * noise(x * 3, z * 3, seed + 3)) + .15f * up : powf(up, 1.5f) * (.45f + .75f * ridges(x * 1.6f, z * 1.6f, seed + 5, 4)); g[j][i] = v3(x, r > 1 ? -.05f : h, z); }
+    for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) { float x = i * 2.f / N - 1, z = (j * 2.f / N - 1) * .6f, r = hyp(x, z * 1.8f) + .35f * fbm(x * 1.7f, z * 1.7f, seed, 3), up = ramp(.98f, .30f, r), h = flat > 0 ? .30f * ramp(1, .72f, r) + .55f * ramp(.60f, .52f, r) * (.8f + .3f * noise(x * 3, z * 3, seed + 3)) + .15f * up : powf(up, 1.5f) * (.45f + .75f * ridges(x * 1.6f, z * 1.6f, seed + 5, 4)); g[j][i] = v3(x, r > 1 ? -.05f : h, z); }
     for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) for (int k = 0; k < 2; k++) { V3 A = k ? g[j][i + 1] : g[j][i], C = k ? g[j + 1][i + 1] : g[j][i + 1], D = k ? g[j + 1][i] : g[j + 1][i]; if (A.y < -.04f && C.y < -.04f && D.y < -.04f) continue; V3 n = norm(cross(sub(D, A), sub(C, A))); float steep = sqrtf(n.x * n.x + n.z * n.z) / fmaxf(fabsf(n.y), 1e-3f); tri(&b, A, D, C, steep > 2.2f ? 0xff0000 : 0x00ff00, MAT_FAR); }
     b.o->r = 1; b.o->top = 1; end(&b);
 }

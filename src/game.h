@@ -66,7 +66,7 @@ typedef struct { Span lod[MLOD]; float far[MLOD], r, top; } Model; // far: where
 
 typedef struct { uint32_t model, lod, first, count; } Draw;
 typedef struct { Draw draw[MODELS * MLOD]; uint32_t ndraw, used; Span patch[NLOD]; Span dug; } Scene; // what one camera sees; copies and patches are listed by number
-typedef struct { float plane[5][4]; int planes; float eye[3], zoom, clear; int shadow; } Eye;    // zoom: 1 is normal, higher shows more detail. clear: hide plants this close. shadow: 1 near, 2 far
+typedef struct { float plane[5][4]; int planes; float eye[3], zoom, clear; int shadow, folded; } Eye;    // zoom: 1 is normal, higher shows more detail. clear: hide plants this close. shadow: 1 near, 2 far. folded: a survey has put all plants away
 
 typedef struct {
     Vtx *v; uint32_t *ix; uint32_t nv, nix;                     // models

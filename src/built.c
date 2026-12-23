@@ -52,10 +52,10 @@ static void crate(B *b, float x0, float y0, float z0, float x1, float y1, float 
 }
 // A flat roof with a raised edge.
 static void flat_roof(B *b, float x0, float z0, float x1, float z1, float y, float up, uint32_t roof, int mat) {
-    if (b->lod > 1 || up <= 0) { quad(b, v3(x0, y + up, z1), v3(x1, y + up, z1), v3(x1, y + up, z0), v3(x0, y + up, z0), roof, MAT_SOLID); return; }
+    if (b->lod > 1 || up <= 0) { quad(b, v3(x0, y + up, z1), v3(x1, y + up, z1), v3(x1, y + up, z0), v3(x0, y + up, z0), roof, roof == ROOF ? MAT_ROOF : MAT_SOLID); return; }
     const float t = .38f; const V3 o[4] = {v3(x0, y + up, z1), v3(x1, y + up, z1), v3(x1, y + up, z0), v3(x0, y + up, z0)}, i[4] = {v3(x0 + t, y + up, z1 - t), v3(x1 - t, y + up, z1 - t), v3(x1 - t, y + up, z0 + t), v3(x0 + t, y + up, z0 + t)}; const V3 dn = v3(0, -up + .04f, 0);
     for (int k = 0; k < 4; k++) { int n = (k + 1) & 3; quad(b, o[k], o[n], i[n], i[k], mat == MAT_SOLID ? WHITE : gray(1.08f), mat); quad(b, add(i[n], dn), add(i[k], dn), i[k], i[n], mat == MAT_SOLID ? CREAM : gray(.86f), mat); }
-    quad(b, add(i[0], dn), add(i[1], dn), add(i[2], dn), add(i[3], dn), roof, MAT_SOLID);
+    quad(b, add(i[0], dn), add(i[1], dn), add(i[2], dn), add(i[3], dn), roof, roof == ROOF ? MAT_ROOF : MAT_SOLID);
 }
 // One block of a building.
 typedef struct { float x0, z0, x1, z1, y0; int n; float high, bay; int face, side; float ledge, rim; int trim; uint32_t roof; } Vol; // n floors. ledge: how far a slab sticks out at every floor. trim: material of the slabs and the roof's edge
@@ -284,7 +284,7 @@ static void bridge(B *b, float L, float hw, float y, uint32_t road) {
 void works_build(Mesh *m, const State *s) {
     B b; begin(&b, m, M_TOWN, 1e7f, 1e7f, 1e7f, 1e7f); level(&b); const Yard *y = &s->town.port; uint32_t from = m->nv;
     if (y->half > 0) { quay(&b, y->half, y->y); settle(&b, from, y->x, y->z, y->ax, y->az, 0); }
-    for (int i = 0; i < s->ndecks; i++) { const Deck *d = &s->decks[i]; float x = d->x1 - d->x0, z = d->z1 - d->z0, L = hypotf(x, z); if (L < 1 || d->kind == DECK_QUAY) continue; from = m->nv; if (d->kind == DECK_PIER) jetty(&b, L, d->hw, d->y0); else bridge(&b, L, d->hw, d->y0, colour_of(s->world.kind, P_ROAD)); settle(&b, from, d->x0, d->z0, x / L, z / L, (d->y1 - d->y0) / L); }
+    for (int i = 0; i < s->ndecks; i++) { const Deck *d = &s->decks[i]; float x = d->x1 - d->x0, z = d->z1 - d->z0, L = hyp(x, z); if (L < 1 || d->kind == DECK_QUAY) continue; from = m->nv; if (d->kind == DECK_PIER) jetty(&b, L, d->hw, d->y0); else bridge(&b, L, d->hw, d->y0, colour_of(s->world.kind, P_ROAD)); settle(&b, from, d->x0, d->z0, x / L, z / L, (d->y1 - d->y0) / L); }
     end(&b);
 }
 

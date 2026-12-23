@@ -133,12 +133,19 @@ static void scenery(State *s, Make *w) { // clouds and islands far away
     }
 }
 
+static int sandy(const State *s, float x, float z) { // open sand, with no jetty over it
+    if (s->soil[(int)lrintf((z + WORLD / 2) / CELL)][(int)lrintf((x + WORLD / 2) / CELL)][0] < 140) return 0;
+    for (int i = 0; i < s->ndecks; i++) { const Deck *d = &s->decks[i]; const float dx = d->x1 - d->x0, dz = d->z1 - d->z0, t = clampf(((x - d->x0) * dx + (z - d->z0) * dz) / (dx * dx + dz * dz), 0, 1); if (hyp(x - d->x0 - t * dx, z - d->z0 - t * dz) < d->hw + 2.2f) return 0; }
+    return 1;
+}
 void world_make(State *s) {
     shape_land(s);
     Make *w = calloc(1, sizeof *w); w->seed = s->world.seed * 977 + s->world.kind * 31;
     put(w, M_TOWN, 0, 0, 0, 0, 1, 1, 0xc0905c, 0xf4efe2); // quays, jetties and bridges: already in world coordinates
     shore_distance(s, w->shore, 0); shore_distance(s, w->sea, s->world.kind == LAND_CHAIN ? -1.3f : -2.7f); town_make(s, w);
-    fields(s, w); plants(s, w);
+    fields(s, w);
+    for (uint32_t n = 0; n < w->n; n++) if (w->what[n] == M_PARASOL && !sandy(s, w->inst[n].p[0], w->inst[n].p[2])) { w->inst[n] = w->inst[--w->n]; w->what[n] = w->what[w->n]; n--; } // only now it is known where the sand is
+    plants(s, w);
     uint32_t near = w->n; scenery(s, w);
     // Sort the copies by the patch of land they stand on. The last group is always looked at.
     uint32_t count[NPATCH * NPATCH + 1] = {0}, *key = malloc(sizeof *key * MAX_INST);

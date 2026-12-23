@@ -15,7 +15,7 @@ float ground_at(const State *s, float x, float z) {
 
 // The highest deck of a pier or bridge under your feet, or -1000.
 static float deck_at(const State *s, float x, float z, float feet) {
-    float best = -1000; for (int i = 0; i < s->ndecks; i++) { const Deck *d = &s->decks[i]; float dx = d->x1 - d->x0, dz = d->z1 - d->z0, l = hypotf(dx, dz) + 1e-6f, t = ((x - d->x0) * dx + (z - d->z0) * dz) / (l * l), off = fabsf((x - d->x0) * dz - (z - d->z0) * dx) / l, y = mixf(d->y0, d->y1, clampf(t, 0, 1));
+    float best = -1000; for (int i = 0; i < s->ndecks; i++) { const Deck *d = &s->decks[i]; float dx = d->x1 - d->x0, dz = d->z1 - d->z0, l = hyp(dx, dz) + 1e-6f, t = ((x - d->x0) * dx + (z - d->z0) * dz) / (l * l), off = fabsf((x - d->x0) * dz - (z - d->z0) * dx) / l, y = mixf(d->y0, d->y1, clampf(t, 0, 1));
         if (t >= -.3f / l && t <= 1 + .3f / l && off < d->hw && feet > y - .6f) best = fmaxf(best, y); }
     return best;
 }
@@ -32,7 +32,7 @@ static float floor_at(const State *s, float x, float z, float feet) {
 
 // Is there room for your body here? Checks chest and head, a little ahead of where you're going.
 static int room(const State *s, float x, float y, float z, float dx, float dz) {
-    float l = hypotf(dx, dz), ax = l > 0 ? dx / l * .32f : 0, az = l > 0 ? dz / l * .32f : 0;
+    float l = hyp(dx, dz), ax = l > 0 ? dx / l * .32f : 0, az = l > 0 ? dz / l * .32f : 0;
     for (int i = 0; i < 6; i++) { float side = (float)(i % 3 - 1) * .8f, h = i < 3 ? .95f : 1.75f; if (solid_at(s, x + ax - az * side, y + h, z + az + ax * side) > 0) return 0; }
     return 1;
 }
@@ -109,8 +109,8 @@ static void walk(State *s, const Input *in, uint32_t hit) {
     float v = p->fly ? (p->sprint ? FLY_FAST : FLY) : swim ? (p->sprint ? SWIM * 1.6f : SWIM) : (k & K_DOWN) ? SNEAK : p->sprint ? SPRINT : WALK;
     float grip = (p->fly ? 7 : p->grounded || swim ? 16 : 6) * dt; // quick on the ground, softer in the air
     p->vel[0] += (mx * v - p->vel[0]) * grip; p->vel[1] += (mz * v - p->vel[1]) * grip;
-    if (len == 0 && hypotf(p->vel[0], p->vel[1]) < 0.05f) p->vel[0] = p->vel[1] = 0;
-    float dx = p->vel[0] * dt, dz = p->vel[1] * dt, step = hypotf(dx, dz);
+    if (len == 0 && hyp(p->vel[0], p->vel[1]) < 0.05f) p->vel[0] = p->vel[1] = 0;
+    float dx = p->vel[0] * dt, dz = p->vel[1] * dt, step = hyp(dx, dz);
 
     const float bed = sea ? -0.8f : -1000; // -0.8: floating with your head out
     if (p->fly) {
@@ -123,7 +123,7 @@ static void walk(State *s, const Input *in, uint32_t hit) {
         // Try the full step, then slide along one axis if the slope is too steep.
         float try[3][2] = {{dx, dz}, {dx, 0}, {0, dz}}; int moved = step == 0;
         for (int i = 0; i < 3 && !moved; i++) {
-            float nx = x + try[i][0], nz = z + try[i][1], d = hypotf(try[i][0], try[i][1]);
+            float nx = x + try[i][0], nz = z + try[i][1], d = hyp(try[i][0], try[i][1]);
             float to = floor_at(s, nx, nz, y), up = to - fmaxf(y, bed);
             int dug = to < ground_at(s, nx, nz) - 0.05f || y < ground_at(s, x, z) - 0.05f; // rough floors: step up onto ledges
             if (d > 0 && up <= (dug && p->grounded ? 0.55f : d * 1.5f + 0.02f) && room(s, nx, fmaxf(y, to), nz, try[i][0], try[i][1])) { x = nx; z = nz; moved = 1; }
