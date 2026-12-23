@@ -35,7 +35,7 @@ static Pt wander(const Plan *p, Pt a, Pt b, float t, float sway, uint32_t salt) 
 }
 static void add_inlet(Plan *p, Pt mouth, Pt end, float w0, float w1) { if (p->ninlet >= 14) return; Inlet *c = &p->inlet[p->ninlet++]; for (int i = 0; i < 7; i++) c->p[i] = wander(p, mouth, end, i / 6.f, .38f, 200 + 7 * (uint32_t)p->ninlet); c->w0 = w0; c->w1 = w1; }
 static void river(Plan *p, float x, float z, float tx, float tz, float w) { // wanders from the hills to the sea
-    p->nriver = 40; p->rw = w; for (int i = 0; i < 40; i++) p->river[i] = wander(p, (Pt){x, z}, (Pt){tx, tz}, i / 39.f, .30f, 90);
+    p->nriver = 64; p->rw = w; for (int i = 0; i < 64; i++) p->river[i] = wander(p, (Pt){x, z}, (Pt){tx, tz}, i / 63.f, .30f, 90);
 }
 
 static float coast(const Plan *, float, float);
@@ -75,7 +75,7 @@ static void make_plan(Plan *p, uint32_t kind, uint32_t seed) {
             if (ok && coast(p, x, z) < (r < 60 ? -60 : 10)) ok = 0; // only small stacks stand in the sea
             if (ok) add_hill(p, x, z, r, 22 + r * SPAN(103 + i * 5, .22f, .38f), SPAN(104 + i * 5, 1, 1.7f), a);
         }
-        river(p, p->hill[0].x - lx * (p->hill[0].r + 60), p->hill[0].z - lz * (p->hill[0].r + 60), p->hx - lx * 185 + dx * 60, p->hz - lz * 185 + dz * 60, SPAN(86, 6, 9));
+        river(p, p->hill[0].x - lx * (p->hill[0].r + 60), p->hill[0].z - lz * (p->hill[0].r + 60), p->bx - lx * p->bk * p->br * .72f, p->bz - lz * p->bk * p->br * .72f, SPAN(86, 6, 8));
     } else if (kind == LAND_CHAIN) {
         // One big island, and curved strings of small ones on the same shallow bank.
         for (int i = 0; i < 3; i++) add_hill(p, p->lobe[i ? 4 + i : 0].x, p->lobe[i ? 4 + i : 0].z, p->lobe[i ? 4 + i : 0].r * 1.15f, SPAN(80 + i, 26, 46), 1, 0);
@@ -90,8 +90,8 @@ static void make_plan(Plan *p, uint32_t kind, uint32_t seed) {
     } else if (kind == LAND_CANYON) {
         // The river cuts from the far side of the plateau to the harbour; side canyons join it.
         for (int i = 0; i < 4; i++) p->lobe[i].r *= 1.2f;
-        river(p, p->hx - dx * 640 + lx * SPAN(80, -260, 260), p->hz - dz * 640 + lz * SPAN(80, -260, 260), p->hx - lx * 95 + dx * 50, p->hz - lz * 95 + dz * 50, SPAN(86, 7, 10));
-        for (int i = 0; i < 7; i++) { Pt o = p->river[3 + i * 4]; float t = atan2f(-dz, -dx) + (i & 1 ? 1 : -1) * SPAN(100 + i, .55f, 1.25f), l = SPAN(110 + i, 130, 360); add_hill(p, o.x, o.z, SPAN(120 + i, 8, 20), l, 1, t); }
+        river(p, p->hx - dx * 640 + lx * SPAN(80, -260, 260), p->hz - dz * 640 + lz * SPAN(80, -260, 260), p->bx - lx * p->bk * p->br * .66f, p->bz - lz * p->bk * p->br * .66f, SPAN(86, 7, 10));
+        for (int i = 0; i < 7; i++) { Pt o = p->river[5 + i * 6]; float t = atan2f(-dz, -dx) + (i & 1 ? 1 : -1) * SPAN(100 + i, .55f, 1.25f), l = SPAN(110 + i, 130, 360); add_hill(p, o.x, o.z, SPAN(120 + i, 8, 20), l, 1, t); }
     } else if (kind == LAND_TOWERS) {
         for (int i = 0; i < 2600 && p->nhill < 88; i++) {
             float a = 6.2832f * R01(1000 + i * 5), q = sqrtf(R01(1001 + i * 5)) * 940, x = cosf(a) * q, z = sinf(a) * q, r = SPAN(1002 + i * 5, 15, 40), room = hypotf(x - p->px, z - p->pz); if (R01(1002 + i * 5) > .85f) r *= 1.5f;
@@ -100,7 +100,7 @@ static void make_plan(Plan *p, uint32_t kind, uint32_t seed) {
             int ok = 1; for (int k = 0; k < p->nhill; k++) ok &= hypotf(x - p->hill[k].x, z - p->hill[k].z) > (r + p->hill[k].r) * .86f;
             if (ok) add_hill(p, x, z, r, fminf(r * SPAN(1003 + i * 5, 1.5f, 2.6f) + 14, 118), SPAN(1004 + i * 5, 1, 1.6f), a * 3);
         }
-        river(p, p->px - dx * 420 - lx * 200, p->pz - dz * 420 - lz * 200, p->hx - lx * 175 + dx * 50, p->hz - lz * 175 + dz * 50, SPAN(86, 7, 10));
+        river(p, p->px - dx * 420 - lx * 200, p->pz - dz * 420 - lz * 200, p->bx - lx * p->bk * p->br * .72f, p->bz - lz * p->bk * p->br * .72f, SPAN(86, 6, 9));
     }
     if (kind == LAND_PINES) for (int i = 0; i < 120 && p->nhill < 7; i++) { // peaks, away from the town
         float a = 6.2832f * R01(100 + i * 4), q = SPAN(101 + i * 4, 120, 640), x = cosf(a) * q, z = sinf(a) * q, r = SPAN(102 + i * 4, 190, 290); if (hypotf(x - p->px, z - p->pz) < r + 130 || coast(p, x, z) < 55) continue;
@@ -114,39 +114,45 @@ static void make_plan(Plan *p, uint32_t kind, uint32_t seed) {
 static float coast(const Plan *p, float x, float z) {
     const uint32_t s = p->seed; const float k = p->kind == LAND_CHAIN ? .6f : 1;
     float ax = 330 * fbm(x / 520, z / 520, s + 1, 3), az = 330 * fbm(x / 520, z / 520, s + 5, 3), near = ramp(420, 170, hypotf(x - p->hx, z - p->hz)); // calmer near the harbour, so the town always has its bay
-    float bend = k * (1 - .75f * near), wx = x + ax * bend, wz = z + az * bend, rough = 30 * fbm(x / 95, z / 95, s + 9, 5) * (1 - .5f * near), d = -1e9f;
+    float bend = k * (1 - .75f * near), wx = x + ax * bend, wz = z + az * bend, rough = 30 * fbm(x / 95, z / 95, s + 9, 4) * (1 - .5f * near), d = -1e9f;
     for (int i = 0; i < p->nlobe; i++) { const Hill *h = &p->lobe[i]; int far = p->kind == LAND_CHAIN && i >= 9; d = smax(d, h->r - (far ? hypotf(x + ax * .25f - h->x, z + az * .25f - h->z) : hypotf(wx - h->x, wz - h->z)), far ? 22 : 85); }
     float u = wx - p->bx, v = wz - p->bz, out = -(u * p->nx + v * p->nz), off = u * p->nz - v * p->nx; // the harbour: round at the back, opening to the sea
     d = smin(d, hypotf(out > 0 ? out * .22f : out, off / p->bk) - p->br, 40);
     for (int i = 0; i < p->ninlet; i++) { const Inlet *c = &p->inlet[i]; for (int j = 0; j < 6; j++) { float t, q = seg(x + ax * .3f, z + az * .3f, c->p[j].x, c->p[j].z, c->p[j + 1].x, c->p[j + 1].z, &t); d = smin(d, q - mixf(c->w0, c->w1, (j + t) / 6), 34); } }
-    d += rough;
-    if (d < -45 && d > -230 && p->kind != LAND_CANYON) { float isle = 105 * (noise(x / 74, z / 74, s + 15) - .58f) - 70 * (1 - ramp(-230, -170, d) * ramp(-45, -75, d)) - 90 * ramp(200, 90, hypotf(x - p->bx, z - p->bz)); d = smax(d, isle, 10); } // islets just offshore
+    d += rough * mixf(.35f, 1, ramp(-90, -8, d));
+    if (d < -45 && d > -230 && p->kind != LAND_CANYON) { float isle = 105 * (noise(x / 74, z / 74, s + 15) - .58f); isle = (isle > 0 ? isle : isle * 4) - 300 * (1 - ramp(-230, -160, d) * ramp(-45, -75, d)) - 200 * ramp(200, 90, hypotf(x - p->bx, z - p->bz)); d = smax(d, isle, 10); } // islets just offshore
     return d;
 }
 
+// Broken rock: every block about `size` metres wide gets one number, -1..1, with a tight seam between blocks.
+static float blocks(float x, float z, float size, uint32_t s) {
+    x /= size; z /= size; int i = (int)floorf(x), j = (int)floorf(z); float d1 = 9, d2 = 9, v1 = 0, v2 = 0;
+    for (int q = 0; q < 9; q++) { int a = i + q % 3 - 1, b = j + q / 3 - 1; float dx = a + .1f + .8f * rnd(a, b, s) - x, dz = b + .1f + .8f * rnd(a, b, s + 1) - z, d = sqrtf(dx * dx + dz * dz), v = rnd(a, b, s + 2) * 2 - 1; if (d < d1) { d2 = d1; v2 = v1; d1 = d; v1 = v; } else if (d < d2) { d2 = d; v2 = v; } }
+    return mixf((v1 + v2) / 2, v1, ramp(0, 3.2f / size, d2 - d1));
+}
 // A flat-topped hill, from how far inside its edge you are: rubble, a cliff, a ledge, a second cliff.
 static float cliffs(float e, float h, float ledge) { return h * (.22f * ramp(-52, 3, e) + .40f * ramp(0, 9, e) + .38f * ramp(12 + ledge, 20 + ledge, e)); }
 
 static float shape(const Plan *p, float x, float z) {
     const uint32_t s = p->seed; float d = coast(p, x, z), q = -d;
-    if (d < -1) { // the sea floor: a shallow shelf, then deep
-        float shelf = p->kind == LAND_CHAIN ? .45f : p->kind == LAND_PINES ? 1.9f : p->kind == LAND_VOLCANO ? 1.5f : 1, y = -(.052f * q + .00032f * q * q) * shelf - .1f; y = fmaxf(y, -24);
+    if (d < 0) { // the sea floor: as steep as the beach at first, then a shallow shelf, then deep
+        float shelf = p->kind == LAND_CHAIN ? .45f : p->kind == LAND_PINES ? 1.9f : p->kind == LAND_VOLCANO ? 1.5f : 1, y = -(.052f * q + .00032f * q * q + .64f * (1 - expf(-q / 8))) * shelf; y = fmaxf(y, -24);
         if (p->kind == LAND_CHAIN) y = fmaxf(y, -2.6f - 21 * ramp(120, 300, q) - 1.2f * fbm(x / 90, z / 90, s + 21, 3));
         if (p->kind != LAND_TOWERS && p->kind != LAND_RED) return y;
         float up = y; for (int i = 0; i < p->nhill; i++) { const Hill *h = &p->hill[i]; float u = x - h->x, v = z - h->z; if (u * u + v * v > 4 * h->r * h->r * h->k * h->k) continue;
-            float a = u * h->c + v * h->s, b = -u * h->s + v * h->c, e = h->r - hypotf(a / h->k, b) + (p->kind == LAND_RED ? 22 * fbm(x / 80, z / 80, s + 31, 2) + 9 * fbm(x / 24, z / 24, s + 33, 2) : 7 * fbm(x / 26, z / 26, s + 31, 3));
+            float a = u * h->c + v * h->s, b = -u * h->s + v * h->c, e = h->r - hypotf(a / h->k, b) + (p->kind == LAND_RED ? 34 * fbm(x / 95, z / 95, s + 31, 2) + 9 * blocks(x, z, 34, s + 33) + 4.5f * blocks(x, z, 13, s + 36) : 8 * fbm(x / 26, z / 26, s + 31, 3) + 2.5f * blocks(x, z, 9, s + 36));
             if (p->kind == LAND_TOWERS) up = fmaxf(up, y + (h->h - y) * ramp(-2, 11, e) * (.86f + .14f * ramp(0, 30, e))); else if (e > -20) up = fmaxf(up, y + (h->h - y) * (.62f * ramp(-3, 8, e) + .38f * ramp(18, 27, e))); }
         return up;
     }
     float bluff = ramp(.02f, .22f, fbm(x / 210, z / 210, s + 17, 2) + (p->kind == LAND_PINES || p->kind == LAND_VOLCANO ? .10f : p->kind == LAND_CHAIN ? -.16f : 0)) * ramp(150, 260, hypotf(x - p->hx, z - p->hz)); // rocky headlands instead of beach
-    float inland = ramp(14, 170, d), y = 2.0f * (1 - expf(-fmaxf(d + 1, 0) / 15)) + .010f * fmaxf(d, 0) + bluff * (6.5f + 4 * noise(x / 60, z / 60, s + 18)) * ramp(-2, 7, d + 4 * noise(x / 14, z / 14, s + 19)), n1 = fbm(x / 250, z / 250, s + 21, 4), n2 = fbm(x / 58, z / 58, s + 26, 3);
+    float inland = ramp(14, 170, d), y = 2.0f * (1 - expf(-d / 15)) + .010f * d + bluff * (6.5f + 4 * noise(x / 60, z / 60, s + 18)) * ramp(-2, 7, d + 4 * noise(x / 14, z / 14, s + 19)), n1 = fbm(x / 250, z / 250, s + 21, 4), n2 = fbm(x / 58, z / 58, s + 26, 3);
     float plain = ramp(330, 170, hypotf(x - p->px, z - p->pz)); // the town needs gentle ground
     float rough = 1 - .92f * plain, up = 0;
     switch (p->kind) {
     case LAND_RED:
         y += inland * rough * (15 * fmaxf(n1 + .32f, 0) + 3.2f * n2);
         for (int i = 0; i < p->nhill; i++) { const Hill *h = &p->hill[i]; float u = x - h->x, v = z - h->z, a = u * h->c + v * h->s, b = -u * h->s + v * h->c, r = hypotf(a / h->k, b); if (r > h->r + 110) continue;
-            float e = h->r - r + 30 * fbm(x / 95, z / 95, s + 31, 2) + 10 * fbm(x / 27, z / 27, s + 33, 2) + 5 * ridges(x / 19, z / 19, s + 36, 2) - 3; up = fmaxf(up, cliffs(e, h->h, 16 + 26 * noise(x / 70, z / 70, s + 38)) + (e > 30 ? 3.5f * n2 + .035f * (e - 30) : 0)); }
+            float e = h->r - r + 34 * fbm(x / 95, z / 95, s + 31, 2) + 9 * blocks(x, z, 34, s + 33) + 4.5f * blocks(x, z, 13, s + 36); up = fmaxf(up, cliffs(e, h->h, 16 + 26 * noise(x / 70, z / 70, s + 38)) + (e > 30 ? 3.5f * n2 + .035f * (e - 30) : 0) + 1.6f * blocks(x, z, 13, s + 39) * ramp(2, 8, e) * ramp(40, 20, e)); }
         y = smax(y, y * .5f + up, 4); break;
     case LAND_CHAIN:
         for (int i = 0; i < p->nhill; i++) { const Hill *h = &p->hill[i]; float r = hypotf(x - h->x, z - h->z) / (h->r * h->k); up += h->h * (1 - ramp(0, .82f, r)); }
@@ -158,19 +164,19 @@ static float shape(const Plan *p, float x, float z) {
         y += up * ramp(8, 90, d) * (1 - .9f * plain); break; }
     case LAND_CANYON: {
         float along = 0, w = river_dist(p, x + 16 * fbm(x / 60, z / 60, s + 43, 3), z + 16 * fbm(x / 60, z / 60, s + 47, 3), &along), e = w - mixf(26, 74, along * along) ; for (int i = 0; i < p->nhill; i++) { const Hill *c = &p->hill[i]; float t, k = seg(x + 22 * n1, z + 22 * n2, c->x, c->z, c->x + c->c * c->h, c->z + c->s * c->h, &t); e = fminf(e, k - c->r * (1.15f - t * .75f)); }
-        float back = d - 52 - 60 * fmaxf(noise(x / 210, z / 210, s + 51) + .25f, 0), town = hypotf(x - p->px, z - p->pz) - 205; e = fminf(fminf(e, back), town) + 9 * fbm(x / 30, z / 30, s + 53, 2) + 5 * ridges(x / 21, z / 21, s + 56, 2);
+        float back = d - 52 - 60 * fmaxf(noise(x / 210, z / 210, s + 51) + .25f, 0), town = hypotf(x - p->px, z - p->pz) - 205; e = fminf(fminf(e, back), town) + 10 * fbm(x / 44, z / 44, s + 53, 2) + 6 * blocks(x, z, 27, s + 56) + 3.5f * blocks(x, z, 11, s + 59);
         up = cliffs(e, 46, 14 + 16 * noise(x / 80, z / 80, s + 57)); float e2 = e - 95 - 150 * (noise(x / 260, z / 260, s + 58) + .25f); up += cliffs(e2, 27, 10) * ramp(20, 80, e);
         y += inland * rough * (2.5f * n2 + 3 * fmaxf(n1, 0)) + up + (e > 28 ? 2.5f * n2 + 5 * n1 : 0); break; }
     case LAND_TOWERS:
         y += inland * rough * (20 * fmaxf(n1 + .28f, 0) + 5 * n2);
-        for (int i = 0; i < p->nhill; i++) { const Hill *h = &p->hill[i]; float u = x - h->x, v = z - h->z, a = u * h->c + v * h->s, b = -u * h->s + v * h->c, r = hypotf(a / h->k, b); if (r > h->r + 40) continue; float e = h->r - r + 8 * fbm(x / 26, z / 26, s + 31, 3); up = fmaxf(up, h->h * (.13f * ramp(-24, 0, e) + .75f * ramp(-1, 11, e) + .12f * ramp(8, 34, e))); }
+        for (int i = 0; i < p->nhill; i++) { const Hill *h = &p->hill[i]; float u = x - h->x, v = z - h->z, a = u * h->c + v * h->s, b = -u * h->s + v * h->c, r = hypotf(a / h->k, b); if (r > h->r + 40) continue; float e = h->r - r + 8 * fbm(x / 26, z / 26, s + 31, 3) + 2.5f * blocks(x, z, 9, s + 36); up = fmaxf(up, h->h * (.13f * ramp(-24, 0, e) + .75f * ramp(-1, 11, e) + .12f * ramp(8, 34, e))); }
         y = smax(y, y * .3f + up, 5); break;
     default: { // pines: old mountains, drowned valleys
         float m = ramp(-4, 105, d) * (1 - .97f * plain), r = ridges(x / 330, z / 330, s + 61, 5), wx = x + 60 * n1, wz = z + 60 * n2; for (int i = 0; i < p->nhill; i++) { const Hill *h = &p->hill[i]; float q = hypotf(wx - h->x, wz - h->z) / h->r; if (q < 1) up = smax(up, h->h * powf(1 - q, 1.15f), 14); }
         y += m * (up * (.50f + .95f * r) + 34 * powf(r, 1.3f) + 6 * n2); break; }
     }
     if (p->nriver) { // a river at sea level, so the same water fills it
-        float along, w = river_dist(p, x + 7 * n2, z + 7 * n1, &along), half = p->rw * mixf(.55f, 1.6f, along * along), bank = fmaxf(w - half, 0), bed = -2.2f * ramp(half + 1, half * .4f, w); float valley = bed + 1.3f * ramp(0, 5, bank) + .0022f * bank * bank + .05f * bank; if (w < 90) y = smin(y, w < half ? bed : valley, 1.5f);
+        float along, w = river_dist(p, x + 7 * n2, z + 7 * n1, &along), half = p->rw * mixf(.22f, 1.7f, powf(along, 1.4f)), bank = fmaxf(w - half, 0), bed = -2.2f * ramp(half + 1, half * .4f, w); float valley = bed + 1.3f * ramp(0, 5, bank) + .0022f * bank * bank + .05f * bank; if (w < 90) y = smin(y, w < half ? bed : valley, 1.5f);
     }
     return y;
 }
@@ -206,6 +212,12 @@ void shape_land(State *s) {
         s->h[j][i] += (CH(a, b) + CH(a1, b) + CH(a, b1) + CH(a1, b1)) / 4;
     }
     free(before); free(after);
+    // Low spots the sea can't reach would show as puddles. Find what is connected to the open sea and fill the rest.
+    uint8_t *sea = calloc(GRID, GRID); int *todo = malloc(sizeof(int) * GRID * GRID), n = 0; float *h = s->h[0];
+    for (int i = 0; i < GRID; i++) { const int e[4] = {i, (GRID - 1) * GRID + i, i * GRID, i * GRID + GRID - 1}; for (int k = 0; k < 4; k++) if (h[e[k]] < 0 && !sea[e[k]]) { sea[e[k]] = 1; todo[n++] = e[k]; } }
+    while (n) { int a = todo[--n], x = a % GRID, z = a / GRID; const int e[4] = {x ? a - 1 : a, x < GRID - 1 ? a + 1 : a, z ? a - GRID : a, z < GRID - 1 ? a + GRID : a}; for (int k = 0; k < 4; k++) if (h[e[k]] < 0 && !sea[e[k]]) { sea[e[k]] = 1; todo[n++] = e[k]; } }
+    for (int i = 0; i < GRID * GRID; i++) if (h[i] < .3f && !sea[i]) { int x = i % GRID, z = i / GRID, wet = (x && sea[i - 1]) || (x < GRID - 1 && sea[i + 1]) || (z && sea[i - GRID]) || (z < GRID - 1 && sea[i + GRID]); if (h[i] < 0 || !wet) h[i] = fmaxf(h[i], wet ? .12f : .3f); }
+    free(sea); free(todo);
     s->site = (Site){.harbour = {p->hx, p->hz}, .inland = {p->nx, p->nz}, .plain = {p->px, p->pz}};
     free(p);
 }

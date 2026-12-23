@@ -4,6 +4,7 @@
 typedef struct {
     uint32_t seed, n; Inst inst[MAX_INST]; uint16_t what[MAX_INST];
     float shore[GRID * GRID];  // metres to the sea, below 0 in the water
+    float sea[GRID * GRID];    // metres to deep water: rivers are shallow, so this tells a beach from a river bank
     float road[GRID * GRID];   // metres to the nearest road's edge
     float built[GRID * GRID];  // 1 under a building or yard
 } Make;

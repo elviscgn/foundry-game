@@ -39,9 +39,9 @@ static uint32_t blend(uint32_t a, uint32_t b, float t) { // between two colours,
 static int at(float x) { int i = (int)lrintf((x + WORLD / 2) / CELL); return i < 0 ? 0 : i >= GRID ? GRID - 1 : i; }
 
 // Metres to the nearest sea: above 0 on land, below 0 in the water.
-static void shore_distance(const State *s, float *out) {
+static void shore_distance(const State *s, float *out, float level) { // to where the land drops below `level`
     for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) {
-        float h = s->h[j][i], g = 1e9f; for (int q = 0; q < 4; q++) { int a = i + (q == 0) - (q == 1), b = j + (q == 2) - (q == 3); if (a < 0 || b < 0 || a >= GRID || b >= GRID) continue; float k = s->h[b][a]; if ((h > 0) != (k > 0)) g = fminf(g, CELL * fabsf(h) / (fabsf(h) + fabsf(k) + 1e-6f)); }
+        float h = s->h[j][i] - level, g = 1e9f; for (int q = 0; q < 4; q++) { int a = i + (q == 0) - (q == 1), b = j + (q == 2) - (q == 3); if (a < 0 || b < 0 || a >= GRID || b >= GRID) continue; float k = s->h[b][a] - level; if ((h > 0) != (k > 0)) g = fminf(g, CELL * fabsf(h) / (fabsf(h) + fabsf(k) + 1e-6f)); }
         out[j * GRID + i] = g;
     }
     const float A = CELL, D = CELL * 1.41421f;
@@ -49,24 +49,24 @@ static void shore_distance(const State *s, float *out) {
     for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) { float o = out[j * GRID + i]; TRY(i - 1, j, A); TRY(i, j - 1, A); TRY(i - 1, j - 1, D); TRY(i + 1, j - 1, D); out[j * GRID + i] = o; }
     for (int j = GRID - 1; j >= 0; j--) for (int i = GRID - 1; i >= 0; i--) { float o = out[j * GRID + i]; TRY(i + 1, j, A); TRY(i, j + 1, A); TRY(i + 1, j + 1, D); TRY(i - 1, j + 1, D); out[j * GRID + i] = o; }
     #undef TRY
-    for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) if (s->h[j][i] <= 0) out[j * GRID + i] *= -1;
+    for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) if (s->h[j][i] <= level) out[j * GRID + i] *= -1;
 }
 
 // Slope, light from the sky, sand, bare soil and dryness, for every 2 m of land.
 static void fields(State *s, Make *w) {
     const uint32_t kind = s->world.kind, sd = w->seed; const float *shore = w->shore;
     dispatch_apply(GRID, DISPATCH_APPLY_AUTO, ^(size_t jj) { const int j = (int)jj; for (int i = 0; i < GRID; i++) {
-        float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2, h = s->h[j][i], d = shore[j * GRID + i]; if (h < -3) { s->land[j][i][0] = s->land[j][i][1] = 128; s->land[j][i][2] = 255; s->soil[j][i][0] = 255; continue; }
+        float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2, h = s->h[j][i], d = shore[j * GRID + i], open_sea = ramp(95, 45, w->sea[j * GRID + i]); if (h < -3) { s->land[j][i][0] = s->land[j][i][1] = 128; s->land[j][i][2] = 255; s->soil[j][i][0] = 255; continue; }
         int l = i ? i - 1 : 0, r = i < GRID - 1 ? i + 1 : i, u = j ? j - 1 : 0, v = j < GRID - 1 ? j + 1 : j; float gx = (s->h[j][l] - s->h[j][r]) / ((r - l) * CELL), gz = (s->h[u][i] - s->h[v][i]) / ((v - u) * CELL), k = 1 / sqrtf(gx * gx + gz * gz + 1);
         // How much sky each spot can see: look for the horizon in eight directions.
         float open = 0; static const int STEP[5] = {2, 5, 11, 24, 50}; static const int DIR[8][2] = {{5, 0}, {4, 4}, {0, 5}, {-4, 4}, {-5, 0}, {-4, -4}, {0, -5}, {4, -4}};
         for (int q = 0; q < 8; q++) { float up = 0; for (int e = 0; e < 5; e++) { int a = i + DIR[q][0] * STEP[e] / 5, b = j + DIR[q][1] * STEP[e] / 5; if (a < 0 || b < 0 || a >= GRID || b >= GRID) break; up = fmaxf(up, (s->h[b][a] - h) / (STEP[e] * CELL)); } open += 1 - up / sqrtf(1 + up * up); }
         float slope = 1 - k, n1 = fbm(x / 74, z / 74, sd + 201, 3), n2 = fbm(x / 21, z / 21, sd + 207, 2), dry = .5f + .9f * fbm(x / 190, z / 190, sd + 211, 3) + (kind == LAND_CANYON ? .28f : kind == LAND_RED ? .04f : kind == LAND_TOWERS || kind == LAND_VOLCANO ? -.16f : 0) + (h > 40 ? .1f : 0);
-        float sand = ramp(17 + 13 * n1, 9 + 13 * n1, d) * ramp(4.2f, 3.0f, h + 1.5f * n2) * ramp(.10f, .05f, slope), bare = ramp(.05f, .13f, slope + .05f * n2) * .75f + ramp(.30f, .55f, n1 + .4f * n2) * (kind == LAND_CANYON ? .8f : .45f);
+        float sand = open_sea * fmaxf(ramp(19 + 15 * n1, 11 + 13 * n1, d) * ramp(4.2f, 3.0f, h + 1.5f * n2) * ramp(.10f, .05f, slope), ramp(8, 5, d) * ramp(.24f, .14f, slope)), bare = ramp(.05f, .13f, slope + .05f * n2) * .75f + ramp(.30f, .55f, n1 + .4f * n2) * (kind == LAND_CANYON ? .8f : .45f);
         // Where plants like to grow.
         float wet = kind == LAND_CANYON ? -.42f : kind == LAND_CHAIN ? -.02f : kind == LAND_RED ? .10f : kind == LAND_PINES ? .16f : .22f, j0 = wet + 1.25f * fbm(x / 132, z / 132, sd + 221, 3) + .25f * n2 + (kind == LAND_RED || kind == LAND_CANYON ? .30f * ramp(90, 20, d) : .1f);
         if (kind == LAND_CANYON) j0 += .55f * ramp(8, 3, h) * ramp(14, 26, d); // green only along the water
-        float grow = ramp(-.10f, .16f, j0) * ramp(.36f, .20f, slope) * ramp(6, 22, d + 8 * n2) * (kind == LAND_PINES ? ramp(88, 62, h + 14 * n2) : kind == LAND_VOLCANO ? ramp(92, 60, h + 20 * n1) : 1) * (1 - sand);
+        float grow = ramp(-.10f, .16f, j0) * ramp(.36f, .20f, slope) * ramp(mixf(1, 7, open_sea), mixf(6, 22, open_sea), d + 8 * n2) * (kind == LAND_PINES ? ramp(88, 62, h + 14 * n2) : kind == LAND_VOLCANO ? ramp(92, 60, h + 20 * n1) : 1) * (1 - sand);
         float road = w->road[j * GRID + i], town = w->built[j * GRID + i]; grow *= ramp(3, 8, road) * (1 - town); bare = fmaxf(bare, ramp(7, 2, road) * .55f); sand *= ramp(1, 5, road);
         uint8_t *a = s->land[j][i], *b = s->soil[j][i]; a[0] = (uint8_t)lrintf(127.5f + 127 * gx * k); a[1] = (uint8_t)lrintf(127.5f + 127 * gz * k); a[2] = (uint8_t)(255 * clampf(open / 8 * (1 - .45f * town), 0, 1)); a[3] = (uint8_t)(255 * clampf(grow, 0, 1));
         b[0] = (uint8_t)(255 * clampf(sand, 0, 1)); b[1] = (uint8_t)(255 * clampf(bare, 0, 1)); b[2] = (uint8_t)(255 * clampf(dry, 0, 1)); b[3] = (uint8_t)(255 * clampf(road / 8, 0, 1));
@@ -129,7 +129,7 @@ void world_make(State *s) {
     shape_land(s);
     Make *w = calloc(1, sizeof *w); w->seed = s->world.seed * 977 + s->world.kind * 31;
     put(w, M_TOWN, 0, 0, 0, 0, 1, 1, 0, 0); // roads and quays, already in world coordinates
-    shore_distance(s, w->shore); for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
+    shore_distance(s, w->shore, 0); shore_distance(s, w->sea, -2.7f); for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
     fields(s, w); plants(s, w);
     uint32_t near = w->n; scenery(s, w);
     // Sort the copies by the patch of land they stand on. The last group is always looked at.
