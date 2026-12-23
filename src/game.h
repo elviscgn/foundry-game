@@ -65,18 +65,18 @@ typedef struct { Span lod[MLOD]; float far[MLOD], r, top; } Model; // far: where
 
 typedef struct { uint32_t model, lod, first, count; } Draw;
 typedef struct { Draw draw[MODELS * MLOD]; uint32_t ndraw, used; Span patch[NLOD]; Span dug; } Scene; // what one camera sees; copies and patches are listed by number
-typedef struct { float plane[5][4]; int planes; float eye[3], zoom; int shadow; } Eye;           // zoom: 1 is normal, higher shows more detail. shadow: 1 near, 2 far
+typedef struct { float plane[5][4]; int planes; float eye[3], zoom, clear; int shadow; } Eye;    // zoom: 1 is normal, higher shows more detail. clear: hide plants this close. shadow: 1 near, 2 far
 
 typedef struct {
     Vtx *v; uint32_t *ix; uint32_t nv, nix;                     // models
     Model model[MODELS]; uint32_t nmodel, hand;                 // hand: the pickaxe
     uint32_t fx_count, half, used, ndug; uint16_t dug[BX * BX]; Span col[BX * BX]; // dug land, by 8 m column
-    uint8_t noise[NOISE][NOISE][4]; float pal[PALETTE][4];
+    uint8_t noise[NOISE][NOISE][4], detail[NOISE][NOISE][4]; float pal[PALETTE][4];
 } Mesh;
 
 // ---- what is rebuilt from code ----
 typedef struct { float x, z; } Pt;
-typedef struct { float harbour[2], inland[2], plain[2]; } Site;
+typedef struct { float harbour[2], inland[2], plain[2], crater[3], bay[2]; } Site; // crater: middle and radius, bay: middle of the harbour's water
 typedef struct { float x, z, hw, hd, c, s, top; } Block;        // a building you can't walk through
 typedef struct { float x0, z0, x1, z1, hw, y0, y1; } Deck;           // a pier or bridge you can walk on
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;

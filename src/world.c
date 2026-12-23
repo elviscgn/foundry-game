@@ -12,7 +12,7 @@ const char *const LAND_NAME[LANDS] = {"Red coast", "Island chain", "Volcano", "D
 // Colours of each world, in the order of P_ in shared.h.
 static const uint32_t PAL[LANDS][PALETTE] = {
     //                LUSH      DRY       FLOOR     SAND      WET       SOIL      ROCK1     ROCK2     ROCK3     BAND      ROAD      SHALLOW   MID       DEEP      ZENITH    HORIZON   TOP
-    [LAND_RED]     = {0x82ab2c, 0xb4b23c, 0x47602a, 0xf3d8a0, 0xcfa76c, 0xc97843, 0xdf5a34, 0xc64a2c, 0xee7444, 0xf2a066, 0x6b6870, 0x5fe0c4, 0x22b2b6, 0x1566b0, 0x2c78e4, 0xa9d6fb, 0xffffff},
+    [LAND_RED]     = {0x86a82a, 0xb8b03a, 0x4a5f2a, 0xf5daa2, 0xcfa76c, 0xd27a42, 0xea6433, 0xcb4f2a, 0xf5803f, 0xffb070, 0x6b6870, 0x5fe0c4, 0x22b2b6, 0x1566b0, 0x2c78e4, 0xa9d6fb, 0xffffff},
     [LAND_CHAIN]   = {0x7dba3a, 0xb9c653, 0x52702f, 0xfbeccb, 0xe0c391, 0xd9b27c, 0xd8c4a0, 0xc2a982, 0xe9d9b8, 0xf3e7cc, 0x77747a, 0x7deed6, 0x35cfd0, 0x1678c4, 0x2a7ee8, 0xb4defc, 0xffffff},
     [LAND_VOLCANO] = {0x5f9a2c, 0x95a83a, 0x35502a, 0x4b4648, 0x2f2c30, 0x6b4a3c, 0x5a5156, 0x463f45, 0x6e6468, 0x8b5a48, 0x5d5a60, 0x4fcfc0, 0x1a94a8, 0x0f4f94, 0x2a70d8, 0xa6d0f6, 0xffffff},
     [LAND_CANYON]  = {0xa3ac46, 0xd2b455, 0x7a7a38, 0xf1cf94, 0xcfa267, 0xd08a4c, 0xd9693a, 0xc05230, 0xec8f55, 0xf6bd84, 0x77706e, 0x62dcc4, 0x25aab0, 0x155fa6, 0x2d7ade, 0xbcdaf4, 0xffffff},
@@ -62,11 +62,11 @@ static void fields(State *s, Make *w) {
         float open = 0; static const int STEP[5] = {2, 5, 11, 24, 50}; static const int DIR[8][2] = {{5, 0}, {4, 4}, {0, 5}, {-4, 4}, {-5, 0}, {-4, -4}, {0, -5}, {4, -4}};
         for (int q = 0; q < 8; q++) { float up = 0; for (int e = 0; e < 5; e++) { int a = i + DIR[q][0] * STEP[e] / 5, b = j + DIR[q][1] * STEP[e] / 5; if (a < 0 || b < 0 || a >= GRID || b >= GRID) break; up = fmaxf(up, (s->h[b][a] - h) / (STEP[e] * CELL)); } open += 1 - up / sqrtf(1 + up * up); }
         float slope = 1 - k, n1 = fbm(x / 74, z / 74, sd + 201, 3), n2 = fbm(x / 21, z / 21, sd + 207, 2), dry = .5f + .9f * fbm(x / 190, z / 190, sd + 211, 3) + (kind == LAND_CANYON ? .28f : kind == LAND_RED ? .04f : kind == LAND_TOWERS || kind == LAND_VOLCANO ? -.16f : 0) + (h > 40 ? .1f : 0);
-        float sand = open_sea * fmaxf(ramp(19 + 15 * n1, 11 + 13 * n1, d) * ramp(4.2f, 3.0f, h + 1.5f * n2) * ramp(.10f, .05f, slope), ramp(8, 5, d) * ramp(.24f, .14f, slope)), bare = ramp(.05f, .13f, slope + .05f * n2) * .75f + ramp(.30f, .55f, n1 + .4f * n2) * (kind == LAND_CANYON ? .8f : .45f);
+        float sand = open_sea * fmaxf(ramp(19 + 15 * n1, 11 + 13 * n1, d) * ramp(4.2f, 3.0f, h + 1.5f * n2) * ramp(.10f, .05f, slope), ramp(8, 5, d) * ramp(.24f, .14f, slope)), bare = ramp(.05f, .13f, slope + .05f * n2) * .75f + ramp(.30f, .55f, n1 + .4f * n2) * (kind == LAND_CANYON ? .8f : .45f); if (kind == LAND_VOLCANO) bare = fmaxf(bare, ramp(56, 88, h + 16 * n1)); if (kind == LAND_PINES) bare = fmaxf(bare, ramp(74, 100, h + 14 * n1) * .8f);
         // Where plants like to grow.
         float wet = kind == LAND_CANYON ? -.42f : kind == LAND_CHAIN ? -.02f : kind == LAND_RED ? .10f : kind == LAND_PINES ? .16f : .22f, j0 = wet + 1.25f * fbm(x / 132, z / 132, sd + 221, 3) + .25f * n2 + (kind == LAND_RED || kind == LAND_CANYON ? .30f * ramp(90, 20, d) : .1f);
         if (kind == LAND_CANYON) j0 += .55f * ramp(8, 3, h) * ramp(14, 26, d); // green only along the water
-        float grow = ramp(-.10f, .16f, j0) * ramp(.36f, .20f, slope) * ramp(mixf(1, 7, open_sea), mixf(6, 22, open_sea), d + 8 * n2) * (kind == LAND_PINES ? ramp(88, 62, h + 14 * n2) : kind == LAND_VOLCANO ? ramp(92, 60, h + 20 * n1) : 1) * (1 - sand);
+        float grow = ramp(-.10f, .16f, j0) * ramp(.36f, .20f, slope) * ramp(mixf(1, 7, open_sea), mixf(6, 22, open_sea), d + 8 * n2) * (kind == LAND_PINES ? ramp(88, 62, h + 14 * n2) : kind == LAND_VOLCANO ? ramp(74, 48, h + 16 * n1) : 1) * (1 - sand);
         float road = w->road[j * GRID + i], town = w->built[j * GRID + i]; grow *= ramp(3, 8, road) * (1 - town); bare = fmaxf(bare, ramp(7, 2, road) * .55f); sand *= ramp(1, 5, road);
         uint8_t *a = s->land[j][i], *b = s->soil[j][i]; a[0] = (uint8_t)lrintf(127.5f + 127 * gx * k); a[1] = (uint8_t)lrintf(127.5f + 127 * gz * k); a[2] = (uint8_t)(255 * clampf(open / 8 * (1 - .45f * town), 0, 1)); a[3] = (uint8_t)(255 * clampf(grow, 0, 1));
         b[0] = (uint8_t)(255 * clampf(sand, 0, 1)); b[1] = (uint8_t)(255 * clampf(bare, 0, 1)); b[2] = (uint8_t)(255 * clampf(dry, 0, 1)); b[3] = (uint8_t)(255 * clampf(road / 8, 0, 1));
@@ -78,7 +78,7 @@ static float slope_at(const State *s, float x, float z) { const uint8_t *a = s->
 typedef struct { uint32_t a, b; } Two;
 static void plants(State *s, Make *w) {
     const uint32_t kind = s->world.kind, sd = w->seed; const float step = kind == LAND_PINES ? 4.7f : kind == LAND_CANYON ? 6.2f : 5.3f; const int n = (int)((WORLD - 80) / step);
-    static const Two LEAF[LANDS] = {{0x5f8c26, 0x2f6a2c}, {0x6f9c2c, 0x3f7a30}, {0x4a8426, 0x27602a}, {0x7e9434, 0x596f30}, {0x4f8e2c, 0x2a6636}, {0x2f6a3c, 0x245438}}, PALM[LANDS] = {{0x9fc22e, 0x6fa32a}, {0xa6cc34, 0x7ab02e}, {0x82b22a, 0x5a942a}, {0x94aa3a, 0x748f34}, {0x8fbf30, 0x62a02c}, {0x7fa040, 0x608a38}};
+    static const Two LEAF[LANDS] = {{0x74922a, 0x35682e}, {0x6f9c2c, 0x3f7a30}, {0x4a8426, 0x27602a}, {0x7e9434, 0x596f30}, {0x4f8e2c, 0x2a6636}, {0x2f6a3c, 0x245438}}, PALM[LANDS] = {{0x9fc22e, 0x6fa32a}, {0xa6cc34, 0x7ab02e}, {0x82b22a, 0x5a942a}, {0x94aa3a, 0x748f34}, {0x8fbf30, 0x62a02c}, {0x7fa040, 0x608a38}};
     for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
         #define R(k) rnd(i, j, sd + 700 + (k))
         float x = 40 - WORLD / 2 + (i + .15f + .7f * R(0)) * step, z = 40 - WORLD / 2 + (j + .15f + .7f * R(1)) * step; int a = at(x), b = at(z); float y = s->h[b][a]; if (y < .5f) continue;
@@ -155,5 +155,23 @@ void noise_build(uint8_t out[NOISE][NOISE][4]) {
         for (int o = 0; o < 3; o++) { int p = 24 << o; c += tile(x * p, z * p, p, 51 + (uint32_t)o) * powf(.5f, o + 1); }
         for (int q = 0; q < 9; q++) { int u = (int)floorf(x * 12) + q % 3 - 1, v = (int)floorf(z * 12) + q / 3 - 1, m = (u + 12) % 12, k = (v + 12) % 12; float dx = u + .1f + .8f * rnd(m, k, 71) - x * 12, dz = v + .1f + .8f * rnd(m, k, 72) - z * 12, d = sqrtf(dx * dx + dz * dz); if (d < near) { next = near; near = d; } else if (d < next) next = d; }
         out[j][i][0] = (uint8_t)clampf(127.5f + 190 * a, 0, 255); out[j][i][1] = (uint8_t)clampf(127.5f + 190 * b, 0, 255); out[j][i][2] = (uint8_t)clampf(127.5f + 190 * c, 0, 255); out[j][i][3] = (uint8_t)clampf(255 * (next - near) * 1.3f, 0, 255); // the last one: a web of cells
+    }
+}
+
+// Painted detail, also repeating. Red: overlapping leaves. Green: patches of stone. Blue: grain. Alpha: planks and panels.
+void detail_build(uint8_t out[NOISE][NOISE][4]) {
+    enum { N = NOISE }; static float top[N][N]; for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) top[j][i] = .16f;
+    const int LEAVES = 1500;
+    for (int k = 0; k < LEAVES; k++) { // later leaves lie on top and catch more light
+        float t = (float)k / LEAVES, cx = rnd(k, 1, 301) * N, cy = rnd(k, 2, 301) * N, a = rnd(k, 3, 301) * 6.2832f, len = mixf(8, 13, rnd(k, 4, 301)), wide = len * mixf(.36f, .50f, rnd(k, 5, 301)), light = mixf(.26f, 1.0f, t) * mixf(.82f, 1.10f, rnd(k, 6, 301)), c = cosf(a), s = sinf(a);
+        for (int y = (int)(cy - len) - 1; y <= (int)(cy + len) + 1; y++) for (int x = (int)(cx - len) - 1; x <= (int)(cx + len) + 1; x++) {
+            float u = ((x - cx) * c + (y - cy) * s) / len, v = (-(x - cx) * s + (y - cy) * c) / wide, edge = (1 - u * u) * (1 - .25f * u) - fabsf(v); if (fabsf(u) > 1 || edge < 0) continue;
+            float w = light * (v > 0 ? 1.06f : .84f) * (.80f + .28f * (u * .5f + .5f)), *q = &top[(y + N * 2) % N][(x + N * 2) % N]; *q = mixf(*q, w, clampf(edge * wide, 0, 1)); }
+    }
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+        float x = (i + .5f) / N, z = (j + .5f) / N, wx = x + .012f * tile(x * 9, z * 9, 9, 311), wz = z + .010f * tile(x * 11, z * 11, 11, 312), stone = 0, amp = .62f;
+        for (int o = 0; o < 2; o++) { int rows = o ? 23 : 11, r = (int)floorf(wz * rows + 64) , cols = (o ? 13 : 6) + (int)(hash2((r % rows + rows) % rows, 5, 313 + (uint32_t)o) % 3); float u = wx * cols + rnd((r % rows + rows) % rows, 7, 314 + (uint32_t)o); int q = ((int)floorf(u + 64) % cols + cols) % cols; stone += amp * rnd((r % rows + rows) % rows, q, 315 + (uint32_t)o); amp = .38f; }
+        float grain = .5f + .30f * tile(x * 64, z * 64, 64, 321) + .22f * tile(x * 128, z * 128, 128, 322) + .20f * tile(x * 12, z * 12, 12, 323), row = z * 16, plank = .5f + .5f * (rnd((int)row, 3, 331) - .5f) - .45f * (1 - ramp(0, .10f, fminf(row - floorf(row), 1 - row + floorf(row))));
+        out[j][i][0] = (uint8_t)(255 * clampf(top[j][i], 0, 1)); out[j][i][1] = (uint8_t)(255 * clampf(stone, 0, 1)); out[j][i][2] = (uint8_t)(255 * clampf(grain, 0, 1)); out[j][i][3] = (uint8_t)(255 * clampf(plank, 0, 1));
     }
 }

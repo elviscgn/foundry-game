@@ -32,7 +32,7 @@ static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "l
 static App *app; static View *view; static NSWindow *win; static NSTextField *hud; static CAMetalLayer *layer;
 static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts, ixs, statebuf, lists[3], landix; static Span land_lod[NLOD];
 static id<MTLRenderPipelineState> stage[NPIPE]; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow;
-static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise; static dispatch_semaphore_t inflight;
+static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail; static dispatch_semaphore_t inflight;
 static void *lib; static const GameApi *game; static State *st; static size_t st_cap = sizeof(State); static Mesh mesh;
 static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
 static uint32_t keys; static float look_x, look_y, zoom_in, cur_x, cur_y; static View3 eye3; static int captured; static FILE *rec; static char status[160];
@@ -95,7 +95,7 @@ static id<MTLTexture> picture(MTLPixelFormat f, NSUInteger size, const void *byt
 static void upload(void) { // after the world was rebuilt
     static _Float16 half[GRID * GRID]; for (int i = 0; i < GRID * GRID; i++) half[i] = (_Float16)st->h[0][i];
     if (game->build(st, &mesh)) fprintf(stderr, "game: ran out of vertices, scene is incomplete\n");
-    t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES);
+    t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES); t_detail = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.detail, 4, YES);
     far_ready = 0; near_c.x = 1e9f;
 }
 static void new_world(uint32_t kind, uint32_t seed) { double t = now(); wait_idle(); game->start(st, kind, seed); upload(); snprintf(status, sizeof status, "world %u-%u in %.0f ms, %u things", kind, seed, (now() - t) * 1e3, st->ninst); printf("%s\n", status); }
@@ -174,7 +174,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     simd_float4x4 V = {{{r.x, u.x, -fwd.x, 0}, {r.y, u.y, -fwd.y, 0}, {r.z, u.z, -fwd.z, 0}, {-simd_dot(r, eye), -simd_dot(u, eye), simd_dot(fwd, eye), 1}}};
     simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
     static Frame F; simd_float3 sun = simd_normalize((simd_float3){.62f, .66f, .42f}); memcpy(F.pal, mesh.pal, sizeof F.pal);
-    F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, 0); F.fog.z = eye3.foot; F.fog.w = .00026f - .00012f * fminf(eye.y / 600, 1); // thinner air when you look down
+    F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, 0); F.fog.z = eye3.foot; F.fog.w = .00019f - .00008f * fminf(eye.y / 600, 1); // thinner air when you look down
     id<MTLCommandBuffer> cb = [queue commandBuffer]; uint32_t *list = lists[slot].contents; list[0] = st->cell[NPATCH * NPATCH]; listed = 1; // number 0: a copy that is not moved or turned
     // Shadows are only redrawn when you walk far enough or dig. Digging is always close, so the far one can wait.
     // On foot the sharp shadows sit around you; from above, around what you look at, wider as you climb.
@@ -192,8 +192,8 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     d.colorAttachments[0].texture = msaa; d.colorAttachments[0].resolveTexture = pic; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
     d.depthAttachment.texture = depth; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = 0; d.depthAttachment.storeAction = MTLStoreActionDontCare;
     id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setVertexBytes:&F length:sizeof F atIndex:1]; [e setFragmentBytes:&F length:sizeof F atIndex:1];
-    id<MTLTexture> tex[6] = {sm_near, sm_far, t_land, t_soil, t_height, t_noise}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 6)]; [e setVertexTextures:tex withRange:NSMakeRange(0, 6)]; [e setDepthStencilState:ds_on];
-    Eye k = look_from(F.vp, eye, zoom, 0); draw_world(e, &k, &tris);
+    id<MTLTexture> tex[7] = {sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 7)]; [e setVertexTextures:tex withRange:NSMakeRange(0, 7)]; [e setDepthStencilState:ds_on];
+    Eye k = look_from(F.vp, eye, zoom, 0); k.clear = 9 * (1 - eye3.foot); draw_world(e, &k, &tris);
     [e setRenderPipelineState:stage[PP_MODELS]];
     if (mesh.fx_count) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:fx_first(slot) vertexCount:mesh.fx_count instanceCount:1 baseInstance:0];
     if (!p->fly && eye3.foot > .98f) { const Span *o = &mesh.model[mesh.hand].lod[0]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:o->count indexType:MTLIndexTypeUInt32 indexBuffer:ixs indexBufferOffset:o->first * 4 instanceCount:1 baseVertex:0 baseInstance:0]; }
@@ -296,7 +296,7 @@ static void save_png(id<MTLTexture> t, NSString *path) {
 // Pictures for checking the look. Places are metres inland from the harbour and to the right of it, so they work in every world.
 static const struct { const char *name; int foot; float in, side, yaw, tilt, dist; } SHOTS[] = {
     {"above", 0, 70, 0, .38f, .25f, 300}, {"town", 0, 130, 0, -.5f, .62f, 150}, {"street", 0, 130, 10, .3f, .8f, 24}, {"wide", 0, 260, 0, -.6f, .50f, 900}, {"whole", 0, 0, 0, .2f, .9f, 2000},
-    {"walk", 1, 60, 6, 0, .02f, 0}, {"hill", 1, 330, 60, 2.8f, -.12f, 0}, {"beach", 1, 12, -60, .9f, .0f, 0}};
+    {"cliff", 0, 330, 20, 0, .10f, 95}, {"walk", 1, 60, 6, 0, .02f, 0}, {"hill", 1, 330, 60, 2.8f, -.12f, 0}, {"beach", 1, 12, -60, .9f, .0f, 0}};
 static double shoot(id<MTLTexture> t, int n, double *worst_g) { // average GPU time of n frames
     double g = 0; *worst_g = 0; for (int k = 0; k < n + 8; k++) { @autoreleasepool { sync_world(); id<MTLCommandBuffer> cb = render(t, 1, 12 + k / 60.f, nil); [cb commit]; [cb waitUntilCompleted]; if (cb.error) { fprintf(stderr, "GPU: %s\n", cb.error.localizedDescription.UTF8String); exit(1); }
         double ms = (cb.GPUEndTime - cb.GPUStartTime) * 1e3; if (k >= 8) { g += ms / n; *worst_g = fmax(*worst_g, ms); } usleep(6000); } }

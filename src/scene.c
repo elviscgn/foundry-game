@@ -1,6 +1,7 @@
 // What a camera sees: which land patches at which detail, and which copies of which models.
 #include "game.h"
 #include "noise.h"
+#include "models.h"
 #include <string.h>
 
 void scene_ready(State *s) { // measured once per world: how tall each patch is, and what simplifying it would cost
@@ -44,6 +45,7 @@ void scene_see(const State *s, const Mesh *m, const Eye *e, uint32_t *list, uint
     seen[nseen++] = NPATCH * NPATCH; const float z2 = 1 / (e->zoom * e->zoom);
     for (uint32_t i = 0; i < nseen; i++) for (uint32_t n = s->cell[seen[i]]; n < s->cell[seen[i] + 1]; n++) {
         const Inst *k = &s->inst[n]; const Model *o = &m->model[s->what[n]]; int l = 0;
+        if (e->clear > 0 && s->what[n] <= M_PLANTS) { float dx = k->p[0] - e->eye[0], dz = k->p[2] - e->eye[2], r = e->clear + o->r; if (dx * dx + dz * dz < r * r && e->eye[1] < k->p[1] + o->top * k->h + 3) { level[n] = MLOD; continue; } } // no leaves in your face when looking from above
         if (e->shadow == 2) { l = 2; while (l && !o->lod[l].count) l--; } else { float dx = k->p[0] - e->eye[0], dy = k->p[1] - e->eye[1], dz = k->p[2] - e->eye[2], d = (dx * dx + dy * dy + dz * dz) * z2; if (e->shadow) d *= 1.5f; while (l < MLOD && d > o->far[l] * o->far[l]) l++; }
         if (l < MLOD && (!o->lod[l].count || (e->shadow && o->far[0] > 1e8f))) l = MLOD; // clouds and far islands cast no shadow
         level[n] = (uint8_t)l; if (l < MLOD) count[s->what[n]][l]++;

@@ -70,30 +70,31 @@ vertex V scene_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vtx
     float3 w = place(k, q); N = normalize(float3(N.x * k.c - N.z * k.s, N.y, N.x * k.s + N.z * k.c)); o.ao = half(mix(0.62, 1.0, saturate(q.y * k.h / 2.2))); o.sway = 0;
     if (m == MAT_LEAF || m == MAT_CROWN) { float a = float(i.c[3]) / 255; w = sway(w, a, f.eye.w); float3 b = c * 255 / 128; o.col = half3(hex(k.a) * b * b); o.ao = 1; o.sway = half(a); }
     else if (m == MAT_PAINT || m == MAT_TRIM || m == MAT_ROCK) { float3 b = c * 255 / 128; o.col = half3(hex(m == MAT_TRIM ? k.b : k.a) * b * b); }
-    else if (m == MAT_FAR) { o.col = half3(mix(hex(k.a) * 1.5, hex(k.b), c.r)); o.ao = 1; }
+    else if (m == MAT_FAR) { o.col = half3(mix(hex(k.a) * 1.3, hex(k.b) * 0.75 + hex(k.a) * 0.3, c.r * 0.7)); o.ao = 1; }
     else o.col = half3(lin(c));
     if (m == MAT_HAND) { w = (f.hand * float4(q, 1)).xyz; N = (f.hand * float4(N, 0)).xyz; o.ao = 1; }
     o.w = w; o.n = half3(N); o.mat = m; o.pos = f.vp * float4(w, 1);
     if (m == MAT_HAND) { o.pos.z = o.pos.z * 0.05 + 0.95 * o.pos.w; o.w = f.eye.xyz; } // always in front of walls
     return o;
 }
-fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> noise [[texture(5)]]) {
+fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> noise [[texture(5)]], texture2d<float> detail [[texture(6)]]) {
     float3 n = normalize(float3(i.n)), c = float3(i.col); float d = dot(n, f.sun.xyz);
     if (i.mat == MAT_CLOUD) { // no shadows: they are kilometres away
-        float l = saturate(d * 0.55 + 0.50); c = mix(float3(0.62, 0.74, 0.93), float3(1.02, 0.99, 0.95), smoothstep(0.15, 0.85, l)); return float4(tone(haze(c, i.w, f, 0.10)), 1);
+        float l = saturate(d * 0.42 + 0.40) * 0.62 + 0.38 * saturate(c.r * 2.2); c = mix(float3(0.42, 0.58, 0.86), float3(0.98, 0.96, 0.94), smoothstep(0.12, 0.78, l)); return float4(tone(haze(c, i.w, f, 0.16)), 1);
     }
-    if (i.mat == MAT_FAR) return float4(tone(haze(c * (SUN * saturate(d) + ambient(n)), i.w, f, 0.55)), 1);
+    if (i.mat == MAT_FAR) return float4(tone(haze(c * (SUN * saturate(d) + ambient(n)), i.w, f, 0.90)), 1);
     float s = d > -0.25 ? lit(i.w, n, f, near, far) * drift(i.w.xz, f, noise) : 0;
     float3 e = normalize(f.eye.xyz - i.w);
     if (i.mat == MAT_CROWN) { // a crown seen from further away: clumps of leaves with dark gaps between them
-        float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; float4 a = noise.sample(rep, q / 8.6), b = noise.sample(rep, q / 23); float clump = smoothstep(0.02, 0.42, a.a);
-        c *= mix(0.50, 1.16, clump) * (0.80 + 0.40 * b.b); d += (a.g - 0.5) * 0.9 * clump;
+        float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; float a = detail.sample(rep, q / 13.5).r, b = noise.sample(rep, q / 23).b;
+        c *= (0.36 + 0.98 * a) * (0.78 + 0.44 * b); d += (a - 0.6) * 0.5;
     }
     if (i.mat == MAT_LEAF || i.mat == MAT_CROWN) { // light wraps around leaves and glows through them
         float l = saturate(d * 0.72 + 0.28), through = pow(saturate(dot(-e, f.sun.xyz)), 3.0) * 0.5 + 0.10;
         c *= SUN * s * (l + through * float3(1.05, 1.1, 0.4)) + ambient(n) * 1.30;
         return float4(tone(haze(c, i.w, f, 1)), 1);
     }
+    if (i.mat == MAT_ROCK) { float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; c *= 0.86 + 0.30 * detail.sample(rep, q / 9).g; }
     float3 r = c * (SUN * saturate(d) * s + ambient(n) * float(i.ao));
     if (i.mat == MAT_GLASS) { float fr = 0.12 + 0.75 * pow(1 - saturate(dot(e, n)), 4.0); float3 b = reflect(-e, n); b.y = abs(b.y); r = mix(r, sky(b, f) * 0.85, fr); r += SUN * s * pow(saturate(dot(b, f.sun.xyz)), 120.0) * 1.4; }
     if (i.mat == MAT_GLOW) r = c * 1.5;
@@ -119,7 +120,7 @@ vertex L dug_v(uint id [[vertex_id]], const device Vtx *v [[buffer(0)]], constan
 }
 static float over(float x, float edge, float soft) { return smoothstep(edge - soft, edge + soft, x); }
 
-fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> land [[texture(2)]], texture2d<float> soil [[texture(3)]], texture2d<float> noise [[texture(5)]]) {
+fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> land [[texture(2)]], texture2d<float> soil [[texture(3)]], texture2d<float> noise [[texture(5)]], texture2d<float> detail [[texture(6)]]) {
     float2 p = i.w.xz, uv = uv_of(p); float y = i.w.y; float4 a = land.sample(smp, uv), b = soil.sample(smp, uv);
     float3 sn; sn.xz = (a.xy * 255 - 127.5) / 127; sn.y = sqrt(max(1 - dot(sn.xz, sn.xz), 0.0)); float3 fn = normalize(cross(dfdx(i.w), dfdy(i.w))); if (dot(fn, sn) < 0) fn = -fn;
     float dug = smoothstep(0.10, 0.30, float(i.deep)), deep = saturate((float(i.deep) - 0.353) / 0.647); if (dot(i.n, i.n) > 0.1) sn = normalize(i.n);
@@ -129,10 +130,11 @@ fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2
     float dry = saturate(b.z + 0.55 * mid.g + 0.35 * big.g), wild = a.w;
     float3 g = mix(C[P_LUSH].rgb, C[P_DRY].rgb, smoothstep(0.35, 0.80, dry)); g *= 1 + 0.42 * small.b + 0.30 * mid.b; g = mix(g, C[P_FLOOR].rgb * (1 + 0.5 * small.g), over(wild + 0.35 * mid.r + 0.2 * small.g, 0.42, 0.16) * 0.92);
     float bare = over(b.y + 0.55 * mid.g + 0.30 * small.g, 0.52, 0.09) * (1 - 0.6 * wild); float3 e = C[P_SOIL].rgb * (1 + 0.45 * small.g + 0.3 * mid.b); g = mix(g, e, bare);
-    // Rock: layers across the face, streaks down it, and every facet its own shade.
-    float2 side = normalize(sn.xz + 1e-4); float along = dot(p, float2(-side.y, side.x)); float4 run = noise.sample(rep, float2(along / 41, y / 190)) - 0.5, seam = noise.sample(rep, float2(along / 260, y / 37)) - 0.5;
-    float facet = fract(sin(dot(floor(fn * 23), float3(12.9898, 78.233, 37.719))) * 43758.5453); float3 k = mix(C[P_ROCK2].rgb, C[P_ROCK1].rgb, smoothstep(-0.22, 0.10, run.r + 0.6 * seam.g)); k = mix(k, C[P_ROCK3].rgb, smoothstep(0.02, 0.28, seam.r + 0.5 * run.b));
-    k = mix(k, C[P_BAND].rgb, 0.55 * smoothstep(0.24, 0.30, seam.b + 0.3 * run.g)); k *= 0.88 + 0.22 * facet;
+    // Rock: flat layers across the face, patches of stone inside them, and every facet its own shade.
+    float yy = y + 3.0 * big.r + 1.2 * mid.r, turn = smoothstep(0.35, 0.65, abs(sn.x) / (abs(sn.x) + abs(sn.z) + 1e-4)); float stone = mix(detail.sample(rep, float2(p.x / 34, yy / 26)).g, detail.sample(rep, float2(p.y / 34, yy / 26)).g, turn) - 0.5;
+    float layer = noise.sample(rep, float2(yy / 130, 0.37), level(1.5)).r - 0.5, thin = noise.sample(rep, float2(yy / 90, 0.71), level(1)).g - 0.5, facet = fract(sin(dot(floor(fn * 6 + 0.5), float3(12.9898, 78.233, 37.719))) * 43758.5453);
+    float3 k = mix(C[P_ROCK2].rgb, C[P_ROCK1].rgb, smoothstep(-0.30, 0.05, layer + 0.35 * stone + 0.5 * mid.b)); k = mix(k, C[P_ROCK3].rgb, smoothstep(0.02, 0.30, thin + 0.30 * stone + 0.35 * mid.r)); k = mix(k, C[P_BAND].rgb, 0.45 * smoothstep(0.17, 0.20, thin + 0.05 * small.r));
+    k *= (0.88 + 0.24 * facet) * (1 + 0.16 * stone);
     float rock = over(1 - sn.y + 0.16 * mid.b + 0.10 * small.b, 0.235, 0.035); rock = max(rock, dug);
     float sand = over(b.x + 0.5 * mid.g * (1 - b.x) + 0.12 * small.g, 0.5, 0.10) * (1 - dug); float3 sa = C[P_SAND].rgb * (1 + 0.16 * small.b + 0.12 * mid.g); sa = mix(sa, C[P_WET].rgb, 1 - smoothstep(0.18, 0.55, y + 0.5 * small.g));
     float3 c = mix(g, k, rock); c = mix(c, sa, sand * (1 - rock)); float snow = over(y + 26 * mid.r + 10 * small.g - 62 * max(1 - sn.y - 0.20, 0.0), C[P_TOP].w, 3.0) * (1 - dug); c = mix(c, C[P_TOP].rgb, snow);

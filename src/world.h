@@ -10,3 +10,4 @@ typedef struct {
 } Make;
 int put(Make *, int model, float x, float y, float z, float turn, float wide, float tall, uint32_t a, uint32_t b);
 void noise_build(uint8_t out[NOISE][NOISE][4]);
+void detail_build(uint8_t out[NOISE][NOISE][4]);

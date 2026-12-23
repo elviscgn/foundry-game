@@ -67,12 +67,17 @@ static void umbrella(B *b, V3 tip, float r, float drop, float light, float dark)
     for (int k = 0; k < 5; k++) { float a = 1.2566f * k, c = 1.2566f * (k + 1); V3 A = add(tip, v3(cosf(a) * r, -drop, sinf(a) * r)), C = add(tip, v3(cosf(c) * r, -drop, sinf(c) * r));
         pt(b, tip, v3(0, 1, 0), warm(light, .04f), MAT_LEAF, 60); pt(b, C, norm(v3(cosf(c), .7f, sinf(c))), warm(dark, 0), MAT_LEAF, 60); pt(b, A, norm(v3(cosf(a), .7f, sinf(a))), warm(dark, 0), MAT_LEAF, 60); }
 }
+static void star(B *b, V3 top, int n, float len, float wide, uint32_t *s) { // a palm's crown at a distance: every leaf is two triangles that hang
+    for (int k = 0; k < n; k++) { float a = 6.2832f * k / n + rr(s, -.2f, .2f), l = len * rr(s, .85f, 1.1f), up = rr(s, .02f, .30f); V3 o = v3(cosf(a), 0, sinf(a)), q = v3(-o.z, 0, o.x), T = add(top, v3(o.x * l, -l * (.62f - up), o.z * l)), M = add(top, v3(o.x * l * .52f, l * up * .9f, o.z * l * .52f)), P = mad(M, q, wide), Q = mad(M, q, -wide), n0 = norm(v3(o.x * .4f, .9f, o.z * .4f)); P.y -= wide * .5f; Q.y -= wide * .5f; float v = rr(s, .86f, 1.08f);
+        pt(b, top, n0, warm(v * .8f, .02f), MAT_LEAF, 40); pt(b, T, n0, warm(v * 1.05f, .06f), MAT_LEAF, 180); pt(b, P, n0, warm(v * 1.0f, .04f), MAT_LEAF, 110); pt(b, top, n0, warm(v * .66f, .02f), MAT_LEAF, 40); pt(b, Q, n0, warm(v * .80f, .03f), MAT_LEAF, 110); pt(b, T, n0, warm(v * .86f, .05f), MAT_LEAF, 180); }
+}
 static void palm(Mesh *m, int id, float tall, float lean, uint32_t seed) {
     B b; begin(&b, m, id, 95, 300, 800, 4000); const uint32_t C0 = 0xb87a48, C1 = 0x9c6238;
     for (int l = 0; l < 4; l++) {
         uint32_t s = seed; level(&b); V3 top = v3(lean, tall, lean * .3f); const int n = l == 0 ? 13 : l == 1 ? 9 : 6, parts = l == 0 ? 8 : l == 1 ? 3 : 1;
-        if (l == 3) { umbrella(&b, add(top, v3(0, 1.0f, 0)), 3.3f, 2.1f, .84f, .50f); break; }
+        if (l == 3) { umbrella(&b, add(top, v3(0, .9f, 0)), 3.3f, 1.7f, .90f, .52f); break; }
         trunk(&b, v3(0, -.5f, 0), top, .12f * tall * (lean > 1 ? 1 : .4f), l ? .30f : .34f, .19f, l == 0 ? 7 : 3, l == 0 ? 9 : l == 1 ? 2 : 1, C0, l ? C0 : C1, l ? 1 : 1.22f);
+        if (l == 2) { star(&b, add(top, v3(0, .4f, 0)), 8, 4.3f, .95f, &s); continue; }
         for (int i = 0; i < n; i++) { int low = i % 2; float a = 6.2832f * (i + rr(&s, -.22f, .22f)) / n; frond(&b, add(top, v3(0, .05f, 0)), a, low ? rr(&s, .18f, .42f) : rr(&s, .72f, 1.0f), rr(&s, 3.7f, 4.7f) * (low ? 1.04f : .92f), l == 2 ? 1.0f : .74f, parts, l == 0, low ? .80f : 1.04f, &s); }
         if (l == 0) for (int i = 0; i < 4; i++) { V3 c = add(top, v3(cosf(i * 1.7f) * .32f, -.28f, sinf(i * 1.7f) * .32f)); static const float O[6][3] = {{1, 0, 0}, {0, 0, 1}, {-1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {0, -1, 0}}; for (int f = 0; f < 4; f++) for (int u = 4; u < 6; u++) { const float *p = O[f], *q = O[(f + 1) % 4], *r = O[u]; V3 A = mad(c, v3(p[0], p[1], p[2]), .19f), C = mad(c, v3(q[0], q[1], q[2]), .19f), D = mad(c, v3(r[0], r[1], r[2]), .22f); if (u == 4) tri(&b, A, D, C, 0x7c5a2c, MAT_SOLID); else tri(&b, A, C, D, 0x6a4a24, MAT_SOLID); } }
     }
@@ -107,7 +112,7 @@ static void broadleaf(Mesh *m, int id, float tall, float wide, float flat, int n
     for (int i = 0; i < nl; i++) { float a = 6.2832f * i / fmaxf(nl - 1, 1) + rr(&s, -.3f, .3f), q = i ? wide * rr(&s, .46f, .60f) : 0, r = wide * (i ? rr(&s, .44f, .58f) : .62f), h = i ? rr(&s, .30f, .62f) : .68f; L[i] = (Lobe){v3(cosf(a) * q, base + (tall - base) * h, sinf(a) * q), v3(r, r * flat, r)}; }
     float lo = base - .1f * tall, hi = tall * 1.02f;
     for (int l = 0; l < (tall > 3 ? 4 : 3); l++) {
-        level(&b); if (l == 3) { umbrella(&b, v3(0, tall, 0), wide * 1.05f, (tall - base) * .66f, 1.02f, .52f); break; }
+        level(&b); if (l == 3) { umbrella(&b, v3(0, tall * .97f, 0), wide * 1.12f, (tall - base) * .46f, 1.0f, .46f); break; }
         if (l < 2 && base > .6f) { trunk(&b, v3(0, -.6f, 0), v3(wide * .05f, base + (tall - base) * .4f, 0), tall * .02f, .055f * tall, .03f * tall, l ? 3 : 6, l ? 1 : 3, bark, bark, 1);
             if (!l) for (int i = 1; i < nl; i++) trunk(&b, v3(0, base * .72f, 0), L[i].c, 0, .026f * tall, .012f * tall, 3, 1, bark, bark, 1); }
         if (l == 0) for (int i = 0; i < nl; i++) { ball(&b, &L[i], mid, lo, hi, .90f, .66f, 0, seed + (uint32_t)i, MAT_CROWN, 110); leaves(&b, &L[i], mid, lo, hi, (int)(i ? 62 : 84), size * .80f, 1.02f, &s); }
@@ -162,8 +167,11 @@ static void rock(Mesh *m, int id, float sx, float sy, float sz, int blocky, uint
 }
 
 static void cloud(Mesh *m, int id, uint32_t seed) { // flat underneath, piled up on top. Seen from kilometres away.
-    B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); uint32_t s = seed; const int n = 9;
-    for (int i = 0; i < n; i++) { float t = (i + .5f) / n * 2 - 1, r = (1 - t * t * .72f) * rr(&s, .26f, .42f); Lobe L = {v3(t * 1.0f, r * .55f + rr(&s, 0, .16f) * (1 - t * t), rr(&s, -.22f, .22f)), v3(r * 1.05f, r, r)}; uint32_t v0 = m->nv; ball(&b, &L, v3(0, -.2f, 0), -9, 9, 1, 1, 1, seed + (uint32_t)i, MAT_CLOUD, 0); for (uint32_t k = v0; k < m->nv; k++) if (m->v[k].p[1] < 0) m->v[k].p[1] *= .12f; }
+    B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); uint32_t s = seed; const int n = 13;
+    for (int i = 0; i < n; i++) { float t = (i + .5f) / n * 2 - 1, big = 1 - t * t * .80f, r = big * rr(&s, .22f, .40f); V3 c = v3(t * 1.02f, r * .42f + big * rr(&s, 0, .22f), rr(&s, -.24f, .24f));
+        for (int f = 0; f < 20; f++) { V3 q[3]; for (int k = 0; k < 3; k++) { const float *p = ICO[ICF[f][k]]; q[k] = v3(p[0], p[1], p[2]); }
+            V3 h[6] = {q[0], q[1], q[2], norm(add(q[0], q[1])), norm(add(q[1], q[2])), norm(add(q[2], q[0]))}; static const uint8_t S[4][3] = {{0, 3, 5}, {3, 1, 4}, {5, 4, 2}, {3, 4, 5}};
+            for (int e = 0; e < 4; e++) for (int k = 0; k < 3; k++) { V3 d = h[S[e][k]], p = add(c, v3(d.x * r * 1.08f, d.y * r, d.z * r)); if (p.y < .02f) p.y = .02f + (p.y - .02f) * .10f; pt(&b, p, norm(v3(d.x, d.y + .15f, d.z)), gray(ramp(-.02f, .46f, p.y) * 1.9f), MAT_CLOUD, 0); } } }
     b.o->r = 1.3f; b.o->top = 1; end(&b);
 }
 
@@ -194,5 +202,5 @@ void models_build(Mesh *m) {
     rock(m, M_ROCK, 1.5f, 1.05f, 1.2f, 0, 151); rock(m, M_ROCK + 1, 1.2f, 1.25f, 1.35f, 1, 152); rock(m, M_ROCK + 2, 1.9f, .8f, 1.3f, 1, 153); rock(m, M_ROCK + 3, 1.0f, 1.8f, 1.1f, 1, 154); rock(m, M_ROCK + 4, 1.3f, .9f, 1.5f, 0, 155);
     cloud(m, M_CLOUD, 161); cloud(m, M_CLOUD + 1, 172); cloud(m, M_CLOUD + 2, 183);
     isle(m, M_ISLE, 191, 1); isle(m, M_ISLE + 1, 192, 0); isle(m, M_ISLE + 2, 193, 0);
-    pickaxe(m); m->hand = M_HAND; noise_build(m->noise);
+    pickaxe(m); m->hand = M_HAND; noise_build(m->noise); detail_build(m->detail);
 }
