@@ -76,7 +76,7 @@ typedef struct {
 
 // ---- what is rebuilt from code ----
 typedef struct { float x, z; } Pt;
-typedef struct { float harbour[2], inland[2], plain[2], crater[3], bay[2]; } Site; // crater: middle and radius, bay: middle of the harbour's water
+typedef struct { float harbour[2], inland[2], plain[2], crater[3], bay[2], port; } Site; // crater: middle and radius, bay: middle of the harbour's water, port: 1 when the port is on the right looking inland, -1 on the left
 typedef struct { float x, z, hw, hd, c, s, top; } Block;        // a building you can't walk through
 typedef struct { float x0, z0, x1, z1, hw, y0, y1; } Deck;           // a pier or bridge you can walk on
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;

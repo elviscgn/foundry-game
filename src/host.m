@@ -295,7 +295,7 @@ static void save_png(id<MTLTexture> t, NSString *path) {
 }
 // Pictures for checking the look. Places are metres inland from the harbour and to the right of it, so they work in every world.
 static const struct { const char *name; int foot; float in, side, yaw, tilt, dist; } SHOTS[] = {
-    {"above", 0, 70, 0, .38f, .25f, 300}, {"town", 0, 130, 0, -.5f, .62f, 150}, {"street", 0, 130, 10, .3f, .8f, 24}, {"wide", 0, 260, 0, -.6f, .50f, 900}, {"whole", 0, 0, 0, .2f, .9f, 2000},
+    {"above", 0, 0, 0, 0, 0, 0}, {"town", 0, 130, 0, -.5f, .62f, 150}, {"street", 0, 130, 10, .3f, .8f, 24}, {"wide", 0, 260, 0, -.6f, .50f, 900}, {"whole", 0, 0, 0, .2f, .9f, 2000},
     {"cliff", 0, 330, 20, 0, .10f, 95}, {"walk", 1, 60, 6, 0, .02f, 0}, {"hill", 1, 330, 60, 2.8f, -.12f, 0}, {"beach", 1, 12, -60, .9f, .0f, 0}};
 static double shoot(id<MTLTexture> t, int n, double *worst_g) { // average GPU time of n frames
     double g = 0; *worst_g = 0; for (int k = 0; k < n + 8; k++) { @autoreleasepool { sync_world(); id<MTLCommandBuffer> cb = render(t, 1, 12 + k / 60.f, nil); [cb commit]; [cb waitUntilCompleted]; if (cb.error) { fprintf(stderr, "GPU: %s\n", cb.error.localizedDescription.UTF8String); exit(1); }
@@ -306,7 +306,8 @@ static void shots(NSString *dir, const char *only, id<MTLTexture> t, const char 
     const Site *q = &st->site; const float fx = q->inland[0], fz = q->inland[1], face = atan2f(fx, -fz);
     for (unsigned i = 0; i < sizeof SHOTS / sizeof *SHOTS; i++) { if (*only && !strstr(only, SHOTS[i].name)) continue;
         float x = q->harbour[0] + fx * SHOTS[i].in - fz * SHOTS[i].side, z = q->harbour[1] + fz * SHOTS[i].in + fx * SHOTS[i].side, yaw = face + SHOTS[i].yaw; if (!strcmp(SHOTS[i].name, "whole")) x = z = 0;
-        if (SHOTS[i].foot) game->place(st, x, z, yaw, SHOTS[i].tilt);
+        if (!i) { st->world.cam = (Cam){0}; Input none = {0}; game->tick(st, &none); } // what you see when a new game opens
+        else if (SHOTS[i].foot) game->place(st, x, z, yaw, SHOTS[i].tilt);
         else { Cam *c = &st->world.cam; c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, 0, z}, .yaw = yaw, .tilt = SHOTS[i].tilt, .dist = SHOTS[i].dist}; c->now = c->prev = c->goal; Input none = {0}; for (int k = 0; k < 240; k++) game->tick(st, &none); }
         double w, g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (worst %.2f), %uk triangles\n", prefix, SHOTS[i].name, g, w, tris / 1000); }
 }

@@ -129,7 +129,7 @@ void world_make(State *s) {
     shape_land(s);
     Make *w = calloc(1, sizeof *w); w->seed = s->world.seed * 977 + s->world.kind * 31;
     put(w, M_TOWN, 0, 0, 0, 0, 1, 1, 0, 0); // roads and quays, already in world coordinates
-    shore_distance(s, w->shore, 0); shore_distance(s, w->sea, -2.7f); for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
+    shore_distance(s, w->shore, 0); shore_distance(s, w->sea, s->world.kind == LAND_CHAIN ? -1.3f : -2.7f); for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
     fields(s, w); plants(s, w);
     uint32_t near = w->n; scenery(s, w);
     // Sort the copies by the patch of land they stand on. The last group is always looked at.

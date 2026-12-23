@@ -11,17 +11,28 @@
 
 static float dry(const State *s, float x, float z) { return fmaxf(ground_at(s, x, z), 0); }
 
-void cam_ready(State *s) { // first start, or a save from before this camera existed
-    Cam *c = &s->world.cam; if (c->mode) return;
-    const Site *t = &s->site; float x = t->harbour[0] + t->inland[0] * 70, z = t->harbour[1] + t->inland[1] * 70; // from over the sea, looking at the town
-    c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, dry(s, x, z), z}, .yaw = atan2f(t->inland[0], -t->inland[1]) + .38f, .tilt = 0.25f, .dist = 300}; c->now = c->prev = c->goal;
-}
 
 // Where the eye is for a pose seen from above. The view flattens as you come down to the street.
 static void orbit(const Pose *p, float eye[3], float *pitch) {
     float tilt = clampf(p->tilt - 0.55f * (1 - ramp(NEAREST, 170, p->dist)), 0.10f, 1.52f), flat = p->dist * cosf(tilt);
     eye[0] = p->at[0] - sinf(p->yaw) * flat; eye[2] = p->at[2] + cosf(p->yaw) * flat;
     eye[1] = p->at[1] + 1.5f + p->dist * sinf(tilt) + p->lift; *pitch = -atan2f(eye[1] - p->at[1] - 1.5f, flat);
+}
+
+// How much of the town a pose can see, 0 to 1: rays from the eye to a fan of spots around what it looks at.
+static float clear_view(const State *s, const Pose *p) {
+    float eye[3], pitch, seen = 0; orbit(p, eye, &pitch); if (eye[1] < dry(s, eye[0], eye[2]) + 12) return 0;
+    for (int i = 0; i < 25; i++) { float u = (i % 5 - 2) * 55.f, v = (i / 5 - 1) * 50.f, x = p->at[0] + cosf(p->yaw) * u + sinf(p->yaw) * v, z = p->at[2] + sinf(p->yaw) * u - cosf(p->yaw) * v, y = dry(s, x, z) + 7; int ok = 1;
+        for (float t = .02f; t < .97f && ok; t += .02f) ok = mixf(eye[1], y, t) > dry(s, mixf(eye[0], x, t), mixf(eye[2], z, t)) + 2; seen += ok / 25.f; }
+    return seen;
+}
+void cam_ready(State *s) { // first start, or a save from before this camera existed
+    Cam *c = &s->world.cam; if (c->mode) return;
+    const Site *t = &s->site; float x = t->harbour[0] + t->inland[0] * 70, z = t->harbour[1] + t->inland[1] * 70, best = -1, face = atan2f(t->inland[0], -t->inland[1]); c->mode = CAM_ABOVE;
+    for (int i = 0; i < 40; i++) { // from over the sea, looking at the town: the first direction that sees most of it
+        static const float YAW[8] = {.38f, .18f, .58f, -.05f, .80f, -.25f, -.45f, 1.0f}, HOW[5][2] = {{.25f, 300}, {.31f, 300}, {.38f, 290}, {.48f, 290}, {.62f, 280}};
+        Pose p = {.at = {x, dry(s, x, z), z}, .yaw = face + YAW[i % 8] * t->port, .tilt = HOW[i / 8][0], .dist = HOW[i / 8][1]}; float v = clear_view(s, &p); if (v > best + .12f) { best = v; c->goal = p; } if (best > .86f) break; }
+    c->now = c->prev = c->goal;
 }
 
 static void ray(const Pose *p, float cx, float cy, float eye[3], float dir[3]) { // through a point on the screen

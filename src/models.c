@@ -1,27 +1,12 @@
 // The shapes of everything that is placed in the world, each at up to three levels of detail.
-#include "game.h"
-#include "noise.h"
+#include "mesh.h"
 #include "models.h"
 #include "world.h"
 #include <string.h>
 
-typedef struct { float x, y, z; } V3;
-static inline V3 v3(float x, float y, float z) { return (V3){x, y, z}; }
-static inline V3 add(V3 a, V3 b) { return v3(a.x + b.x, a.y + b.y, a.z + b.z); }
-static inline V3 sub(V3 a, V3 b) { return v3(a.x - b.x, a.y - b.y, a.z - b.z); }
-static inline V3 mul(V3 a, float k) { return v3(a.x * k, a.y * k, a.z * k); }
-static inline V3 mad(V3 a, V3 b, float k) { return v3(a.x + b.x * k, a.y + b.y * k, a.z + b.z * k); }
-static inline V3 lerp(V3 a, V3 b, float t) { return mad(mul(a, 1 - t), b, t); }
-static inline float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-static inline V3 cross(V3 a, V3 b) { return v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
-static inline V3 norm(V3 a) { float l = sqrtf(dot(a, a)); return l > 1e-9f ? mul(a, 1 / l) : v3(0, 1, 0); }
-
-// ---- the builder: triangles go in, shared corners are found, and out comes a model ----
-typedef struct { Mesh *m; Model *o; int lod; uint32_t v0; int full; } B;
 #define TABLE 65536
-static uint32_t table[TABLE]; // scratch while building
-
-static void pt(B *b, V3 p, V3 n, uint32_t col, int mat, int extra) {
+static uint32_t table[TABLE]; // scratch while building: finds corners that were used before
+void pt(B *b, V3 p, V3 n, uint32_t col, int mat, int extra) {
     Mesh *m = b->m; if (m->nv + 1 >= dyn_first(0) || m->nix + 1 >= ICAP) { b->full = 1; return; }
     Vtx v = {{p.x, p.y, p.z}, {(int8_t)lrintf(n.x * 127), (int8_t)lrintf(n.y * 127), (int8_t)lrintf(n.z * 127), (int8_t)mat}, {(uint8_t)(col >> 16), (uint8_t)(col >> 8), (uint8_t)col, (uint8_t)extra}};
     uint32_t w[5]; memcpy(w, &v, sizeof v); uint32_t h = (w[0] * 0x9e3779b1u ^ w[1] * 0x85ebca77u ^ w[2] * 0xc2b2ae3du ^ w[3] * 0x27d4eb2fu ^ w[4] * 0x165667b1u); h ^= h >> 15;
@@ -29,15 +14,9 @@ static void pt(B *b, V3 p, V3 n, uint32_t col, int mat, int extra) {
     if (m->nv - b->v0 < TABLE * 3 / 4) table[h] = m->nv + 1;
     m->v[m->nv] = v; m->ix[m->nix++] = m->nv++;
 }
-static void begin(B *b, Mesh *m, int id, float far0, float far1, float far2, float far3) { *b = (B){.m = m, .o = &m->model[id], .lod = -1, .v0 = m->nv}; b->o->far[0] = far0; b->o->far[1] = far1; b->o->far[2] = far2; b->o->far[3] = far3; if ((uint32_t)id >= m->nmodel) m->nmodel = (uint32_t)id + 1; }
-static void level(B *b) { if (b->lod >= 0) b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; b->lod++; b->v0 = b->m->nv; memset(table, 0, sizeof table); if (b->lod < MLOD) b->o->lod[b->lod] = (Span){b->m->nix, 0}; } // closes the last level, opens the next
-static int end(B *b) { b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; return b->full; }
-
-static void tri(B *b, V3 p, V3 q, V3 r, uint32_t col, int mat) { V3 n = norm(cross(sub(q, p), sub(r, p))); pt(b, p, n, col, mat, 0); pt(b, q, n, col, mat, 0); pt(b, r, n, col, mat, 0); }
-static uint32_t gray(float v) { int k = (int)clampf(v * 128, 0, 255); return (uint32_t)(k << 16 | k << 8 | k); }
-static uint32_t warm(float v, float w) { int r = (int)clampf(v * 128 * (1 + w), 0, 255), g = (int)clampf(v * 128, 0, 255), l = (int)clampf(v * 128 * (1 - w * 1.6f), 0, 255); return (uint32_t)(r << 16 | g << 8 | l); } // w above 0 is yellower
-static float r1(uint32_t *s) { *s = *s * 1664525u + 1013904223u; uint32_t h = *s; h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 13; return (h >> 8) * 0x1p-24f; }
-static float rr(uint32_t *s, float a, float b) { return a + (b - a) * r1(s); }
+void begin(B *b, Mesh *m, int id, float far0, float far1, float far2, float far3) { *b = (B){.m = m, .o = &m->model[id], .lod = -1, .v0 = m->nv}; b->o->far[0] = far0; b->o->far[1] = far1; b->o->far[2] = far2; b->o->far[3] = far3; if ((uint32_t)id >= m->nmodel) m->nmodel = (uint32_t)id + 1; }
+void level(B *b) { if (b->lod >= 0) b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; b->lod++; b->v0 = b->m->nv; memset(table, 0, sizeof table); if (b->lod < MLOD) b->o->lod[b->lod] = (Span){b->m->nix, 0}; } // closes the last level, opens the next
+void end(B *b) { b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; }
 
 // ---- plants ----
 static void trunk(B *b, V3 from, V3 to, float bend, float r0, float r1_, int sides, int parts, uint32_t c0, uint32_t c1, float flare) { // stacked rings, each a little wider at its foot
@@ -171,7 +150,7 @@ static void cloud(Mesh *m, int id, uint32_t seed) { // flat underneath, piled up
     for (int i = 0; i < n; i++) { float t = (i + .5f) / n * 2 - 1, big = 1 - t * t * .80f, r = big * rr(&s, .22f, .40f); V3 c = v3(t * 1.02f, r * .42f + big * rr(&s, 0, .22f), rr(&s, -.24f, .24f));
         for (int f = 0; f < 20; f++) { V3 q[3]; for (int k = 0; k < 3; k++) { const float *p = ICO[ICF[f][k]]; q[k] = v3(p[0], p[1], p[2]); }
             V3 h[6] = {q[0], q[1], q[2], norm(add(q[0], q[1])), norm(add(q[1], q[2])), norm(add(q[2], q[0]))}; static const uint8_t S[4][3] = {{0, 3, 5}, {3, 1, 4}, {5, 4, 2}, {3, 4, 5}};
-            for (int e = 0; e < 4; e++) for (int k = 0; k < 3; k++) { V3 d = h[S[e][k]], p = add(c, v3(d.x * r * 1.08f, d.y * r, d.z * r)); if (p.y < .02f) p.y = .02f + (p.y - .02f) * .10f; pt(&b, p, norm(v3(d.x, d.y + .15f, d.z)), gray(ramp(-.02f, .46f, p.y) * 1.9f), MAT_CLOUD, 0); } } }
+            for (int e = 0; e < 4; e++) for (int k = 0; k < 3; k++) { V3 d = h[S[e][k]], p = add(c, v3(d.x * r * 1.08f, d.y * r, d.z * r)); const int low = p.y < .03f; if (low) p.y = .03f; pt(&b, p, low ? v3(0, -1, 0) : norm(v3(d.x, d.y + .15f, d.z)), low ? 0 : gray(ramp(-.02f, .46f, p.y) * 1.9f), MAT_CLOUD, 0); } } }
     b.o->r = 1.3f; b.o->top = 1; end(&b);
 }
 
@@ -202,5 +181,5 @@ void models_build(Mesh *m) {
     rock(m, M_ROCK, 1.5f, 1.05f, 1.2f, 0, 151); rock(m, M_ROCK + 1, 1.2f, 1.25f, 1.35f, 1, 152); rock(m, M_ROCK + 2, 1.9f, .8f, 1.3f, 1, 153); rock(m, M_ROCK + 3, 1.0f, 1.8f, 1.1f, 1, 154); rock(m, M_ROCK + 4, 1.3f, .9f, 1.5f, 0, 155);
     cloud(m, M_CLOUD, 161); cloud(m, M_CLOUD + 1, 172); cloud(m, M_CLOUD + 2, 183);
     isle(m, M_ISLE, 191, 1); isle(m, M_ISLE + 1, 192, 0); isle(m, M_ISLE + 2, 193, 0);
-    pickaxe(m); m->hand = M_HAND; noise_build(m->noise); detail_build(m->detail);
+    pickaxe(m); m->hand = M_HAND; built_build(m); noise_build(m->noise); detail_build(m->detail);
 }
