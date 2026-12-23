@@ -7,8 +7,11 @@ Run it: `./play`
 | Key | Does |
 |---|---|
 | Click / Esc | Look around / free the mouse |
-| WASD, Shift, Space | Walk, run, jump |
-| F, then Space / C | Fly, up / down |
+| WASD, Space | Walk, jump |
+| Double-tap W, or Ctrl | Sprint until you let go of W |
+| Shift | Sneak |
+| G | Admin mode on/off |
+| Double-tap Space (admin) | Fly on/off. Space up, Shift down, sprint to go fast |
 | Cmd-F, Cmd-Q | Full screen, quit |
 
 - Edit `src/game.c`, `src/world.c` or `shaders/scene.metal` while it runs and it changes live.

@@ -8,11 +8,13 @@ enum { MAT_SOLID, MAT_GRASS, MAT_CLOUD, MAT_FAR };
 
 typedef struct { float lo[3], hi[3]; uint32_t first, count, dfirst, dcount; } Chunk; // d*: grass, near only
 
-enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_FLY = 128 };
+enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128 };
 typedef struct { uint32_t keys; float yaw, pitch; } Input; // yaw/pitch: change this tick
 
 // Survives every reload, even when the rest of State changes shape. Only append to it.
-typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, held; uint64_t tick; } Player;
+typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, held; uint64_t tick;
+    uint32_t admin, sprint; uint64_t jump_at, fwd_at; float vel[2]; // added in version 2
+} Player;
 
 #define TICK_HZ 120
 #define WORLD 800.0f
@@ -20,7 +22,7 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, 
 #define GRID 401
 #define NCHUNK 16
 #define MAX_HOUSES 96
-#define STATE_VERSION 1
+#define STATE_VERSION 2
 
 typedef struct { float x, z, hw, hd, c, s; } Block;
 typedef struct {

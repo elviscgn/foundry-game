@@ -15,7 +15,7 @@
 #define FAR_R 430.0f
 typedef struct { simd_float4x4 vp, shadow[2], inv; simd_float4 eye, sun, fog; } Frame;
 typedef struct { uint32_t magic, tick_hz; Player start; } RecHeader;
-#define REC_MAGIC 0x31524446u
+#define REC_MAGIC 0x32524446u
 
 static double now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 1e-9; }
 static struct timespec mtime(const char *p) { struct stat s; return stat(p, &s) ? (struct timespec){0} : s.st_mtimespec; }
@@ -114,7 +114,9 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     simd_float3 eye = {p->prev[0] + (p->pos[0] - p->prev[0]) * alpha, p->prev[1] + (p->pos[1] - p->prev[1]) * alpha + bob, p->prev[2] + (p->pos[2] - p->prev[2]) * alpha};
     float yaw = p->yaw + look_x, pitch = fminf(fmaxf(p->pitch + look_y, -1.5f), 1.5f), cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
     simd_float3 r = {cy, 0, sy}, fwd = {sy * cp, sp, -cy * cp}, u = simd_cross(r, fwd);
-    float f = 1 / tanf(.5f * 1.08f), a = (float)w / h, zn = .12f;
+    static float wide; float going = hypotf(p->pos[0] - p->prev[0], p->pos[2] - p->prev[2]) * TICK_HZ;
+    wide += (fminf(fmaxf((going - 8) / 7, 0), 1) - wide) * .12f; // view widens a little at speed
+    float f = 1 / tanf(.5f * (1.08f + .13f * wide)), a = (float)w / h, zn = .12f;
     simd_float4x4 V = {{{r.x, u.x, -fwd.x, 0}, {r.y, u.y, -fwd.y, 0}, {r.z, u.z, -fwd.z, 0}, {-simd_dot(r, eye), -simd_dot(u, eye), simd_dot(fwd, eye), 1}}};
     simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
     static Frame F; simd_float3 sun = simd_normalize((simd_float3){.62f, .66f, .42f});
@@ -150,10 +152,10 @@ static int cmpf(const void *a, const void *b) { float x = *(float *)a, y = *(flo
 - (void)mouseDown:(NSEvent *)e { [self capture:1]; }
 - (void)mouseMoved:(NSEvent *)e { if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
 - (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
-static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 8: return K_DOWN; case 3: return K_FLY; } return 0; }
+static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 5: return K_ADMIN; } return 0; }
 - (void)keyDown:(NSEvent *)e { if (e.keyCode == 53) { [self capture:0]; return; } keys |= bit(e.keyCode); }
 - (void)keyUp:(NSEvent *)e { keys &= ~bit(e.keyCode); }
-- (void)flagsChanged:(NSEvent *)e { if (e.modifierFlags & NSEventModifierFlagShift) keys |= K_RUN; else keys &= ~K_RUN; }
+- (void)flagsChanged:(NSEvent *)e { keys &= ~(K_RUN | K_DOWN); if (e.modifierFlags & NSEventModifierFlagShift) keys |= K_DOWN; if (e.modifierFlags & NSEventModifierFlagControl) keys |= K_RUN; }
 @end
 
 @implementation App
@@ -191,7 +193,7 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     if (t - stat_t >= .5) {
         if (rec) fflush(rec); // so a crash can still be replayed
         static const char *th[] = {"cool", "warm", "HOT", "CRITICAL"};
-        hud.stringValue = [NSString stringWithFormat:@"%.0f fps   worst frame %.1f ms   GPU %.1f ms   CPU %.2f ms   %.0fk triangles   Mac: %s\n%s\n%s", frames / (t - stat_t), worst * 1e3, (double)gpu_ms, cpu_sum / frames * 1e3, tris / 1e3, th[NSProcessInfo.processInfo.thermalState & 3], status, captured ? "WASD walk, shift run, space jump, F fly (C down), esc free the mouse" : "click to look around"];
+        hud.stringValue = [NSString stringWithFormat:@"%.0f fps   worst frame %.1f ms   GPU %.1f ms   CPU %.2f ms   %.0fk triangles   Mac: %s\n%s\n%s", frames / (t - stat_t), worst * 1e3, (double)gpu_ms, cpu_sum / frames * 1e3, tris / 1e3, th[NSProcessInfo.processInfo.thermalState & 3], status, captured ? st->player.admin ? "ADMIN: double-tap space to fly, space up, shift down, G to leave" : "WASD walk, double-tap W or ctrl sprint, shift sneak, space jump, G admin mode" : "click to look around"];
         stat_t = t; frames = late = 0; worst = cpu_sum = 0;
     }
 }
