@@ -1,8 +1,8 @@
 CC = clang
-CFLAGS = -std=gnu11 -mcpu=apple-m1 -O2 -g -Wall -Wextra -Wno-unused-parameter -Isrc
-GAME = src/game.c src/world.c src/dig.c
+CFLAGS = -std=gnu11 -mcpu=apple-m1 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Isrc
+GAME = src/game.c src/world.c src/dig.c src/camera.c
 all: build/foundry build/game.dylib
-build/game.dylib: build/game.o build/world.o build/dig.o
+build/game.dylib: build/game.o build/world.o build/dig.o build/camera.o
 	@$(CC) -dynamiclib -o build/game.tmp $^ && mv build/game.tmp $@
 build/%.o: src/%.c src/game.h Makefile
 	@mkdir -p build

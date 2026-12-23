@@ -4,7 +4,7 @@ using namespace metal;
 struct Vtx { packed_float3 p; packed_char4 n; packed_uchar4 c; };
 struct Frame {
     float4x4 vp, shadow[2], inv; // shadow: 0 near, 1 whole island
-    float4 eye, sun, fog;        // eye.w time, sun.w land look 1-4, fog.w density
+    float4 eye, sun, fog;        // eye.w time, sun.w land look 1-4, fog.x shadow softness, fog.w density
     float4x4 hand;               // pickaxe to world
 };
 struct V { float4 pos [[position]]; float3 w; float3 n; float3 col; float mat [[flat]]; float ore [[flat]]; };
@@ -36,7 +36,7 @@ static float3 haze(float3 c, float3 w, constant Frame &f, float k) {
 constexpr sampler cmp(coord::normalized, filter::linear, address::clamp_to_edge, compare_func::less_equal);
 static float lit(float3 w, float3 n, constant Frame &f, depth2d<float> near, depth2d<float> far) {
     float slope = 1 - saturate(dot(n, f.sun.xyz));
-    float3 q = (f.shadow[0] * float4(w + n * (0.03 + 0.10 * slope), 1)).xyz;
+    float3 q = (f.shadow[0] * float4(w + n * (0.03 + 0.10 * slope) * f.fog.x, 1)).xyz;
     float edge = max(abs(q.x), abs(q.y));
     float a = 1, b = 1, t = smoothstep(0.86, 0.97, edge);
     if (t < 1) {

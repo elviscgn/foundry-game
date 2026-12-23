@@ -39,11 +39,12 @@ static int room(const State *s, float x, float y, float z, float dx, float dz) {
     return 1;
 }
 
-static void place(State *s, float x, float z, float yaw, float pitch) {
+void player_place(State *s, float x, float z, float yaw, float pitch) {
     Player *p = &s->player;
     p->pos[0] = x; p->pos[2] = z; p->pos[1] = floor_at(s, x, z, 100);
     memcpy(p->prev, p->pos, sizeof p->pos);
     p->yaw = yaw; p->pitch = pitch; p->vy = p->vel[0] = p->vel[1] = 0; p->fly = p->sprint = 0;
+    cam_ready(s); Cam *c = &s->world.cam; c->mode = CAM_FOOT; c->now.foot = c->prev.foot = 1;
 }
 
 static void init(State *s, int keep) {
@@ -53,7 +54,8 @@ static void init(State *s, int keep) {
     if (same) memset((char *)s + SAVED, 0, sizeof *s - SAVED); else memset(s, 0, sizeof *s);
     s->version = STATE_VERSION; s->size = sizeof *s;
     world_heights(s);
-    if (keep) s->player = saved; else place(s, 14, 125, 0.02f, -0.15f);
+    if (keep) s->player = saved; else { player_place(s, 14, 125, 0.02f, -0.15f); s->world.cam.mode = 0; } // you start above
+    cam_ready(s);
 }
 
 static void push_out(const State *s, float *x, float *z) {
@@ -78,13 +80,13 @@ static void push_out(const State *s, float *x, float *z) {
 #define FLY_FAST 110.0f
 #define DOUBLE_TAP 40 // ticks
 
-static void tick(State *s, const Input *in) {
+static void walk(State *s, const Input *in, uint32_t hit) {
     Player *p = &s->player;
     const float dt = 1.0f / TICK_HZ;
     memcpy(p->prev, p->pos, sizeof p->pos);
     p->yaw = remainderf(p->yaw + in->yaw, 6.2831853f);
     p->pitch = fminf(fmaxf(p->pitch + in->pitch, -1.5f), 1.5f);
-    uint32_t k = in->keys, hit = k & ~p->held; p->held = k; p->tick++;
+    uint32_t k = in->keys;
 
     if (hit & K_ADMIN) { p->admin = !p->admin; p->fly = 0; p->vy = 0; }
     if (hit & K_JUMP) { // double-tap space to fly, admin only
@@ -144,6 +146,12 @@ static void tick(State *s, const Input *in) {
         dig_strike(s, eye, dir, p->admin ? 2.6f : 1.15f);
     }
     if (p->swing >= SWING_LEN) p->swing = 0;
+}
+
+static void tick(State *s, const Input *in) {
+    Player *p = &s->player; const float dt = 1.0f / TICK_HZ;
+    uint32_t hit = in->keys & ~p->held; p->held = in->keys; p->tick++;
+    if (cam_tick(s, in, hit)) walk(s, in, hit); else memcpy(p->prev, p->pos, sizeof p->pos);
     for (int i = 0; i < 48; i++) { Chip *c = &s->chips[i]; if (!c->life) continue; c->life--; c->v[1] -= 14 * dt; for (int a = 0; a < 3; a++) c->p[a] += c->v[a] * dt; if (solid_at(s, c->p[0], c->p[1], c->p[2]) > 0) { c->v[0] *= .5f; c->v[2] *= .5f; c->v[1] = fabsf(c->v[1]) * .3f; } }
 }
 
@@ -157,6 +165,6 @@ static int update(State *s, Mesh *m, int slot) {
 }
 
 const GameApi *game_api(void) {
-    static const GameApi api = { sizeof(State), init, world_build, tick, update, place };
+    static const GameApi api = { sizeof(State), init, world_build, tick, update, player_place, cam_view };
     return &api;
 }

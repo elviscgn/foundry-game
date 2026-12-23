@@ -8,8 +8,9 @@ enum { MAT_SOLID, MAT_GRASS, MAT_CLOUD, MAT_FAR, MAT_LAND, MAT_HAND }; // land: 
 
 typedef struct { float lo[3], hi[3]; uint32_t first, count, dfirst, dcount; } Chunk; // d*: grass, near only
 
-enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256 };
-typedef struct { uint32_t keys; float yaw, pitch; } Input; // yaw/pitch: change this tick
+enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096 };
+// yaw, pitch, zoom: change this tick. cx, cy: the cursor, 0 in the middle, cy 1 at the top, cx scaled to match.
+typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy; } Input;
 
 // Survives every reload, even when the rest of State changes shape. Only append to it.
 typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, held; uint64_t tick;
@@ -28,6 +29,13 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, 
 #define SWING_HIT 15u // ticks
 #define SWING_LEN 42u
 
+// The camera above the island. Only floats in Pose: they are blended one by one.
+#define CAM_FOV 0.76f
+enum { CAM_ABOVE = 1, CAM_FOOT };
+typedef struct { float at[3], yaw, tilt, dist, lift, foot; } Pose; // foot: 0 above, 1 in first person
+typedef struct { Pose now, prev, goal; float held[3]; uint32_t mode, grab; } Cam; // mode 0: never used
+typedef struct { float eye[3], at[3], yaw, pitch, fov, foot, dist; } View3;
+
 // What you have dug. Only 8 m bricks you touched take space; the rest is just the island's shape.
 #define BRICK 8
 #define BX 100
@@ -41,11 +49,12 @@ typedef struct {
     uint16_t brick[BY][BX][BX]; uint32_t nbricks; // 0: untouched
     int8_t dig[BRICKS][BRICK * BRICK * BRICK];    // distance to the dug surface, negative is air
     uint32_t bag[8]; uint64_t dug[8];             // carried now, dug ever
-    uint8_t spare[4096];                          // take new saved fields from here, so old saves still load
+    Cam cam;
+    uint8_t spare[4096 - sizeof(Cam)];                          // take new saved fields from here, so old saves still load
 } World;
 
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
-enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL };
+enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 typedef struct { float x, z, hw, hd, c, s; } Block;
 typedef struct { float x, z, r; } Prop;
@@ -81,7 +90,8 @@ typedef struct {
     int (*build)(State *, Mesh *); // 0 on success
     void (*tick)(State *, const Input *);
     int (*update)(State *, Mesh *, int slot); // redraw what was dug, 1 if land changed
-    void (*place)(State *, float x, float z, float yaw, float pitch);
+    void (*place)(State *, float x, float z, float yaw, float pitch); // on foot
+    void (*view)(State *, float alpha, float look_x, float look_y, View3 *);
 } GameApi;
 const GameApi *game_api(void);
 float ground_at(const State *, float x, float z);
@@ -89,6 +99,11 @@ float solid_at(const State *, float x, float y, float z); // above 0 is solid gr
 int dig_strike(State *, const float eye[3], const float dir[3], float r); // returns units dug
 int dig_update(State *, Mesh *);
 int material_at(const State *, int x, int y, int z);
+void player_place(State *, float x, float z, float yaw, float pitch);
+void cam_ready(State *);
+int cam_tick(State *, const Input *, uint32_t hit);
+int cam_pick(const State *, float cx, float cy, float hit[3]);
+void cam_view(State *, float alpha, float look_x, float look_y, View3 *);
 extern const uint32_t MAT_COL[NMAT];
 static inline uint32_t fx_first(int slot) { return VCAP - FX_SLOT * (3 - slot); }
 static inline uint32_t dyn_first(int half) { return VCAP - FX_SLOT * 3 - DYN_HALF * (2 - half); }

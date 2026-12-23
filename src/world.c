@@ -384,7 +384,8 @@ int world_build(State *s, Mesh *m) {
     for (int j = 0; j < 200; j++) for (int i = 0; i < 200; i++) {
         V3 p[4]; Col c[4]; float low = 99;
         for (int k = 0; k < 4; k++) { int u = (i + (k & 1)) * 2, q = (j + (k >> 1)) * 2; p[k] = v3(u * CELL - WORLD / 2, 0, q * CELL - WORLD / 2); float d = -s->h[q][u]; low = fminf(low, -d);
-            if (u == 0 || q == 0 || u == GRID - 1 || q == GRID - 1) d = 14; c[k] = (Col)(sqrtf(sat((d + 1) / 15)) * 255) << 16; }
+            int rim = u < q ? u : q; rim = GRID - 1 - u < rim ? GRID - 1 - u : rim; rim = GRID - 1 - q < rim ? GRID - 1 - q : rim;
+            if (d > 0) d += (14 - d) * powf(1 - sat(rim * CELL / 70), 1.5f); /* shallows melt into the deep sea before the map ends */ c[k] = (Col)(sqrtf(sat((d + 1) / 15)) * 255) << 16; }
         if (low > .6f) continue;
         V3 n = v3(0, 1, 0); tri_n(&w, p[0], p[2], p[1], n, c[0], c[2], c[1], 0, 0, 0); tri_n(&w, p[1], p[2], p[3], n, c[1], c[2], c[3], 0, 0, 0);
     }
