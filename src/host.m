@@ -1,0 +1,243 @@
+// Window, Metal, input, hot reload, recording and picture mode. The game itself is in game.dylib.
+#import <Cocoa/Cocoa.h>
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+#include <dlfcn.h>
+#include <simd/simd.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <pthread/qos.h>
+#include "game.h"
+
+#define VCAP 3000000u
+#define SCALE 1.5 // pixels per point; the screen has 2. Lower is cooler.
+#define NEAR_R 58.0f
+#define FAR_R 430.0f
+typedef struct { simd_float4x4 vp, shadow[2], inv; simd_float4 eye, sun, fog; } Frame;
+typedef struct { uint32_t magic, tick_hz; Player start; } RecHeader;
+#define REC_MAGIC 0x31524446u
+
+static double now(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) * 1e-9; }
+static struct timespec mtime(const char *p) { struct stat s; return stat(p, &s) ? (struct timespec){0} : s.st_mtimespec; }
+static int newer(struct timespec a, struct timespec b) { return a.tv_sec != b.tv_sec ? a.tv_sec > b.tv_sec : a.tv_nsec > b.tv_nsec; }
+
+@interface View : NSView @end
+@interface App : NSObject <NSApplicationDelegate, NSWindowDelegate> @end
+
+static App *app; static View *view; static NSWindow *win; static NSTextField *hud; static CAMetalLayer *layer;
+static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts;
+static id<MTLRenderPipelineState> p_scene, p_water, p_sky, p_shadow; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow;
+static id<MTLTexture> msaa, depth, sm_near, sm_far; static dispatch_semaphore_t inflight;
+static void *lib; static const GameApi *game; static State *st; static size_t st_cap = 8 << 20; static Mesh mesh;
+static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
+static uint32_t keys; static float look_x, look_y; static int captured; static FILE *rec; static char status[160];
+static simd_float3 near_c = {1e9f, 0, 0}; static int far_ready; static uint32_t tris;
+static double acc, last_t, stat_t, worst, cpu_sum; static int frames, late; static _Atomic(double) gpu_ms; static double run_for, bench_t0;
+static float *samples; static int nsamples;
+
+static int load_shaders(void) {
+    NSError *err = nil;
+    NSString *src = [NSString stringWithContentsOfFile:@"shaders/scene.metal" encoding:NSUTF8StringEncoding error:&err];
+    if (!src) return 0;
+    t_shader = mtime("shaders/scene.metal");
+    id<MTLLibrary> l = [dev newLibraryWithSource:src options:nil error:&err];
+    if (!l) { fprintf(stderr, "shader: %s\n", err.localizedDescription.UTF8String); return 0; }
+    id<MTLRenderPipelineState> out[4]; NSArray *n = @[@"scene", @"water", @"sky", @"shadow"];
+    for (int i = 0; i < 4; i++) {
+        MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+        d.vertexFunction = [l newFunctionWithName:[n[i] stringByAppendingString:@"_v"]];
+        if (i < 3) { d.fragmentFunction = [l newFunctionWithName:[n[i] stringByAppendingString:@"_f"]]; d.colorAttachments[0].pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB; d.rasterSampleCount = 4; }
+        d.depthAttachmentPixelFormat = i < 3 ? MTLPixelFormatDepth32Float : MTLPixelFormatDepth16Unorm;
+        if (!(out[i] = [dev newRenderPipelineStateWithDescriptor:d error:&err])) { fprintf(stderr, "pipeline: %s\n", err.localizedDescription.UTF8String); return 0; }
+    }
+    p_scene = out[0]; p_water = out[1]; p_sky = out[2]; p_shadow = out[3]; return 1;
+}
+
+static void wait_idle(void) { id<MTLCommandBuffer> c = [queue commandBuffer]; [c commit]; [c waitUntilCompleted]; }
+
+static int load_game(void) {
+    NSError *err = nil; static int gen; struct timespec stamp = mtime("build/game.dylib");
+    NSString *copy = [NSString stringWithFormat:@"build/live-%d-%d.dylib", getpid(), gen++]; // a fresh name, or macOS keeps the old code
+    [NSFileManager.defaultManager removeItemAtPath:copy error:nil];
+    if (![NSFileManager.defaultManager copyItemAtPath:@"build/game.dylib" toPath:copy error:&err]) { fprintf(stderr, "game: %s\n", err.localizedDescription.UTF8String); return 0; }
+    void *h = dlopen([NSURL fileURLWithPath:copy].path.UTF8String, RTLD_NOW | RTLD_LOCAL); unlink(copy.fileSystemRepresentation);
+    const GameApi *(*get)(void) = h ? (const GameApi *(*)(void))dlsym(h, "game_api") : NULL;
+    if (!get) { fprintf(stderr, "game: %s\n", dlerror()); if (h) dlclose(h); return 0; }
+    const GameApi *g = get(); if (g->state_size > st_cap) { fprintf(stderr, "game: state too big\n"); dlclose(h); return 0; }
+    double t = now(); int first = !game; wait_idle();
+    g->init(st, !first); // the island is rebuilt from code; the player stays put
+    if (g->build(st, &mesh)) fprintf(stderr, "game: ran out of vertices, scene is incomplete\n");
+    if (lib) dlclose(lib);
+    lib = h; game = g; t_dylib = stamp; far_ready = 0; near_c.x = 1e9f;
+    snprintf(status, sizeof status, "%s in %.0f ms, %.2fM triangles", first ? "island built" : "reloaded", (now() - t) * 1e3, mesh.nv / 3e6);
+    printf("%s\n", status); return 1;
+}
+
+static struct timespec newest_src(void) { struct timespec a = {0}; const char *f[] = {"src/game.c", "src/world.c", "src/game.h"}; for (int i = 0; i < 3; i++) { struct timespec b = mtime(f[i]); if (newer(b, a)) a = b; } return a; }
+static void hot_reload(void) { // called twice a second
+    if (newer(mtime("shaders/scene.metal"), t_shader)) { double t = now(); t_shader = mtime("shaders/scene.metal"); snprintf(status, sizeof status, load_shaders() ? "shaders reloaded in %.0f ms" : "SHADER ERROR, see terminal", (now() - t) * 1e3); printf("%s\n", status); }
+    struct timespec s = newest_src();
+    if (newer(s, t_src) && !building) { t_src = s; building = 1; double t = now();
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ int r = system("make -s -j2 build/game.dylib"); double ms = (now() - t) * 1e3;
+            dispatch_async(dispatch_get_main_queue(), ^{ building = 0; printf(r ? "compile failed\n" : "compiled in %.0f ms\n", ms); if (r) snprintf(status, sizeof status, "COMPILE ERROR, see terminal"); }); }); }
+    if (!building && newer(mtime("build/game.dylib"), t_dylib)) load_game();
+}
+
+static id<MTLTexture> target(MTLPixelFormat f, int w, int h, int samples_, MTLStorageMode mode, MTLTextureUsage use) {
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:w height:h mipmapped:NO];
+    d.sampleCount = samples_; d.textureType = samples_ > 1 ? MTLTextureType2DMultisample : MTLTextureType2D; d.storageMode = mode; d.usage = use; return [dev newTextureWithDescriptor:d];
+}
+
+static simd_float4x4 light(simd_float3 sun, simd_float3 c, float r, float depth_r) {
+    simd_float3 x = simd_normalize(simd_cross((simd_float3){0, 1, 0}, sun)), y = simd_cross(sun, x);
+    return (simd_float4x4){{{x.x / r, y.x / r, -sun.x / (2 * depth_r), 0}, {x.y / r, y.y / r, -sun.y / (2 * depth_r), 0}, {x.z / r, y.z / r, -sun.z / (2 * depth_r), 0},
+        {-simd_dot(x, c) / r, -simd_dot(y, c) / r, .5f + simd_dot(sun, c) / (2 * depth_r), 1}}};
+}
+static int inside(const Chunk *c, simd_float4x4 m, int persp) {
+    simd_float4x4 t = simd_transpose(m); int n = persp ? 5 : 4;
+    simd_float4 pl[5] = {t.columns[3] + t.columns[0], t.columns[3] - t.columns[0], t.columns[3] + t.columns[1], t.columns[3] - t.columns[1], t.columns[3]};
+    for (int i = 0; i < n; i++) { simd_float4 q = pl[i]; if (q.x * (q.x > 0 ? c->hi[0] : c->lo[0]) + q.y * (q.y > 0 ? c->hi[1] : c->lo[1]) + q.z * (q.z > 0 ? c->hi[2] : c->lo[2]) + q.w < 0) return 0; }
+    return 1;
+}
+static void draw_shadow(id<MTLCommandBuffer> cb, id<MTLTexture> t, simd_float4x4 m) {
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new]; d.depthAttachment.texture = t; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.storeAction = MTLStoreActionStore; d.depthAttachment.clearDepth = 1;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:p_shadow]; [e setDepthStencilState:ds_shadow]; [e setDepthClipMode:MTLDepthClipModeClamp];
+    [e setVertexBuffer:verts offset:0 atIndex:0]; [e setVertexBytes:&m length:sizeof m atIndex:1];
+    for (uint32_t i = 0; i + 1 < mesh.nchunk; i++) if (mesh.chunk[i].count && inside(&mesh.chunk[i], m, 0)) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:mesh.chunk[i].first vertexCount:mesh.chunk[i].count];
+    [e endEncoding];
+}
+
+static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, id<CAMetalDrawable> present) {
+    int w = (int)dst.width, h = (int)dst.height;
+    if (!msaa || (int)msaa.width != w || (int)msaa.height != h) { msaa = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); depth = target(MTLPixelFormatDepth32Float, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); }
+    const Player *p = &st->player; float bob = 1.68f;
+    simd_float3 eye = {p->prev[0] + (p->pos[0] - p->prev[0]) * alpha, p->prev[1] + (p->pos[1] - p->prev[1]) * alpha + bob, p->prev[2] + (p->pos[2] - p->prev[2]) * alpha};
+    float yaw = p->yaw + look_x, pitch = fminf(fmaxf(p->pitch + look_y, -1.5f), 1.5f), cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
+    simd_float3 r = {cy, 0, sy}, fwd = {sy * cp, sp, -cy * cp}, u = simd_cross(r, fwd);
+    float f = 1 / tanf(.5f * 1.08f), a = (float)w / h, zn = .12f;
+    simd_float4x4 V = {{{r.x, u.x, -fwd.x, 0}, {r.y, u.y, -fwd.y, 0}, {r.z, u.z, -fwd.z, 0}, {-simd_dot(r, eye), -simd_dot(u, eye), simd_dot(fwd, eye), 1}}};
+    simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
+    static Frame F; simd_float3 sun = simd_normalize((simd_float3){.62f, .66f, .42f});
+    F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, 0); F.fog = (simd_float4){0, 0, 0, .00040f};
+    id<MTLCommandBuffer> cb = [queue commandBuffer];
+    // Nothing in the world moves yet, so shadows are only redrawn when you walk far enough.
+    if (!far_ready) { F.shadow[1] = light(sun, (simd_float3){0, 0, 0}, FAR_R, 600); draw_shadow(cb, sm_far, F.shadow[1]); far_ready = 1; }
+    if (simd_distance(near_c, eye) > 7) { near_c = eye; F.shadow[0] = light(sun, eye, NEAR_R, 200); draw_shadow(cb, sm_near, F.shadow[0]); }
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new];
+    d.colorAttachments[0].texture = msaa; d.colorAttachments[0].resolveTexture = dst; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve;
+    d.depthAttachment.texture = depth; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = 0; d.depthAttachment.storeAction = MTLStoreActionDontCare;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d];
+    [e setVertexBuffer:verts offset:0 atIndex:0]; [e setVertexBytes:&F length:sizeof F atIndex:1]; [e setFragmentBytes:&F length:sizeof F atIndex:1]; [e setFragmentTexture:sm_near atIndex:0]; [e setFragmentTexture:sm_far atIndex:1];
+    [e setDepthStencilState:ds_on]; [e setRenderPipelineState:p_scene]; tris = 0;
+    for (uint32_t i = 0; i < mesh.nchunk; i++) { const Chunk *c = &mesh.chunk[i]; int last = i + 1 == mesh.nchunk;
+        if (!last && !inside(c, F.vp, 1)) continue;
+        float dx = fmaxf(fmaxf(c->lo[0] - eye.x, eye.x - c->hi[0]), 0), dz = fmaxf(fmaxf(c->lo[2] - eye.z, eye.z - c->hi[2]), 0);
+        uint32_t n = c->count + (!last && dx * dx + dz * dz < 85 * 85 ? c->dcount : 0); // grass directly follows its chunk
+        if (n) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:c->first vertexCount:n]; tris += n / 3; }
+    [e setRenderPipelineState:p_water]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:mesh.water_first vertexCount:mesh.water_count]; tris += mesh.water_count / 3;
+    [e setRenderPipelineState:p_sky]; [e setDepthStencilState:ds_sky]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [e endEncoding]; if (present) [cb presentDrawable:present]; return cb;
+}
+
+static int cmpf(const void *a, const void *b) { float x = *(float *)a, y = *(float *)b; return (x > y) - (x < y); }
+
+@implementation View
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)wantsUpdateLayer { return YES; }
+- (CALayer *)makeBackingLayer { return layer; }
+- (void)setFrameSize:(NSSize)s { [super setFrameSize:s]; layer.drawableSize = CGSizeMake(fmax(16, s.width * SCALE), fmax(16, s.height * SCALE)); }
+- (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
+- (void)mouseDown:(NSEvent *)e { [self capture:1]; }
+- (void)mouseMoved:(NSEvent *)e { if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
+- (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
+static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 8: return K_DOWN; case 3: return K_FLY; } return 0; }
+- (void)keyDown:(NSEvent *)e { if (e.keyCode == 53) { [self capture:0]; return; } keys |= bit(e.keyCode); }
+- (void)keyUp:(NSEvent *)e { keys &= ~bit(e.keyCode); }
+- (void)flagsChanged:(NSEvent *)e { if (e.modifierFlags & NSEventModifierFlagShift) keys |= K_RUN; else keys &= ~K_RUN; }
+@end
+
+@implementation App
+- (void)applicationDidFinishLaunching:(NSNotification *)n {
+    NSRect f = NSMakeRect(0, 0, 1280, 800);
+    win = [[NSWindow alloc] initWithContentRect:f styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable | NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
+    win.title = @"Foundry"; win.delegate = self; win.releasedWhenClosed = NO; win.acceptsMouseMovedEvents = YES; win.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+    layer = [CAMetalLayer layer]; layer.device = dev; layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB; layer.framebufferOnly = YES; layer.maximumDrawableCount = 3;
+    view = [[View alloc] initWithFrame:f]; view.wantsLayer = YES; win.contentView = view; [view setFrameSize:f.size];
+    hud = [NSTextField labelWithString:@""]; hud.font = [NSFont monospacedSystemFontOfSize:11 weight:NSFontWeightMedium]; hud.textColor = NSColor.whiteColor; hud.maximumNumberOfLines = 4; hud.frame = NSMakeRect(12, 728, 620, 62); hud.autoresizingMask = NSViewMinYMargin; hud.wantsLayer = YES;
+    NSShadow *sh = [NSShadow new]; sh.shadowColor = [NSColor colorWithWhite:0 alpha:.8]; sh.shadowBlurRadius = 2; hud.shadow = sh; [view addSubview:hud];
+    [win center]; [win makeKeyAndOrderFront:nil]; [win makeFirstResponder:view]; [NSApp activateIgnoringOtherApps:YES];
+    CADisplayLink *dl = [view displayLinkWithTarget:self selector:@selector(frame:)]; dl.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60); [dl addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    last_t = stat_t = bench_t0 = now();
+    [NSTimer scheduledTimerWithTimeInterval:.5 repeats:YES block:^(NSTimer *x) { // works even when the window is covered
+        hot_reload(); if (run_for > 0 && now() - bench_t0 > run_for) [self finish]; }];
+}
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
+- (void)windowDidResignKey:(NSNotification *)n { [view capture:0]; keys = 0; }
+- (void)applicationWillTerminate:(NSNotification *)n { if (rec) fclose(rec); }
+- (void)frame:(CADisplayLink *)dl {
+    double t = now(), dt = t - last_t; last_t = t;
+    if (!(win.occlusionState & NSWindowOcclusionStateVisible)) { stat_t = t; frames = late = 0; worst = cpu_sum = 0; return; } // hidden: do nothing at all
+    acc += fmin(dt, .1);
+    if (run_for > 0) keys = ((int)((t - bench_t0) / 6) & 1) ? K_FWD | K_RUN : K_FWD, look_x += .004f; // hands-free tour
+    while (acc >= 1.0 / TICK_HZ) { Input in = {keys, look_x, look_y}; look_x = look_y = 0; game->tick(st, &in); if (rec) fwrite(&in, sizeof in, 1, rec); acc -= 1.0 / TICK_HZ; }
+    dispatch_semaphore_wait(inflight, DISPATCH_TIME_FOREVER);
+    @autoreleasepool {
+        id<CAMetalDrawable> d = [layer nextDrawable];
+        if (!d) { dispatch_semaphore_signal(inflight); return; }
+        double c0 = now(); id<MTLCommandBuffer> cb = render(d.texture, acc * TICK_HZ, fmod(t, 3600), d);
+        [cb addCompletedHandler:^(id<MTLCommandBuffer> b) { gpu_ms = gpu_ms * .9 + (b.GPUEndTime - b.GPUStartTime) * 1e2; dispatch_semaphore_signal(inflight); }]; [cb commit]; cpu_sum += now() - c0;
+    }
+    frames++; worst = fmax(worst, dt); late += dt > .025; if (samples && nsamples < 1 << 20) samples[nsamples++] = dt * 1e3;
+    if (t - stat_t >= .5) {
+        if (rec) fflush(rec); // so a crash can still be replayed
+        static const char *th[] = {"cool", "warm", "HOT", "CRITICAL"};
+        hud.stringValue = [NSString stringWithFormat:@"%.0f fps   worst frame %.1f ms   GPU %.1f ms   CPU %.2f ms   %.0fk triangles   Mac: %s\n%s\n%s", frames / (t - stat_t), worst * 1e3, (double)gpu_ms, cpu_sum / frames * 1e3, tris / 1e3, th[NSProcessInfo.processInfo.thermalState & 3], status, captured ? "WASD walk, shift run, space jump, F fly (C down), esc free the mouse" : "click to look around"];
+        stat_t = t; frames = late = 0; worst = cpu_sum = 0;
+    }
+}
+- (void)finish {
+    int skip = nsamples > 60 ? 60 : 0, m = nsamples - skip, over = 0; float *s = samples + skip; run_for = 0;
+    if (m < 60) printf("window: only %d frames, it was covered or the screen was off. No result.\n", nsamples);
+    else { for (int i = 0; i < m; i++) over += s[i] > 25; qsort(s, m, 4, cmpf);
+        printf("window: %d frames, median %.2f ms, p99 %.2f ms, worst %.2f ms, missed %d, GPU %.2f ms, thermal %ld\n", m, s[m / 2], s[(int)(m * .99)], s[m - 1], over, (double)gpu_ms, (long)NSProcessInfo.processInfo.thermalState); }
+    [NSApp terminate:nil];
+}
+@end
+
+static void save_png(id<MTLTexture> t, NSString *path) {
+    int w = (int)t.width, h = (int)t.height; NSBitmapImageRep *r = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
+    [t getBytes:r.bitmapData bytesPerRow:w * 4 fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0]; uint8_t *b = r.bitmapData; for (int i = 0; i < w * h; i++) { uint8_t x = b[i * 4]; b[i * 4] = b[i * 4 + 2]; b[i * 4 + 2] = x; }
+    [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+}
+static const struct { const char *name; float x, z, yaw, pitch; } VIEWS[] = {
+    {"start", 14, 125, .02f, -.15f}, {"village", 70, -8, 1.35f, .03f}, {"pier", -4, -5, 1.5f, .05f}, {"mine", 112, -60, 2.35f - 1.57f, .02f}, {"beach", 40, 22, -1.15f, -.02f}, {"track", 66, 84, .3f, -.05f}};
+
+int main(int argc, char **argv) { @autoreleasepool {
+    char exe[4096]; if (realpath(argv[0], exe)) { *strrchr(exe, '/') = 0; chdir(exe); chdir(".."); } // run from anywhere
+    const char *mode = argc > 1 ? argv[1] : "", *arg = argc > 2 ? argv[2] : ""; setvbuf(stdout, NULL, _IOLBF, 0);
+    dev = MTLCreateSystemDefaultDevice(); queue = [dev newCommandQueue]; inflight = dispatch_semaphore_create(2);
+    verts = [dev newBufferWithLength:(NSUInteger)VCAP * sizeof(Vtx) options:MTLResourceStorageModeShared]; mesh.v = verts.contents; mesh.cap = VCAP; st = calloc(1, st_cap);
+    MTLDepthStencilDescriptor *dd = [MTLDepthStencilDescriptor new]; dd.depthCompareFunction = MTLCompareFunctionGreater; dd.depthWriteEnabled = YES; ds_on = [dev newDepthStencilStateWithDescriptor:dd];
+    dd.depthWriteEnabled = NO; dd.depthCompareFunction = MTLCompareFunctionGreaterEqual; ds_sky = [dev newDepthStencilStateWithDescriptor:dd]; dd.depthWriteEnabled = YES; dd.depthCompareFunction = MTLCompareFunctionLess; ds_shadow = [dev newDepthStencilStateWithDescriptor:dd];
+    sm_near = target(MTLPixelFormatDepth16Unorm, 2048, 2048, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); sm_far = target(MTLPixelFormatDepth16Unorm, 4096, 4096, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+    if (!load_shaders() || !load_game()) return 1;
+    t_src = newest_src();
+    if (!strcmp(mode, "--shots")) { // pictures without opening a window
+        NSString *dir = @(*arg ? arg : "build/shots"); [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        id<MTLTexture> t = target(MTLPixelFormatBGRA8Unorm_sRGB, 1920, 1200, 1, MTLStorageModeShared, MTLTextureUsageRenderTarget);
+        for (unsigned i = 0; i < sizeof VIEWS / sizeof *VIEWS; i++) { game->place(st, VIEWS[i].x, VIEWS[i].z, VIEWS[i].yaw, VIEWS[i].pitch); double g = 0, worst_g = 0;
+            for (int k = 0; k < 40; k++) { id<MTLCommandBuffer> cb = render(t, 1, 12 + k / 60.f, nil); [cb commit]; [cb waitUntilCompleted]; if (cb.error) { fprintf(stderr, "GPU: %s\n", cb.error.localizedDescription.UTF8String); return 1; } double ms = (cb.GPUEndTime - cb.GPUStartTime) * 1e3; if (k >= 10) { g += ms / 30; worst_g = fmax(worst_g, ms); } usleep(8000); }
+            save_png(t, [dir stringByAppendingFormat:@"/%s.png", VIEWS[i].name]); printf("%-8s GPU %.2f ms (worst %.2f), %uk triangles\n", VIEWS[i].name, g, worst_g, tris / 1000); }
+        return 0;
+    }
+    if (!strcmp(mode, "--replay")) { // re-run a recording exactly
+        FILE *f = fopen(*arg ? arg : "build/last.rec", "rb"); RecHeader h; Input in; if (!f || fread(&h, sizeof h, 1, f) != 1 || h.magic != REC_MAGIC || h.tick_hz != TICK_HZ) { fprintf(stderr, "no usable recording\n"); return 1; }
+        st->player = h.start; int n = 0; while (fread(&in, sizeof in, 1, f) == 1) { game->tick(st, &in); n++; } printf("replayed %d ticks, ended at %.4f %.4f %.4f\n", n, st->player.pos[0], st->player.pos[1], st->player.pos[2]); return 0;
+    }
+    if (!strcmp(mode, "--bench")) { run_for = *arg ? atof(arg) : 30; samples = malloc(4 << 20); }
+    else { rename("build/last.rec", "build/previous.rec"); if ((rec = fopen("build/last.rec", "wb"))) { RecHeader h = {REC_MAGIC, TICK_HZ, st->player}; fwrite(&h, sizeof h, 1, rec); } }
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+    NSApplication *a = NSApplication.sharedApplication; a.activationPolicy = NSApplicationActivationPolicyRegular; app = [App new]; a.delegate = app;
+    NSMenu *bar = [NSMenu new], *sub = [NSMenu new]; NSMenuItem *it = [NSMenuItem new]; [bar addItem:it]; it.submenu = sub; [sub addItemWithTitle:@"Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"]; [sub addItemWithTitle:@"Quit Foundry" action:@selector(terminate:) keyEquivalent:@"q"]; a.mainMenu = bar;
+    [a run];
+} return 0; }
