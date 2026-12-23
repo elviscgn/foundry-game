@@ -5,8 +5,9 @@ struct Vtx { packed_float3 p; packed_char4 n; packed_uchar4 c; };
 struct Frame {
     float4x4 vp, shadow[2], inv; // shadow: 0 near, 1 whole island
     float4 eye, sun, fog;        // eye.w time, sun.w land look 1-4, fog.w density
+    float4x4 hand;               // pickaxe to world
 };
-struct V { float4 pos [[position]]; float3 w; float3 n; float3 col; float mat [[flat]]; };
+struct V { float4 pos [[position]]; float3 w; float3 n; float3 col; float mat [[flat]]; float ore [[flat]]; };
 
 constant float3 SUN = float3(1.0, 0.90, 0.74) * 1.16;
 constant float3 AMB_UP = float3(0.44, 0.60, 0.88) * 0.52, AMB_DN = float3(0.62, 0.42, 0.32) * 0.34;
@@ -55,8 +56,11 @@ vertex V scene_v(uint id [[vertex_id]], const device Vtx *v [[buffer(0)]], const
     Vtx i = v[id]; float4 c = float4(uchar4(i.c)) / 255; float3 p = sway(float3(i.p), c.a, f.eye.w); V o;
     int m = i.n.w;
     if (m == 1) p.y -= smoothstep(50.0, 85.0, distance(p, f.eye.xyz)) * 0.75;
-    if (m == 4) p = float3(i.p); // grass sinks away, never pops
-    o.w = p; o.pos = f.vp * float4(p, 1); o.n = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127; o.col = m == 4 ? c.rgb : lin(c.rgb); o.mat = m;
+    if (m == 4) p = float3(i.p);
+    if (m == 5) p = (f.hand * float4(float3(i.p), 1)).xyz;
+    // grass sinks away, never pops
+    o.w = p; o.pos = f.vp * float4(p, 1); o.n = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127; o.col = m == 4 ? c.rgb : lin(c.rgb); o.mat = m; o.ore = floor(c.a * 255 / 32 + 0.5);
+    if (m == 5) { o.n = (f.hand * float4(o.n, 0)).xyz; o.pos.z = o.pos.z * 0.05 + 0.95 * o.pos.w; o.w = f.eye.xyz; } // always in front of walls
     return o;
 }
 // ---- the land, coloured per pixel so no edge has to follow a triangle ----
@@ -73,6 +77,7 @@ static float3 land(V i, constant Frame &f, depth2d<float> near, depth2d<float> f
     float rock = over(-sn.y + a * 0.035, -0.80, soft), bare = over(soil + a * 0.03, 0.5, soft * 0.8);
     float sand = 1 - over(y + a * 0.10 + b * 0.35, 1.75, soft * 3), track = (1 - over(path + a * 0.35, 2.0, soft * 5)) * over(y, 0.9, 0.1);
     float wet = 1 - over(y + a * 0.05, 0.22, 0.05 + soft);
+    float dug = smoothstep(0.14, 0.20, i.col.b), deep = saturate((i.col.b - 0.353) / 0.647); rock = max(rock, dug); bare *= 1 - dug; sand *= 1 - dug; track *= 1 - dug; wet *= 1 - dug;
     float3 n = sn, cg, cr, cc, cs, ct; // grass, red soil, cliff, sand, track
     if (look == 1) { // calm: a few big flat colours, sharp edges only on cliffs
         cg = mix(hex(0x6fa53a), hex(0x86b544), over(b, 0.05, 0)); cr = hex(0xd9592f); cs = hex(0xf0d79c); ct = hex(0xcf8d58);
@@ -94,20 +99,28 @@ static float3 land(V i, constant Frame &f, depth2d<float> near, depth2d<float> f
         float d = abs(fract(l) - 0.5), line = (1 - smoothstep(0.0, 1.6 * e + 0.004, d)) * saturate(1.2 - e * 2.5) * over(y, 2.2, 0.1); bool bold = (int(floor(l)) % 5) == 4;
         float3 ink = hex(0x5a2a22); cg = mix(cg, ink, line * (bold ? 0.85 : 0.40)); cr = mix(cr, ink, line * 0.4); cc = mix(cc, ink, line * (bold ? 0.85 : 0.40));
     }
+    if (dug > 0) { // what the pickaxe uncovered
+        n = normalize(mix(n, fn, dug * 0.6)); if (i.ore < 0.5) cc = mix(cc, cr * 0.92, dug);
+        if (i.ore > 1.5) { const uint O[3] = {0x8b9bb0, 0x2fb595, 0x23262e}; float3 q = i.w * 4.6; float g = vn(q.xy + q.z * 0.71) + vn(q.zy * 1.1 + q.x * 0.63 + 5);
+            cc = mix(cc * (i.ore > 3.5 ? 0.45 : 0.80), hex(O[clamp(int(i.ore) - 2, 0, 2)]), over(g, i.ore > 3.5 ? -0.25 : 0.05, 0)); }
+    }
     float3 c = mix(cg, cr, bare); c = mix(c, cc, rock); c = mix(c, cs, sand); c = mix(c, ct, track * (1 - sand * 0.6)); c *= 1 - 0.28 * wet;
-    c = mix(c, hex(0x3f8f8a), saturate((-1 - y) / 6));
+    c = mix(c, hex(0x3f8f8a), saturate((-1 - y) / 6) * (1 - dug));
     float d = dot(n, f.sun.xyz), s = d > 0 ? lit(i.w, look == 3 ? sn : fn, f, near, far) : 0;
     float l = saturate(d); if (look == 4) l = l > 0.62 ? 0.80 : l > 0.30 ? 0.52 : 0.18;
     float3 amb = mix(AMB_DN, AMB_UP, n.y * 0.5 + 0.5); if (look == 3) amb = amb * 1.15 + float3(0.05, 0.02, 0.07);
+    amb *= mix(1.0, 0.16, saturate(dug * 0.35 + deep * 1.3)); // less sky the deeper you are
+    float3 e = f.eye.xyz - i.w; float r2 = dot(e, e); // your lamp, only underground
+    amb += float3(1.0, 0.74, 0.46) * dug * (0.25 + deep) * (0.35 + 0.65 * saturate(dot(n, e / sqrt(r2 + 0.01)))) * 0.85 / (1.6 + r2 * 0.05);
     return c * (SUN * l * s + amb);
 }
 
 fragment float4 scene_f(V i [[stage_in]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]]) {
-    if (i.mat > 3.5) return float4(tone(haze(land(i, f, near, far), i.w, f, 1)), 1);
+    if (i.mat > 3.5 && i.mat < 4.5) return float4(tone(haze(land(i, f, near, far), i.w, f, 1)), 1);
     float3 n = normalize(i.n), c;
     if (i.mat > 0.5 && i.mat < 1.5) { int k = int(f.sun.w); i.col *= k == 2 ? float3(1.15, 0.92, 0.9) : k == 4 ? float3(0.95, 1.05, 1.5) : float3(1); } // tufts match the land
     float d = dot(n, f.sun.xyz);
-    if (i.mat > 1.5) { // clouds and far scenery: no shadows
+    if (i.mat > 1.5 && i.mat < 3.5) { // clouds and far scenery: no shadows
         bool cloud = i.mat < 2.5; float l = cloud ? saturate(d * 0.5 + 0.55) : saturate(d);
         c = i.col * (SUN * l * (cloud ? 0.72 : 0.9) + mix(AMB_DN, AMB_UP, n.y * 0.5 + 0.5) * (cloud ? 1.35 : 1.0));
         return float4(tone(haze(c, i.w, f, cloud ? 0.35 : 1.0)), 1);

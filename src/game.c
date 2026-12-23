@@ -20,10 +20,23 @@ float ground_at(const State *s, float x, float z) {
 #define PIER_X1 47.0f
 #define PIER_Z -5.0f
 #define PIER_Y 1.7f
+// The floor under a point, looking down from knee height. 1000 means solid there: a wall.
 static float floor_at(const State *s, float x, float z, float feet) {
-    float g = ground_at(s, x, z);
+    float g = ground_at(s, x, z), y = feet + 0.6f;
+    if (y < g && solid_at(s, x, y, z) > 0) return y - g > -0.6f ? g : 1000;
+    if (solid_at(s, x, fminf(y, g) - 0.05f, z) <= 0) { // dug out below: search for the floor
+        y = fminf(y, g); while (y > DIG_Y0 && solid_at(s, x, y, z) <= 0) y -= 0.1f;
+        float lo = y, hi = y + 0.1f; for (int i = 0; i < 6; i++) { float m = (lo + hi) / 2; if (solid_at(s, x, m, z) > 0) lo = m; else hi = m; } g = lo;
+    } else if (y < g) g = 1000;
     if (x > PIER_X0 && x < PIER_X1 && fabsf(z - PIER_Z) < 1.6f && feet > PIER_Y - 0.6f) g = fmaxf(g, PIER_Y);
     return g;
+}
+
+// Is there room for your body here? Checks chest and head, a little ahead of where you're going.
+static int room(const State *s, float x, float y, float z, float dx, float dz) {
+    float l = hypotf(dx, dz), ax = l > 0 ? dx / l * .32f : 0, az = l > 0 ? dz / l * .32f : 0;
+    for (int i = 0; i < 6; i++) { float side = (i % 3 - 1) * .8f, h = i < 3 ? .95f : 1.75f; if (solid_at(s, x + ax - az * side, y + h, z + az + ax * side) > 0) return 0; }
+    return 1;
 }
 
 static void place(State *s, float x, float z, float yaw, float pitch) {
@@ -34,10 +47,10 @@ static void place(State *s, float x, float z, float yaw, float pitch) {
 }
 
 static void init(State *s, int keep) {
-    Player saved = s->player;
+    Player saved = s->player; int same = keep && s->version == STATE_VERSION && s->size == sizeof *s;
     // Coming from an older layout: the bytes past the old fields were something else.
-    if (s->version != STATE_VERSION || s->size != sizeof *s) memset((char *)&saved + offsetof(Player, admin), 0, sizeof saved - offsetof(Player, admin));
-    memset(s, 0, sizeof *s);
+    if (!same) memset((char *)&saved + offsetof(Player, admin), 0, sizeof saved - offsetof(Player, admin));
+    if (same) memset((char *)s + SAVED, 0, sizeof *s - SAVED); else memset(s, 0, sizeof *s);
     s->version = STATE_VERSION; s->size = sizeof *s;
     world_heights(s);
     if (keep) s->player = saved; else place(s, 14, 125, 0.02f, -0.15f);
@@ -87,30 +100,34 @@ static void tick(State *s, const Input *in) {
     float len = sqrtf(mx * mx + mz * mz);
     if (len > 0) { mx /= len; mz /= len; }
     float x = p->pos[0], z = p->pos[2], y = p->pos[1];
-    int swim = !p->fly && y < -0.75f;
+    int sea = ground_at(s, x, z) < 0.3f, swim = !p->fly && sea && y < -0.75f; // a dry tunnel can go below sea level
     float v = p->fly ? (p->sprint ? FLY_FAST : FLY) : swim ? (p->sprint ? SWIM * 1.6f : SWIM) : (k & K_DOWN) ? SNEAK : p->sprint ? SPRINT : WALK;
     float grip = (p->fly ? 7 : p->grounded || swim ? 16 : 6) * dt; // quick on the ground, softer in the air
     p->vel[0] += (mx * v - p->vel[0]) * grip; p->vel[1] += (mz * v - p->vel[1]) * grip;
     if (len == 0 && hypotf(p->vel[0], p->vel[1]) < 0.05f) p->vel[0] = p->vel[1] = 0;
     float dx = p->vel[0] * dt, dz = p->vel[1] * dt, step = hypotf(dx, dz);
 
+    const float bed = sea ? -0.8f : -1000; // -0.8: floating with your head out
     if (p->fly) {
         x += dx; z += dz;
         y += (!!(k & K_JUMP) - !!(k & K_DOWN)) * (p->sprint ? 45 : 22) * dt;
-        float g = fmaxf(floor_at(s, x, z, y), -0.8f);
-        if (y <= g) { y = g; if (k & K_DOWN) { p->fly = 0; push_out(s, &x, &z); y = fmaxf(floor_at(s, x, z, y), -0.8f); } } // touch down to land
+        float g = fmaxf(floor_at(s, x, z, y), bed); if (g > 999) g = ground_at(s, x, z);
+        if (y <= g) { y = g; if (k & K_DOWN) { p->fly = 0; push_out(s, &x, &z); y = fmaxf(floor_at(s, x, z, y), bed); if (y > 999) y = ground_at(s, x, z); } } // touch down to land
         y = fminf(y, 300);
     } else {
         // Try the full step, then slide along one axis if the slope is too steep.
         float try[3][2] = {{dx, dz}, {dx, 0}, {0, dz}}; int moved = step == 0;
         for (int i = 0; i < 3 && !moved; i++) {
             float nx = x + try[i][0], nz = z + try[i][1], d = hypotf(try[i][0], try[i][1]);
-            if (d > 0 && floor_at(s, nx, nz, y) - fmaxf(y, -0.8f) <= d * 1.5f + 0.02f) { x = nx; z = nz; moved = 1; }
+            float to = floor_at(s, nx, nz, y), up = to - fmaxf(y, bed);
+            int dug = to < ground_at(s, nx, nz) - 0.05f || y < ground_at(s, x, z) - 0.05f; // rough floors: step up onto ledges
+            if (d > 0 && up <= (dug && p->grounded ? 0.55f : d * 1.5f + 0.02f) && room(s, nx, fmaxf(y, to), nz, try[i][0], try[i][1])) { x = nx; z = nz; moved = 1; }
         }
         if (!moved) p->vel[0] = p->vel[1] = 0;
         push_out(s, &x, &z);
-        float g = fmaxf(floor_at(s, x, z, y), -0.8f); // -0.8: floating with your head out
-        p->vy -= 22 * dt; y += p->vy * dt;
+        float g = fmaxf(floor_at(s, x, z, y), bed); if (g > 999) { float up = ground_at(s, x, z); g = up - y < 2 ? up : y; } // pushed into a bank: climb out
+        p->vy -= 22 * dt; float ny = y + p->vy * dt; if (p->vy > 0 && solid_at(s, x, ny + 1.8f, z) > 0) { p->vy = 0; ny = y; } // bumped your head
+        y = ny;
         // Stay glued to the ground when moving downhill.
         int glue = p->grounded && p->vy <= 0 && y - g < step * 1.6f + 0.03f;
         p->grounded = 0;
@@ -119,9 +136,27 @@ static void tick(State *s, const Input *in) {
     }
     float lim = WORLD / 2 - 5;
     p->pos[0] = fminf(fmaxf(x, -lim), lim); p->pos[2] = fminf(fmaxf(z, -lim), lim); p->pos[1] = y;
+
+    // Pickaxe: hold to keep swinging, the hit lands partway through.
+    if (p->swing || (k & K_DIG)) p->swing++;
+    if (p->swing == SWING_HIT) {
+        float cp = cosf(p->pitch), eye[3] = {p->pos[0], y + 1.68f, p->pos[2]}, dir[3] = {sinf(p->yaw) * cp, sinf(p->pitch), -cosf(p->yaw) * cp};
+        dig_strike(s, eye, dir, p->admin ? 2.6f : 1.15f);
+    }
+    if (p->swing >= SWING_LEN) p->swing = 0;
+    for (int i = 0; i < 48; i++) { Chip *c = &s->chips[i]; if (!c->life) continue; c->life--; c->v[1] -= 14 * dt; for (int a = 0; a < 3; a++) c->p[a] += c->v[a] * dt; if (solid_at(s, c->p[0], c->p[1], c->p[2]) > 0) { c->v[0] *= .5f; c->v[2] *= .5f; c->v[1] = fabsf(c->v[1]) * .3f; } }
+}
+
+static int update(State *s, Mesh *m, int slot) {
+    int changed = dig_update(s, m); Vtx *v = m->v + fx_first(slot); uint32_t n = 0;
+    for (int i = 0; i < 48; i++) { const Chip *c = &s->chips[i]; if (!c->life) continue;
+        float r = .05f * fminf(c->life / 25.f, 1) * (.7f + (i % 5) * .2f), a = c->life * .13f + i; const float T[4][3] = {{cosf(a), .3f, sinf(a)}, {-sinf(a), .4f, cosf(a)}, {-.6f * cosf(a), -.9f, -.5f}, {.2f, .9f, -cosf(a)}};
+        static const uint8_t F[12] = {0, 1, 2, 0, 1, 3, 1, 2, 3, 0, 2, 3};
+        for (int q = 0; q < 12; q++) { const float *t = T[F[q]]; v[n++] = (Vtx){{c->p[0] + t[0] * r, c->p[1] + t[1] * r, c->p[2] + t[2] * r}, {(int8_t)(t[0] * 70), 90, (int8_t)(t[2] * 70), MAT_SOLID}, {c->col >> 16, c->col >> 8 & 255, c->col & 255, 0}}; } }
+    m->fx_count = n; return changed;
 }
 
 const GameApi *game_api(void) {
-    static const GameApi api = { sizeof(State), init, world_build, tick, place };
+    static const GameApi api = { sizeof(State), init, world_build, tick, update, place };
     return &api;
 }

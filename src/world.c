@@ -309,7 +309,8 @@ static float red_soil(float x, float z) {
 
 int world_build(State *s, Mesh *m) {
     enum { MAXT = 1400 }; Thing palms[260], rocks[260], homes[MAX_HOUSES]; int np = 0, nr = 0, nh = 0;
-    m->nv = m->nchunk = 0; s->nblocks = 0;
+    m->nv = m->nchunk = 0; s->nblocks = s->nprops = 0; uint32_t cap = m->cap; m->cap = dyn_first(0);
+    memset(s->cellv, 0, sizeof s->cellv);
     for (int j = 0; j < 9; j++) for (int i = 0; i < 7; i++) {
         float x = 50 + i * 13 + 5 * (rnd(i, j, 100) - .5f), z = -56 + j * 14 + 5 * (rnd(i, j, 101) - .5f), y = ground_at(s, x, z), p = path_dist(x, z);
         if (y < 1.4f || y > 5 || p < 6.2f || mine_dist(x, z) < 16 || hypotf((x - 88) * 1.1f, z - 2) > 62 || rnd(i, j, 102) < .12f) continue;
@@ -330,11 +331,15 @@ int world_build(State *s, Mesh *m) {
         rocks[nr++] = (Thing){x, z, rnd(i, 3, 120) * 6.28f, .5f + 2 * rnd(i, 4, 120) * rnd(i, 5, 120), (uint32_t)i};
     }
     int full = 0; const float CS = WORLD / NCHUNK; const int CN = (GRID - 1) / NCHUNK;
+    for (int i = 0; i < np; i++) s->props[s->nprops++] = (Prop){palms[i].x, palms[i].z, .5f};
+    for (int i = 0; i < nr; i++) s->props[s->nprops++] = (Prop){rocks[i].x, rocks[i].z, rocks[i].k * .9f};
+    for (int i = 0; i < 6; i++) s->props[s->nprops++] = (Prop){147 - i * 2.4f, -95.3f + i * 2.4f, 2.6f}; // the mine's frame and rails
     static V3 LN[GRID][GRID]; static Col LC[GRID][GRID]; // scratch, refilled every build
     for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) {
         int l = i ? i - 1 : 0, r = i < GRID - 1 ? i + 1 : i, u = j ? j - 1 : 0, d = j < GRID - 1 ? j + 1 : j; float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2;
         LN[j][i] = norm(v3((s->h[j][l] - s->h[j][r]) / ((r - l) * CELL), 1, (s->h[u][i] - s->h[d][i]) / ((d - u) * CELL)));
-        LC[j][i] = s->h[j][i] < -5 ? 0 : (Col)(sat(path_dist(x, z) / 8) * 255) << 16 | (Col)(red_soil(x, z) * 255) << 8;
+        s->soil[j][i][0] = (uint8_t)(sat(path_dist(x, z) / 8) * 255); s->soil[j][i][1] = (uint8_t)(red_soil(x, z) * 255);
+        LC[j][i] = s->h[j][i] < -5 ? 0 : (Col)s->soil[j][i][0] << 16 | (Col)s->soil[j][i][1] << 8;
     }
     for (int cj = 0; cj < NCHUNK; cj++) for (int ci = 0; ci < NCHUNK; ci++) {
         Chunk *c = &m->chunk[m->nchunk]; B b = at(m, 0, 0, 0, 0, 1); c->first = m->nv;
@@ -342,6 +347,7 @@ int world_build(State *s, Mesh *m) {
             b.mat = MAT_LAND; V3 p[4], nrm[4]; Col soil[4]; float top = -99;
             for (int k = 0; k < 4; k++) { int u = i + (k & 1), w = j + (k >> 1); nrm[k] = LN[w][u]; soil[k] = LC[w][u]; p[k] = v3(u * CELL - WORLD / 2, s->h[w][u], w * CELL - WORLD / 2); top = fmaxf(top, p[k].y); }
             if (top < -5) continue; // the water hides it
+            s->cellv[j][i] = m->nv + 1;
             static const uint8_t D[2][2][3] = {{{0, 2, 1}, {1, 2, 3}}, {{0, 3, 1}, {0, 2, 3}}};
             for (int h = 0; h < 2; h++) {
                 const uint8_t *t = D[(i + j) & 1][h]; for (int a = 0; a < 3; a++) put(&b, p[t[a]], nrm[t[a]], soil[t[a]], 0);
@@ -385,5 +391,14 @@ int world_build(State *s, Mesh *m) {
     float a = WORLD / 2, z = 9000; Col deep = (Col)(sqrtf(1.f) * 255) << 16; const float Q[4][4] = {{-z, -z, z, -a}, {-z, a, z, z}, {-z, -a, -a, a}, {a, -a, z, a}};
     for (int i = 0; i < 4; i++) { V3 p = v3(Q[i][0], 0, Q[i][1]), r = v3(Q[i][2], 0, Q[i][3]), q = v3(p.x, 0, r.z), t = v3(r.x, 0, p.z), n = v3(0, 1, 0); tri_n(&w, p, q, t, n, deep, deep, deep, 0, 0, 0); tri_n(&w, t, q, r, n, deep, deep, deep, 0, 0, 0); }
     m->water_count = m->nv - m->water_first;
-    return full || w.full || m->nv >= m->cap;
+    // The pickaxe, modelled around where you hold it: y up the handle, -z away from you.
+    m->hand_first = m->nv; B p = at(m, 0, 0, 0, 0, 1); p.mat = MAT_HAND;
+    beam(&p, v3(0, -.30f, 0), v3(0, .46f, 0), .019f, 0x9a6a3e); box(&p, -.034f, .40f, -.05f, .034f, .49f, .05f, 0x4c535c);
+    beam(&p, v3(0, .445f, -.04f), v3(0, .43f, -.20f), .026f, 0x6d7782); beam(&p, v3(0, .43f, -.19f), v3(0, .385f, -.31f), .016f, 0xa9b4be);
+    beam(&p, v3(0, .445f, .04f), v3(0, .43f, .18f), .024f, 0x6d7782); m->hand_count = m->nv - m->hand_first;
+    int bad = full || w.full || p.full || m->nv >= m->cap; m->cap = cap;
+    m->half = m->used = m->ndug = m->fx_count = 0; memset(m->col, 0, sizeof m->col);
+    for (int y = 0; y < BY; y++) for (int z = 0; z < BX; z++) for (int x = 0; x < BX; x++) if (s->world.brick[y][z][x]) for (int e = 0; e < 4; e++) if (x >= (e & 1) && z >= (e >> 1)) s->dirty[z - (e >> 1)][x - (e & 1)] = 1;
+    dig_update(s, m);
+    return bad;
 }

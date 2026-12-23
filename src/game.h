@@ -4,16 +4,17 @@
 #include <stddef.h>
 
 typedef struct { float p[3]; int8_t n[4]; uint8_t c[4]; } Vtx; // n[3]: material, c[3]: wind sway
-enum { MAT_SOLID, MAT_GRASS, MAT_CLOUD, MAT_FAR, MAT_LAND }; // land: n is the smooth normal, c is {track distance / 8 m, red soil, unused, unused}
+enum { MAT_SOLID, MAT_GRASS, MAT_CLOUD, MAT_FAR, MAT_LAND, MAT_HAND }; // land: n is the smooth normal, c is {track distance / 8 m, red soil, how deep it was dug, ore}
 
 typedef struct { float lo[3], hi[3]; uint32_t first, count, dfirst, dcount; } Chunk; // d*: grass, near only
 
-enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128 };
+enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256 };
 typedef struct { uint32_t keys; float yaw, pitch; } Input; // yaw/pitch: change this tick
 
 // Survives every reload, even when the rest of State changes shape. Only append to it.
 typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, held; uint64_t tick;
     uint32_t admin, sprint; uint64_t jump_at, fwd_at; float vel[2]; // added in version 2
+    uint32_t swing; // ticks into the current pickaxe swing
 } Player;
 
 #define TICK_HZ 120
@@ -22,21 +23,56 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, 
 #define GRID 401
 #define NCHUNK 16
 #define MAX_HOUSES 96
-#define STATE_VERSION 2
+#define STATE_VERSION 3
+#define MAX_PROPS 640
+#define SWING_HIT 15u // ticks
+#define SWING_LEN 42u
+
+// What you have dug. Only 8 m bricks you touched take space; the rest is just the island's shape.
+#define BRICK 8
+#define BX 100
+#define BY 12
+#define BRICKS 16384
+#define DIG_Y0 -24 // lowest layer, metres
+#define DIG_NONE 127
+#define DIG_UNIT 32.0f // stored steps per metre
+enum { EARTH, STONE, IRON, COPPER, COAL, NMAT };
+typedef struct {
+    uint16_t brick[BY][BX][BX]; uint32_t nbricks; // 0: untouched
+    int8_t dig[BRICKS][BRICK * BRICK * BRICK];    // distance to the dug surface, negative is air
+    uint32_t bag[8]; uint64_t dug[8];             // carried now, dug ever
+    uint8_t spare[4096];                          // take new saved fields from here, so old saves still load
+} World;
+
+typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
+enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL };
 
 typedef struct { float x, z, hw, hd, c, s; } Block;
+typedef struct { float x, z, r; } Prop;
 typedef struct {
-    Player player;
-    uint32_t version, size;
+    Player player; // saved, along with world
+    World world;
+    uint32_t version, size; // from here on everything is rebuilt from code
     float h[GRID][GRID];
     Block blocks[MAX_HOUSES];
     int nblocks;
+    Prop props[MAX_PROPS]; int nprops; // no digging right under these
+    uint8_t soil[GRID][GRID][2];       // {track distance, red soil}
+    uint32_t cellv[GRID][GRID];        // where each 2 m land cell sits in the mesh, +1
+    uint8_t dirty[BX][BX];             // 8 m columns to redraw
+    Chip chips[48]; uint32_t nextchip, note, note_at;
 } State;
+#define SAVED offsetof(State, version)
+
+#define VCAP 4300000u
+#define DYN_HALF 800000u // dug land is rebuilt into one half while the other may still be on screen
+#define FX_SLOT 576u     // stone chips, one slot per frame in flight
 
 typedef struct {
     Vtx *v; uint32_t cap, nv;
     Chunk chunk[NCHUNK * NCHUNK + 1]; uint32_t nchunk; // last chunk: distant scenery, casts no shadow
-    uint32_t water_first, water_count;
+    uint32_t water_first, water_count, hand_first, hand_count, fx_count;
+    uint32_t half, used, ndug; uint16_t dug[BX * BX]; Chunk col[BX * BX]; // dug land, by 8 m column
 } Mesh;
 
 typedef struct {
@@ -44,7 +80,15 @@ typedef struct {
     void (*init)(State *, int keep_player);
     int (*build)(State *, Mesh *); // 0 on success
     void (*tick)(State *, const Input *);
+    int (*update)(State *, Mesh *, int slot); // redraw what was dug, 1 if land changed
     void (*place)(State *, float x, float z, float yaw, float pitch);
 } GameApi;
 const GameApi *game_api(void);
 float ground_at(const State *, float x, float z);
+float solid_at(const State *, float x, float y, float z); // above 0 is solid ground
+int dig_strike(State *, const float eye[3], const float dir[3], float r); // returns units dug
+int dig_update(State *, Mesh *);
+int material_at(const State *, int x, int y, int z);
+extern const uint32_t MAT_COL[NMAT];
+static inline uint32_t fx_first(int slot) { return VCAP - FX_SLOT * (3 - slot); }
+static inline uint32_t dyn_first(int half) { return VCAP - FX_SLOT * 3 - DYN_HALF * (2 - half); }
