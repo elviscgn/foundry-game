@@ -1,33 +1,27 @@
 // Shared between the host (window, Metal) and the game (hot-reloaded).
 #pragma once
-#include <stdint.h>
 #include <stddef.h>
+#include <stdint.h>
+#include "shared.h"
 
-typedef struct { float p[3]; int8_t n[4]; uint8_t c[4]; } Vtx; // n[3]: material, c[3]: wind sway
-enum { MAT_SOLID, MAT_GRASS, MAT_CLOUD, MAT_FAR, MAT_LAND, MAT_HAND }; // land: n is the smooth normal, c is {track distance / 8 m, red soil, how deep it was dug, ore}
-
-typedef struct { float lo[3], hi[3]; uint32_t first, count, dfirst, dcount; } Chunk; // d*: grass, near only
-
+// ---- input ----
 enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096 };
 // yaw, pitch, zoom: change this tick. cx, cy: the cursor, 0 in the middle, cy 1 at the top, cx scaled to match.
 typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy; } Input;
 
+// ---- what is saved ----
 // Survives every reload, even when the rest of State changes shape. Only append to it.
 typedef struct { float pos[3], prev[3], vy, yaw, pitch; uint32_t fly, grounded, held; uint64_t tick;
-    uint32_t admin, sprint; uint64_t jump_at, fwd_at; float vel[2]; // added in version 2
+    uint32_t admin, sprint; uint64_t jump_at, fwd_at; float vel[2];
     uint32_t swing; // ticks into the current pickaxe swing
 } Player;
 
 #define TICK_HZ 120
-#define WORLD 800.0f
-#define CELL 2.0f
-#define GRID 401
-#define NCHUNK 16
-#define MAX_HOUSES 96
-#define STATE_VERSION 3
-#define MAX_PROPS 640
+#define STATE_VERSION 4
 #define SWING_HIT 15u // ticks
 #define SWING_LEN 42u
+
+enum { LAND_RED, LAND_CHAIN, LAND_VOLCANO, LAND_CANYON, LAND_TOWERS, LAND_PINES, LANDS };
 
 // The camera above the island. Only floats in Pose: they are blended one by one.
 #define CAM_FOV 0.76f
@@ -38,66 +32,100 @@ typedef struct { float eye[3], at[3], yaw, pitch, fov, foot, dist; } View3;
 
 // What you have dug. Only 8 m bricks you touched take space; the rest is just the island's shape.
 #define BRICK 8
-#define BX 100
-#define BY 12
+#define BX 256
+#define BY 24
 #define BRICKS 16384
 #define DIG_Y0 -24 // lowest layer, metres
 #define DIG_NONE 127
 #define DIG_UNIT 32.0f // stored steps per metre
 enum { EARTH, STONE, IRON, COPPER, COAL, NMAT };
 typedef struct {
-    uint16_t brick[BY][BX][BX]; uint32_t nbricks; // 0: untouched
-    int8_t dig[BRICKS][BRICK * BRICK * BRICK];    // distance to the dug surface, negative is air
-    uint32_t bag[8]; uint64_t dug[8];             // carried now, dug ever
+    uint32_t kind, seed;                       // which world this is: everything else grows from these two
     Cam cam;
-    uint8_t spare[4096 - sizeof(Cam)];                          // take new saved fields from here, so old saves still load
+    uint32_t bag[8]; uint64_t dug[8];          // carried now, dug ever
+    uint8_t spare[4096 - sizeof(Cam)];         // take new saved fields from here, so old saves still load
+    uint32_t nbricks, where[BRICKS];           // the place of each brick you touched
+    int8_t dig[BRICKS][BRICK * BRICK * BRICK]; // distance to the dug surface, negative is air. Only the first nbricks are saved.
 } World;
 
+// ---- drawing ----
+typedef struct { float p[3]; int8_t n[4]; uint8_t c[4]; } Vtx; // n[3]: material, c[3]: depends on the material
+typedef struct { float p[3], h, c, s; uint32_t a, b; } Inst; // one copy of a model: place, height, turn times width, two colours (0xRRGGBB)
+typedef struct { uint32_t first, count; } Span;
+typedef struct { Span lod[3]; float far[3], r, top; } Model; // far: where each level of detail ends, in metres
+
+#define MODELS 128
+#define MAX_INST 90000u
+#define VCAP 1900000u
+#define ICAP 1400000u
+#define DYN_HALF 640000u // dug land is rebuilt into one half while the other may still be on screen
+#define FX_SLOT 576u     // stone chips, one slot per frame in flight
+#define NOISE 256
+
+typedef struct { uint32_t model, lod, first, count; } Draw;
+typedef struct { Draw draw[MODELS * 3]; uint32_t ndraw, used; Span patch[NLOD]; Span dug; } Scene; // what one camera sees; copies and patches are listed by number
+typedef struct { float plane[5][4]; int planes; float eye[3], zoom; int shadow; } Eye;           // zoom: 1 is normal, higher shows more detail. shadow: 1 near, 2 far
+
+typedef struct {
+    Vtx *v; uint32_t *ix; uint32_t nv, nix;                     // models
+    Model model[MODELS]; uint32_t nmodel;
+    uint32_t fx_count, half, used, ndug; uint16_t dug[BX * BX]; Span col[BX * BX]; // dug land, by 8 m column
+    uint8_t noise[NOISE][NOISE][4]; float pal[PALETTE][4];
+} Mesh;
+
+// ---- what is rebuilt from code ----
+typedef struct { float x, z; } Pt;
+typedef struct { float harbour[2], inland[2], plain[2]; } Site;
+typedef struct { float x, z, hw, hd, c, s, top; } Block;        // a building you can't walk through
+typedef struct { float x0, z0, x1, z1, hw, y; } Deck;           // a pier or bridge you can walk on
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
 enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
+#define MAX_BLOCKS 400
+#define MAX_DECKS 16
 
-typedef struct { float x, z, hw, hd, c, s; } Block;
-typedef struct { float x, z, r; } Prop;
 typedef struct {
-    Player player; // saved, along with world
-    World world;
-    uint32_t version, size; // from here on everything is rebuilt from code
+    Player player; World world;                // saved
+    uint32_t version, size;                    // from here on everything is rebuilt
     float h[GRID][GRID];
-    Block blocks[MAX_HOUSES];
-    int nblocks;
-    Prop props[MAX_PROPS]; int nprops; // no digging right under these
-    uint8_t soil[GRID][GRID][2];       // {track distance, red soil}
-    uint32_t cellv[GRID][GRID];        // where each 2 m land cell sits in the mesh, +1
-    uint8_t dirty[BX][BX];             // 8 m columns to redraw
+    uint8_t hole[GRID][GRID];                  // land cells replaced by dug land
+    uint8_t land[GRID][GRID][4];               // slope x, slope z, light from the sky, jungle
+    uint8_t soil[GRID][GRID][4];               // sand, bare soil, dryness, distance to a road (8 m)
+    Inst inst[MAX_INST]; uint16_t what[MAX_INST]; uint32_t ninst, cell[NPATCH * NPATCH + 2]; // sorted by patch; the last range is far scenery
+    float low[NPATCH][NPATCH], high[NPATCH][NPATCH], err[NPATCH][NPATCH][NLOD]; uint8_t opened[NPATCH][NPATCH];
+    Block blocks[MAX_BLOCKS]; int nblocks; Deck decks[MAX_DECKS]; int ndecks;
+    Site site;
+    uint16_t brick[BY][BX][BX];                // 0: untouched
+    uint8_t dirty[BX][BX];                     // 8 m columns to redraw
     Chip chips[48]; uint32_t nextchip, note, note_at;
 } State;
-#define SAVED offsetof(State, version)
-
-#define VCAP 4300000u
-#define DYN_HALF 800000u // dug land is rebuilt into one half while the other may still be on screen
-#define FX_SLOT 576u     // stone chips, one slot per frame in flight
-
-typedef struct {
-    Vtx *v; uint32_t cap, nv;
-    Chunk chunk[NCHUNK * NCHUNK + 1]; uint32_t nchunk; // last chunk: distant scenery, casts no shadow
-    uint32_t water_first, water_count, hand_first, hand_count, fx_count;
-    uint32_t half, used, ndug; uint16_t dug[BX * BX]; Chunk col[BX * BX]; // dug land, by 8 m column
-} Mesh;
+#define SAVED offsetof(State, world.dig) // plus the bricks in use
 
 typedef struct {
     size_t state_size;
-    void (*init)(State *, int keep_player);
-    int (*build)(State *, Mesh *); // 0 on success
+    void (*start)(State *, uint32_t kind, uint32_t seed); // a new world
+    void (*wake)(State *);                                // same world, after a reload or a load: rebuild what isn't saved
+    int (*build)(State *, Mesh *);                        // 0 on success
     void (*tick)(State *, const Input *);
-    int (*update)(State *, Mesh *, int slot); // redraw what was dug, 1 if land changed
+    int (*update)(State *, Mesh *, int slot);             // redraw what was dug, 1 if land changed
     void (*place)(State *, float x, float z, float yaw, float pitch); // on foot
     void (*view)(State *, float alpha, float look_x, float look_y, View3 *);
+    void (*see)(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 } GameApi;
 const GameApi *game_api(void);
+
+// shape.c, world.c, models.c, scene.c
+void shape_land(State *);
+void world_make(State *);
+void models_build(Mesh *);
+void scene_ready(State *);
+void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
+extern const char *const LAND_NAME[LANDS];
+// game.c, dig.c, camera.c
 float ground_at(const State *, float x, float z);
 float solid_at(const State *, float x, float y, float z); // above 0 is solid ground
 int dig_strike(State *, const float eye[3], const float dir[3], float r); // returns units dug
 int dig_update(State *, Mesh *);
+void dig_wake(State *);
 int material_at(const State *, int x, int y, int z);
 void player_place(State *, float x, float z, float yaw, float pitch);
 void cam_ready(State *);
