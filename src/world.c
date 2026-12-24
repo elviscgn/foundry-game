@@ -9,6 +9,7 @@
 #include <string.h>
 
 const char *const LAND_NAME[LANDS] = {"Red coast", "Island chain", "Volcano", "Dry canyons", "Stone towers", "Pine fjords", "Zanzibar"};
+const char *const LAND_SAYS[LANDS] = {"Red cliffs, wide bays and thick jungle", "Small islands close together", "One huge mountain and very little flat land", "Dry red gorges, with palms by the water", "Steep green rocks standing in the sea", "Cold water, deep bays and pine woods", "The real coast and villages, and nothing to mine"};
 void land_name(uint32_t kind, uint32_t seed, char out[40]) { // a first and a second half, chosen by the seed
     if (kind == LAND_ZANZIBAR) { memcpy(out, "Zanzibar", 9); return; }
     static const char *const A[LANDS][12] = {{"Porto ", "Santa ", "Cabo ", "Punta ", "Villa ", "Costa "}, {"Lantern ", "Swallow ", "Compass ", "Pelican ", "Driftwood ", "Halcyon "}, {"Ember ", "Cinder ", "Ash ", "Smoke ", "Kindle ", "Black "}, {"Sundown ", "Copper ", "Lonely ", "Rattle ", "Dusty ", "Redwall "}, {"Needle ", "Jade ", "Heron ", "Tall ", "Thousand ", "Mist "}, {"Skar", "Grim", "Ulv", "Rav", "Frost", "Storm"}},

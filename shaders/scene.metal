@@ -366,7 +366,8 @@ static float smooth_height(texture2d<float> t, float2 uv) { // bends between the
 fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float4 &view [[buffer(1)]], texture2d<float> pic [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> letters [[texture(2)]], texture2d<float> map [[texture(3)]], texture2d<float> fog [[texture(4)]]) {
     float a = i.col.a; float3 c = i.col.rgb;
     if (i.kind == Q_TEXT) a *= saturate((letters.sample(flat_smp, i.uv).r - 0.5) * 2 * LETTER_REACH * i.p * view.z + 0.5) * (1 - view.w);
-    else if (i.kind == Q_GLOW) { float d = 1 - saturate(letters.sample(flat_smp, i.uv).r * 2); d *= d; a *= 1 - mix(d, d * d, saturate((30 - i.p) / 12)); } // small letters get the firmer edge
+    else if (i.kind == Q_GLOW) { // right around a letter nothing may be brighter than this. What is dark enough already stays as it is
+        float e = smoothstep(0.0, 0.62, letters.sample(flat_smp, i.uv).r * 2), m = 1 - (1 - min(1.0, i.q / max(dot(under.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-3))) * e * a; return float4(under.rgb * m + c * (1 - m), 1); }
     else if (i.kind == Q_DIM) { // white letters need dark ground: take away only the light that is too much
         float2 uv = i.pos.xy / (view.xy * view.z); float e = saturate(1 - length(max(abs(i.at) - i.half_ + i.p, 0.0)) / i.p); float3 mean = 0; float most = 0; const float3 Y = float3(0.2126, 0.7152, 0.0722);
         for (int k = 0; k < 9; k++) { float3 s = soft.sample(flat_smp, uv + (float2(k % 3, k / 3) - 1) * 8 / view.xy).rgb; mean += s / 9; most = max(most, dot(s, Y)); }
@@ -377,12 +378,12 @@ fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float
     else if (i.kind == Q_SHADE) { float t = saturate(0.5 - 0.5 * i.at.y / i.half_.y * i.p); return float4(under.rgb * mix(float3(1), c, a * t * t * (3 - 2 * t)), 1); } // like the sky higher up: deeper, not greyer
     else if (i.kind == Q_BLUR) { // the world out of focus, behind a page
         float2 n = float2(fog.get_width(), fog.get_height()), s0 = i.pos.xy / (view.xy * view.z) * n - 0.5, t = fract(s0), g = 1 - t, w0 = g * g * g / 6, w1 = 2.0 / 3 - t * t * (2 - t) / 2, w2 = 2.0 / 3 - g * g * (2 - g) / 2, w3 = t * t * t / 6, A = w0 + w1, B = w2 + w3, p = (floor(s0) - 0.5 + w1 / A) / n, q = (floor(s0) + 1.5 + w3 / B) / n;
-        float3 s = A.y * (A.x * fog.sample(flat_smp, p).rgb + B.x * fog.sample(flat_smp, float2(q.x, p.y)).rgb) + B.y * (A.x * fog.sample(flat_smp, float2(p.x, q.y)).rgb + B.x * fog.sample(flat_smp, q).rgb); float l = dot(s, float3(0.30, 0.55, 0.15)); c = mix(c, float3(0.030, 0.135, 0.225), saturate(l * 1.5) * i.p) + s * 0.035; // in blues, like the survey
+        float3 s = A.y * (A.x * fog.sample(flat_smp, p).rgb + B.x * fog.sample(flat_smp, float2(q.x, p.y)).rgb) + B.y * (A.x * fog.sample(flat_smp, float2(p.x, q.y)).rgb + B.x * fog.sample(flat_smp, q).rgb); float l = dot(s, float3(0.30, 0.55, 0.15)); c = mix(c, float3(0.022, 0.110, 0.190), saturate(l * 1.2) * 0.26 * i.p) + s * 0.008; // in blues, like the survey
     }
     else { // a small map: land lifts out of the sea, line by line
         float h = smooth_height(map, i.uv), w = fwidth(h), far = min(min(i.uv.x, i.uv.y), min(1 - i.uv.x, 1 - i.uv.y)), up = i.p * 1.3, shown = smoothstep(0.0, 0.3, up - max(h, 0.0) / 260), land = saturate(h / max(w, 1e-4) + 0.5);
         float3 q = mix(under.rgb, mix(float3(0.020, 0.105, 0.180), float3(0.150, 0.420, 0.560), saturate(h / 150)), land * shown * 0.92);
-        float line = h > 0.4 ? max(every(h, 12, 1.2) * 0.42, every(h, 60, 2.0) * 0.80) : max(every(-h, 5, 1.0) * 0.30, every(-h, 20, 1.2) * 0.34) * exp(h / 26) * smoothstep(0.0, 0.10, far);
+        float line = h > 0.4 ? max(every(h, 12, 1.2) * 0.42, every(h, 60, 2.0) * 0.80) * smoothstep(3.0, 8.0, h) : max(every(-h, 5, 1.0) * 0.30, every(-h, 20, 1.2) * 0.34) * exp(h / 26) * smoothstep(0.0, 0.10, far);
         q = mix(q, float3(0.55, 0.88, 1.0), line * shown); q = mix(q, float3(1), saturate(1.8 - abs(h) / max(w, 1e-4)) * smoothstep(0.0, 0.25, up)); return float4(mix(under.rgb, q, a), 1);
     }
     return float4(mix(under.rgb, c, a), 1);

@@ -106,7 +106,7 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, ICONS };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SCROLL, I_TURN, ICONS };
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
 typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS]; float kern[FONTS][GLYPHS][GLYPHS]; } Type;
@@ -170,7 +170,7 @@ void works_build(Mesh *, const State *); // built.c: the parts that differ in ev
 void palette(uint32_t kind, float out[PALETTE][4]);
 void scene_ready(State *);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
-extern const char *const LAND_NAME[LANDS];
+extern const char *const LAND_NAME[LANDS], *const LAND_SAYS[LANDS];
 void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very island is called
 // letters.c, ui.c
 void letters_make(Type *, uint8_t *picture);

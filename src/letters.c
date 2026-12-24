@@ -7,13 +7,21 @@
 #include <string.h>
 
 // Line drawings on a 24 by 24 grid, y down. The same letters as SVG paths, plus O x y r for a circle.
+#define MOUSE "M12 3.4C8.4 3.4 6.5 5.7 6.5 9V15C6.5 18.3 8.4 20.6 12 20.6C15.6 20.6 17.5 18.3 17.5 15V9C17.5 5.7 15.6 3.4 12 3.4Z"
 static const char *const ICON[ICONS] = {
-    [I_SURVEY] = "O10.5 10.5 6.6 M15.4 15.4L20.6 20.6 M7 11.8l2.1-2.5 1.8 1.8 2.6-3",
+    [I_SURVEY] = "M12 3.6L20.6 8L12 12.4L3.4 8Z M3.6 12.2L12 16.5L20.4 12.2 M3.6 16.3L12 20.6L20.4 16.3",
     [I_WALK] = "O13.2 4.4 1.7 M12.7 8.3L11 13.6l2.9 3 .9 4.6 M11 13.6l-1.2 3.6-2.6 3.6 M12.7 8.3L9 10.2l-1 3 M12.7 8.3l2.5 2.9 2.8.9",
     [I_WORLDS] = "M3.4 19.2C6.4 15.2 17.6 15.2 20.6 19.2 M12 16.2C11.7 12.4 12.3 9.9 13.4 7.6 M13.4 7.6C10.8 5.7 8.2 6.3 6.9 8.6 M13.4 7.6C16 5.8 18.6 6.6 19.6 9 M13.4 7.6C12.6 5.2 14 3.4 16.2 3 M13.4 7.6c-2.3.9-3.3 2.6-3.1 4.7",
-    [I_BACK] = "M14.5 5.5L8 12l6.5 6.5", [I_NEXT] = "M9.5 5.5L16 12l-6.5 6.5", [I_CLOSE] = "M6 6L18 18 M18 6L6 18"};
+    [I_BACK] = "M14.5 5.5L8 12l6.5 6.5", [I_NEXT] = "M9.5 5.5L16 12l-6.5 6.5", [I_CLOSE] = "M6 6L18 18 M18 6L6 18",
+    [I_PORT] = "O12 5.2 2 M12 7.2V20.4 M8.2 10.8H15.8 M4 13.4C4.4 18 7.6 20.4 12 20.4C16.4 20.4 19.6 18 20 13.4",
+    [I_HOUSE] = "M3.4 11.4L12 4.2L20.6 11.4 M5.8 9.8V19.8H18.2V9.8 M10 19.8V14.4H14V19.8",
+    [I_LIGHT] = "M9 20.4L10 9.6H14L15 20.4Z M9.8 9.4V6.4L12 3.8L14.2 6.4V9.4 M9.6 14.8H14.4 M17.4 6.6L20.6 5.4 M6.6 6.6L3.4 5.4",
+    [I_MINE] = "M4.6 19.8L14.8 8.8 M7 4.8C12 3.4 18.4 8.4 19.6 15.6",
+    [I_PEOPLE] = "O9 8 3.2 M3.2 19.4C3.2 15.4 5.6 13.8 9 13.8C12.4 13.8 14.8 15.4 14.8 19.4 M15.8 5C18.6 5.6 18.6 10.4 15.8 11 M17.6 14.2C19.8 14.8 20.9 16.6 20.9 19.4",
+    [I_JOBS] = "M3.8 8.2H20.2V19.2H3.8Z M8.8 8.2V5H15.2V8.2 M3.8 13.2H20.2",
+    [I_DRAG] = MOUSE " M12 3.4V10.4 M6.5 10.4H12 M9.2 6.9V7.7", [I_SCROLL] = MOUSE " M12 7V10.4", [I_TURN] = MOUSE " M12 3.4V10.4 M12 10.4H17.5 M14.8 6.9V7.7"};
 #define PEN 1.75
-static const struct { const char *file; int weight; float dots; } FONT[FONTS] = {{"ClashDisplay-Variable.ttf", 600, 108}, {"switzer-500.woff2", 0, 50}, {"switzer-600.woff2", 0, 50}};
+static const struct { const char *file; int weight; float dots, space; } FONT[FONTS] = {{"ClashDisplay-Variable.ttf", 600, 108, .07f}, {"switzer-500.woff2", 0, 50, .03f}, {"switzer-600.woff2", 0, 50, .03f}}; // space: how much wider a space gets, so small words stay apart
 #define ICON_DOTS 66.0f
 #define REACH (LETTER_REACH) // how far the distance is known, in letter heights
 
@@ -78,7 +86,7 @@ void letters_make(Type *t, uint8_t *picture) {
     enum { ALL = FONTS * GLYPHS + ICONS }; CGPathRef *shape = calloc(ALL, sizeof *shape); CTFontRef f[FONTS]; memset(t, 0, sizeof *t); memset(picture, 0, LETW * LETH); int x = 0, y = 0, tall = 0;
     for (int k = 0; k < FONTS; k++) { f[k] = font(k); UniChar s[GLYPHS]; CGGlyph g[GLYPHS]; static CGSize adv[FONTS][GLYPHS]; for (int i = 0; i < GLYPHS; i++) s[i] = letter(i); CTFontGetGlyphsForCharacters(f[k], s, g, GLYPHS); CTFontGetAdvancesForGlyphs(f[k], kCTFontOrientationHorizontal, g, adv[k], GLYPHS);
         for (int i = 0; i < GLYPHS; i++) { t->g[k][i].adv = (float)adv[k][i].width / FONT[k].dots; CGPathRef p = CTFontCreatePathForGlyph(f[k], g[i], NULL); if (p) { shape[k * GLYPHS + i] = CGPathCreateCopyByNormalizing(p, false); CGPathRelease(p); } }
-        kerning(f[k], adv[k], FONT[k].dots, t->kern[k]); CFRelease(f[k]); }
+        t->g[k][0].adv += FONT[k].space; kerning(f[k], adv[k], FONT[k].dots, t->kern[k]); CFRelease(f[k]); }
     for (int i = 0; i < ICONS; i++) { CGPathRef p = drawing(ICON[i]); if (p) { shape[FONTS * GLYPHS + i] = CGPathCreateCopyByNormalizing(p, false); CGPathRelease(p); } }
     for (int i = 0; i < ALL; i++) { if (!shape[i] || CGPathIsEmpty(shape[i])) continue; Glyph *g = i < FONTS * GLYPHS ? &t->g[i / GLYPHS][i % GLYPHS] : &t->icon[i - FONTS * GLYPHS]; const float dots = i < FONTS * GLYPHS ? FONT[i / GLYPHS].dots : ICON_DOTS, r = REACH * dots; CGRect b = CGPathGetPathBoundingBox(shape[i]);
         float x0 = floorf((float)CGRectGetMinX(b) - r), y0 = floorf(-(float)CGRectGetMaxY(b) - r); int w = (int)ceilf((float)CGRectGetMaxX(b) + r - x0), h = (int)ceilf(-(float)CGRectGetMinY(b) + r - y0); if (x + w > LETW) { x = 0; y += tall; tall = 0; } if (y + h > LETH) { fprintf(stderr, "letters: the picture is full\n"); break; }
