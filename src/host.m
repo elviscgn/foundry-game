@@ -10,6 +10,8 @@
 #include <time.h>
 #include <pthread/qos.h>
 #include "game.h"
+#include "models.h"
+static int lone; // the showroom: one model at a time, never hidden for being close
 
 #define SCALE 1.5 // the 3D picture, in pixels per point. The screen has 2, and text is drawn at 2. Lower is cooler.
 #define NEAR_R 58.0f
@@ -208,7 +210,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     d.depthAttachment.texture = depth; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = 0; d.depthAttachment.storeAction = MTLStoreActionDontCare;
     id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setVertexBytes:&F length:sizeof F atIndex:1]; [e setFragmentBytes:&F length:sizeof F atIndex:1];
     id<MTLTexture> tex[9] = {sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads, t_ore}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 9)]; [e setVertexTextures:tex withRange:NSMakeRange(0, 9)]; [e setDepthStencilState:ds_on];
-    Eye k = look_from(F.vp, eye, zoom, 0); k.clear = 9 * (1 - eye3.foot); k.folded = did.scan[3] > .999f && did.scan[2] >= 3600; draw_world(e, &k, &tris);
+    Eye k = look_from(F.vp, eye, zoom, 0); k.clear = lone ? 0 : 9 * (1 - eye3.foot); k.folded = did.scan[3] > .999f && did.scan[2] >= 3600; draw_world(e, &k, &tris);
     [e setRenderPipelineState:stage[PP_MODELS]];
     if (mesh.fx_count) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:fx_first(slot) vertexCount:mesh.fx_count instanceCount:1 baseInstance:0];
     if (!p->fly && eye3.foot > .98f && p->axe > 0) { const Span *o = &mesh.model[mesh.hand].lod[0]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:o->count indexType:MTLIndexTypeUInt32 indexBuffer:ixs indexBufferOffset:o->first * 4 instanceCount:1 baseVertex:0 baseInstance:0]; }
@@ -424,6 +426,19 @@ static void shots(NSString *dir, const char *only, id<MTLTexture> t, const char 
         face = (Face){.w = t.width / 2.f, .h = t.height / 2.f, .x = show == TOOL_WALK ? t.width * .3f : -99, .y = t.height * .24f, .dt = show == TOOL_WORLDS ? .1f : 1 / 60.f}; double w, g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (best %.2f), %uk triangles", prefix, SHOTS[i].name, g, w, tris / 1000); float low[2], where[2][2]; readable(t, low, where); for (int b = 0; b < 2; b++) if (low[b] < 99) printf(", %s letters %.1f:1 at %.0f,%.0f", b ? "big" : "small", low[b], where[b][0], where[b][1]); putchar(10); }
 }
 
+static void showroom(NSString *dir, id<MTLTexture> t, int from, int to) { // every model by itself on flat sand, in the colours this world gives it
+    lone = 1; static Inst one[MODELS]; static int has[MODELS]; for (uint32_t i = 0; i < st->ninst; i++) { const int w = st->what[i]; if (!has[w]) { has[w] = 1; one[w] = st->inst[i]; } }
+    for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) { st->h[j][i] = 3; st->hole[j][i] = 0; memcpy(st->land[j][i], (uint8_t[4]){128, 128, 255, 0}, 4); memcpy(st->soil[j][i], (uint8_t[4]){255, 0, 0, 0}, 4); }
+    for (int b = 0; b < NPATCH; b++) for (int a = 0; a < NPATCH; a++) { st->low[b][a] = 2; st->high[b][a] = 60; st->peak[b][a] = 3; st->opened[b][a] = 0; memset(st->err[b][a], 0, sizeof st->err[b][a]); }
+    memset(st->roads, 0, sizeof st->roads); t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_roads = picture(MTLPixelFormatRGBA8Unorm, RMAP, st->roads, 4, YES);
+    st->nblocks = st->ndecks = 0; memset(&st->town, 0, sizeof st->town); memset(st->cell, 0, sizeof st->cell); st->ninst = 1; st->cell[NPATCH * NPATCH + 1] = 1; memset(&st->ui, 0, sizeof st->ui); st->ui.hidden = 1; st->ui.open = 99;
+    for (int m = from; m < to; m++) { const Model *o = &mesh.model[m]; if (!o->lod[0].count || m == M_HAND || m == M_TOWN) continue;
+        Inst k = one[m]; if (!has[m]) { k = (Inst){.h = 1, .c = 1, .a = is_plant(m) ? 0x5c9a34 : 0xf4ecd8, .b = 0xa4513a}; } const float l = hypotf(k.c, k.s); k.c = l; k.s = 0; k.p[0] = k.p[1] = k.p[2] = 0; k.p[1] = 3; st->inst[0] = k; st->what[0] = (uint16_t)m;
+        const float r = o->r * l, top = o->top * k.h, size = fmaxf(r, top * .62f); Cam *c = &st->world.cam; *c = (Cam){.mode = CAM_ABOVE}; c->goal = (Pose){.at = {0, 3 + top * .42f, 0}, .yaw = -.65f, .tilt = .20f, .dist = size * 2.1f + 1.0f}; c->now = c->prev = c->goal;
+        for (int e = 0; e < 2; e++) { c->goal.yaw = e ? 2.3f : -.65f; c->now = c->prev = c->goal; double w; near_c.x = 1e9f; far_old = 1; shoot(t, 2, &w); save_png(t, [dir stringByAppendingFormat:@"/%03d%c.png", m, "ab"[e]]); }
+        printf("%d: %u %u %u %u corners\n", m, o->lod[0].count, o->lod[1].count, o->lod[2].count, o->lod[3].count); }
+}
+
 int main(int argc, char **argv) { @autoreleasepool {
     char exe[4096]; if (realpath(argv[0], exe)) { *strrchr(exe, '/') = 0; chdir(exe); chdir(".."); } // run from anywhere
     const char *mode = argc > 1 ? argv[1] : "", *arg = argc > 2 ? argv[2] : ""; setvbuf(stdout, NULL, _IOLBF, 0);
@@ -449,6 +464,11 @@ int main(int argc, char **argv) { @autoreleasepool {
         id<MTLTexture> t = target(MTLPixelFormatBGRA8Unorm_sRGB, w * 2, h * 2, 1, MTLStorageModeShared, MTLTextureUsageRenderTarget);
         for (uint32_t k = 0; k < LANDS; k++) if (!strcmp(kind, "all") || atoi(kind) == (int)k) { char pre[16] = ""; if (!strcmp(kind, "all")) snprintf(pre, sizeof pre, "%u-", k); new_world(k, (uint32_t)atoi(seed)); shots(dir, only, t, pre); }
         return 0;
+    }
+    if (!strcmp(mode, "--models")) { // every model by itself, from two sides: --models folder first last
+        NSString *dir = @(*arg ? arg : "build/models"); [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        id<MTLTexture> t = target(MTLPixelFormatBGRA8Unorm_sRGB, 960, 720, 1, MTLStorageModeShared, MTLTextureUsageRenderTarget); new_world(LAND_ZANZIBAR, 1); face = (Face){.w = 480, .h = 360, .x = -99, .y = -99, .dt = 1 / 60.f};
+        showroom(dir, t, argc > 3 ? atoi(argv[3]) : 0, argc > 4 ? atoi(argv[4]) : M_END); return 0;
     }
     if (!strcmp(mode, "--savetest")) { // in its own folder, so it can never touch your real save
         mkdir("build/savetest", 0755); if (chdir("build/savetest")) return 1; saving = 1; new_world(LAND_RED, 7); char path[96], aside[128]; save_path(path, "sav"); snprintf(aside, sizeof aside, "%s.unreadable", path); remove(path); remove(aside);

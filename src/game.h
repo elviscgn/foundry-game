@@ -62,8 +62,8 @@ typedef struct {
 typedef struct { float p[3]; int8_t n[4]; uint8_t c[4]; } Vtx; // n[3]: material, c[3]: depends on the material
 typedef struct { float p[3], h, c, s; uint32_t a, b; } Inst; // one copy of a model: place, height, turn times width, two colours (0xRRGGBB). The top bit of b: a plant, folded away in a survey
 typedef struct { uint32_t first, count; } Span;
-#define MLOD 4
-typedef struct { Span lod[MLOD]; float far[MLOD], r, top; } Model; // far: where each level of detail ends, in metres
+#define MLOD 5
+typedef struct { Span lod[MLOD]; float far[MLOD], r, top; int cast; } Model; // cast: the level that throws shadows far away; near you it is at least two better. far: where each level of detail ends, in metres
 
 #define MODELS 128
 #define MAX_INST 170000u

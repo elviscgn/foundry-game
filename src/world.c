@@ -32,7 +32,7 @@ static const float SNOW[LANDS] = {[LAND_RED] = 1e6f, [LAND_CHAIN] = 1e6f, [LAND_
 uint32_t colour_of(uint32_t kind, int which) { return PAL[kind][which]; }
 static float lin(uint32_t c) { float x = (c & 255) / 255.f; return x <= .04045f ? x / 12.92f : powf((x + .055f) / 1.055f, 2.4f); }
 void palette(uint32_t kind, float out[PALETTE][4]) {
-    for (int i = 0; i < PALETTE; i++) { uint32_t c = PAL[kind][i]; out[i][0] = lin(c >> 16); out[i][1] = lin(c >> 8); out[i][2] = lin(c); out[i][3] = i == P_TOP ? SNOW[kind] : 1; }
+    for (int i = 0; i < PALETTE; i++) { uint32_t c = PAL[kind][i]; out[i][0] = lin(c >> 16); out[i][1] = lin(c >> 8); out[i][2] = lin(c); out[i][3] = i == P_TOP ? SNOW[kind] : i == P_SOIL && kind == LAND_ZANZIBAR ? 2 : 1; }
 }
 
 // ---- placing copies ----
@@ -90,7 +90,7 @@ static float slope_at(const State *s, float x, float z) { const uint8_t *a = s->
 typedef struct { uint32_t a, b; } Two;
 static void plants(State *s, Make *w) {
     const uint32_t kind = s->world.kind, sd = w->seed; const float step = kind == LAND_PINES ? 4.7f : kind == LAND_CANYON ? 6.2f : kind == LAND_ZANZIBAR ? 6.4f : 5.3f; const float L = land_size(kind); const int n = (int)((L - 80) / step);
-    static const Two LEAF[LANDS] = {{0x74922a, 0x35682e}, {0x6f9c2c, 0x3f7a30}, {0x4a8426, 0x27602a}, {0x7e9434, 0x596f30}, {0x4f8e2c, 0x2a6636}, {0x2f6a3c, 0x245438}, {0x5f9430, 0x3b7434}}, PALM[LANDS] = {{0x9fc22e, 0x6fa32a}, {0xa6cc34, 0x7ab02e}, {0x82b22a, 0x5a942a}, {0x94aa3a, 0x748f34}, {0x8fbf30, 0x62a02c}, {0x7fa040, 0x608a38}, {0x86ac34, 0x5f9430}};
+    static const Two LEAF[LANDS] = {{0x74922a, 0x35682e}, {0x6f9c2c, 0x3f7a30}, {0x4a8426, 0x27602a}, {0x7e9434, 0x596f30}, {0x4f8e2c, 0x2a6636}, {0x2f6a3c, 0x245438}, {0x5f9430, 0x3b7434}}, PALM[LANDS] = {{0x9fc22e, 0x6fa32a}, {0xa6cc34, 0x7ab02e}, {0x82b22a, 0x5a942a}, {0x94aa3a, 0x748f34}, {0x8fbf30, 0x62a02c}, {0x7fa040, 0x608a38}, {0x7a9638, 0x547f34}};
     for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
         #define R(k) rnd(i, j, sd + 700 + (k))
         float x = 40 - L / 2 + (i + .15f + .7f * R(0)) * step, z = 40 - L / 2 + (j + .15f + .7f * R(1)) * step; int a = at(x), b = at(z); float y = s->h[b][a]; if (y < .5f && !(kind == LAND_ZANZIBAR && y > -.3f && s->land[b][a][3] > 90)) continue;
