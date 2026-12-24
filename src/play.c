@@ -6,7 +6,7 @@
 
 static const float BERTH[BOATS] = {34, -30, 45, -41, 56, -52}; // metres along the quay: the ship lies between them
 static const float WAGE = 1400;                               // cents a day, for everyone who works for you
-enum { CREW = 10, HANDS = 80, MORE_HANDS = 170, WAY_IN = 2400, DERRICK = 260, CRANE = 90, BOX = 2000 }; // ticks for one box: by hand on a rope, or with a crane
+enum { CREW = 10, HANDS = 80, MORE_HANDS = 170, WAY_IN = SHIP_IN, DERRICK = 260, CRANE = 90, BOX = 2000 }; // ticks for one box: by hand on a rope, or with a crane
 
 static uint32_t dice(const State *s, uint32_t what) { return hash2((int)(s->world.play.tick / HOUR), (int)what, s->world.seed * 31 + 7); }
 static void news(Play *p, uint32_t what, int64_t how) { p->news = what; p->news_what = how; p->news_at = p->tick; p->news_n++; }
@@ -23,6 +23,7 @@ float play_gdp(const State *s) { // dollars a year for each person
 }
 float play_gdp_first(const State *s) { const float people = (float)s->town.homes; return people < 1 ? 0 : (24.f * CLOVES + people * PEOPLE_EAT / 3 * 78 + COST_COUNTRY) * 3.65f / people; } // before you came
 void play_news(Play *p, int what, int64_t much) { news(p, (uint32_t)what, much); }
+int play_ship_wants(const Play *p) { return p->sold ? 3000 : 1000; } // kilos of cans that a ship comes for. The first one is not so picky
 int play_box_time(const Play *p) { return p->ship.crane == 1 ? CRANE : DERRICK; }
 int play_aim(const Play *p) { // the next step, read off what you have. Nothing to keep, so it can't go wrong
     int on = 0, linked = 0, big = 0, boats = 0; for (int k = 0; k < WORKS; k++) on += p->works[k].on, linked += p->works[k].on && p->works[k].linked, big += p->works[k].on && p->works[k].size > 1; for (int k = 0; k < BOATS; k++) boats += p->boat[k].on;
@@ -78,8 +79,13 @@ static void boats(State *s) {
 }
 
 // ---- lorries ----
+static int32_t keeps(const State *s) { return (int32_t)(s->town.homes * PEOPLE_EAT * .667f * .62f); } // the people eat first: this much fish stays at the harbour
+static void lorry(Play *p, int works) { int n = 0; for (int i = 0; i < LORRIES; i++) n += p->lorry[i].on && p->lorry[i].works == works; if (n < 6) for (int i = 0; i < LORRIES; i++) if (!p->lorry[i].on) { p->lorry[i] = (Lorry){.on = 1, .works = (uint8_t)works, .spare = 240}; return; } }
+static void more_lorries(State *s) { // nobody buys them: one more comes when all are on the road and a full load still waits
+    Play *p = &s->world.play; for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || !w->linked || w->rise || p->strike) continue; int idle = 0; for (int i = 0; i < LORRIES; i++) idle |= p->lorry[i].on && p->lorry[i].works == k && p->lorry[i].doing == AT_WORKS; if (!idle && ((p->raw - keeps(s) > LOAD && play_room(w) > LOAD / 2) || w->cans > LOAD)) lorry(p, k); }
+}
 static void lorries(State *s) {
-    Play *p = &s->world.play; const int32_t keep = p->cannery_first ? 0 : (int32_t)(s->town.homes * PEOPLE_EAT * .667f * .62f); int32_t promised = 0; for (int i = 0; i < LORRIES; i++) promised += p->lorry[i].space;
+    Play *p = &s->world.play; const int32_t keep = keeps(s); int32_t promised = 0; for (int i = 0; i < LORRIES; i++) promised += p->lorry[i].space;
     for (int i = 0; i < LORRIES; i++) { Lorry *l = &p->lorry[i]; if (!l->on) continue; Works *w = &p->works[l->works]; const Loop *o = &s->loop[l->works]; if (!w->linked || !o->n) continue;
         // How far to the lorry in front, on the same round.
         float gap = 1e9f; for (int q = 0; q < LORRIES; q++) { const Lorry *f = &p->lorry[q]; if (q == i || !f->on || f->works != l->works || (f->doing == AT_WORKS && f->spare >= 200)) continue; float d = f->at - l->at; if (d <= 0) d += o->len; gap = fminf(gap, d); }
@@ -99,7 +105,7 @@ static void lorries(State *s) {
 // ---- the ship ----
 static void ship(State *s) {
     Play *p = &s->world.play; Ship *h = &p->ship; h->t++;
-    if (h->doing == AWAY) { const int due = p->cans >= (p->sold ? 3000 : 1000) || h->wheat || (p->cans > 0 && h->t > 2 * DAY); if (due && h->t > 1200 && p->storm >= 0) { h->doing = ARRIVING; h->t = 0; h->paid = 0; h->cans = 0; } return; }
+    if (h->doing == AWAY) { const int due = p->cans >= play_ship_wants(p) || h->wheat || (p->cans > 0 && h->t > 2 * DAY); if (due && h->t > 1200 && p->storm >= 0) { h->doing = ARRIVING; h->t = 0; h->paid = 0; h->cans = 0; } return; }
     if (h->doing == ARRIVING) { if (h->t >= WAY_IN) { h->doing = AT_QUAY; h->t = 0; } return; }
     if (h->doing == DEPARTING) { if (h->t >= WAY_IN) { h->doing = AWAY; h->t = 0; } return; }
     if (h->hold > 0) { if (--h->hold) return; float x, z; quay_at(s, 2, -7, &x, &z); if (h->box < 0) { p->wheat -= h->box; if (!h->wheat) news(p, NEWS_WHEAT, WHEAT_LOAD); } else { h->cans += h->box; p->shipped += h->box; const int64_t c = earn(p, &p->abroad, (int64_t)(h->box * p->can_price)); p->sold += c; h->paid += c; pop(s, x, 16, z, c); } h->box = 0; }
@@ -114,7 +120,9 @@ static void hour(State *s) {
     // People eat. Their own small boats bring a third of it, the rest they buy at the harbour and from the bakeries.
     const int32_t small = (int32_t)(need / 3); p->caught_small += small; int32_t want = (int32_t)need - small, fish = (int32_t)(want * (p->wheat > 0 ? .6f : 1)); if (fish > p->raw) fish = p->raw;
     if (fish * p->fish_price > p->pocket) fish = (int32_t)(p->pocket / p->fish_price); p->raw -= fish; int64_t c = earn(p, &p->pocket, (int64_t)(fish * p->fish_price)); int32_t bread = want - fish; int32_t wheat = (int32_t)ceilf(bread / 1.3f); if (wheat > p->wheat) { wheat = p->wheat; bread = (int32_t)(wheat * 1.3f); }
-    if (bread * p->bread_price > p->pocket) { bread = (int32_t)(p->pocket / p->bread_price); wheat = (int32_t)ceilf(bread / 1.3f); } p->wheat -= wheat; p->baked += wheat; c += earn(p, &p->pocket, (int64_t)(bread * p->bread_price)); p->eaten += fish;
+    if (bread * p->bread_price > p->pocket) { bread = (int32_t)(p->pocket / p->bread_price); wheat = (int32_t)ceilf(bread / 1.3f); } p->wheat -= wheat; p->baked += wheat; c += earn(p, &p->pocket, (int64_t)(bread * p->bread_price)); p->eaten += fish; spend(p, &p->abroad, (int64_t)wheat * WHEAT_COST);
+    if (!p->ship.wheat && play_wheat_days(s) < 6) p->ship.wheat += WHEAT_LOAD, p->bought += WHEAT_LOAD; // the next load, before the bread runs out
+    more_lorries(s);
     const float short_ = (float)(want - fish - bread) / need; p->hunger += (short_ - p->hunger) * .03f;
     if (p->hunger > .30f && !p->strike) { p->strike = 1; news(p, NEWS_STRIKE, 0); } else if (p->strike && p->hunger < .12f) { p->strike = 0; news(p, NEWS_FED, 0); } else if (p->hunger > .10f && !p->strike && short_ > .1f && p->tick / HOUR % 24 == 0) news(p, NEWS_HUNGRY, 0);
     // Fish goes bad: slowly on ice, faster when there is more than the ice can cool.
@@ -127,15 +135,14 @@ static void hour(State *s) {
     c = CLOVES; if (c > p->abroad) c = p->abroad; p->abroad -= c; p->pocket += c; c = p->pocket * 72 / 100000; p->pocket -= c; p->abroad += c; earn(p, &p->pocket, (int64_t)((double)p->pocket * .00056 * (1 - p->hunger))); // the hungry work less
     spend(p, &p->pocket, COST_COUNTRY / 24);
     // Prices: what a thing costs to make and a little more, times how scarce it is.
-    // Shopkeepers go by the last ten days, not by this morning's boat: then one landing is no crash.
-    const float days = p->raw / (people * PEOPLE_EAT * .667f * .6f), loaves = play_wheat_days(s); p->fish_price += (78 * sqrtf(1.35f / (days + .4f)) - p->fish_price) * .004f; p->bread_price += (45 * powf(9 / (loaves + 1.5f), .3f) - p->bread_price) * .05f;
+    // Shopkeepers go by the last two weeks, not by this morning's boat: then one landing is no crash.
+    const float days = p->raw / (people * PEOPLE_EAT * .667f * .6f), loaves = play_wheat_days(s); p->fish_price += (78 * sqrtf(1.35f / (days + .4f)) - p->fish_price) * .003f; p->bread_price += (45 * powf(9 / (loaves + 1.5f), .3f) - p->bread_price) * .05f;
     const float sway = ((int)(dice(s, 3) % 2001) - 1000) / 1000.f; p->can_price += (320 * s->world.earth.cans * (p->boom > 0 ? p->boom_by : 1) - p->can_price) * .035f + sway * 1.6f;
     // The sea fills up again, fastest when it is half full.
     for (int k = 0; k < SHOALS; k++) { Shoal *h = &p->shoal[k]; h->fish += (int32_t)(.16f / 24 * h->fish * (1 - (float)h->fish / h->most)) + 15; if (h->fish > h->most) h->fish = h->most; }
     // Weather, and what happens far away.
     if (p->tick % DAY == 0) { p->day[0] = p->today[0]; p->day[1] = p->today[1]; p->today[0] = p->today[1] = 0; if (!p->storm && day > 6 && dice(s, 5) % 100 < 7) { p->storm = DAY; news(p, NEWS_STORM_SOON, 0); }
-        if (p->boom <= 0 && day > 11 && dice(s, 6) % 100 < 12) { const int up = dice(s, 7) % 3 > 0; p->boom = 6 * DAY; p->boom_by = up ? 1.4f : .74f; news(p, up ? NEWS_BOOM : NEWS_SLUMP, 0); }
-        if (!p->asked && loaves < 4.5f && p->sold > 0) { p->asked = 1; news(p, NEWS_CHOICE, 0); } }
+        if (p->boom <= 0 && day > 11 && dice(s, 6) % 100 < 12) { const int up = dice(s, 7) % 3 > 0; p->boom = 6 * DAY; p->boom_by = up ? 1.4f : .74f; news(p, up ? NEWS_BOOM : NEWS_SLUMP, 0); } }
 }
 static void step(State *s) {
     Play *p = &s->world.play; p->tick++; boats(s); lorries(s); ship(s);
@@ -145,7 +152,6 @@ static void step(State *s) {
 }
 
 // ---- what you order ----
-static void lorry(Play *p, int works) { int n = 0; for (int i = 0; i < LORRIES; i++) n += p->lorry[i].on && p->lorry[i].works == works; if (n >= 6) { news(p, NEWS_FULL, 1); return; } for (int i = 0; i < LORRIES; i++) if (!p->lorry[i].on) { p->lorry[i] = (Lorry){.on = 1, .works = (uint8_t)works, .spare = 240}; return; } }
 static void obey(State *s, const Order *o) {
     Play *p = &s->world.play; float turn, m;
     switch (o->what) {
@@ -157,11 +163,7 @@ static void obey(State *s, const Order *o) {
         p->laid[p->nlaid++] = (uint8_t)k; lay_works(s, k); lorry(p, k); break; }
     case DO_ROAD: { if (p->nroad >= ROADS || s->town.nway >= WAYS) return; Road *r = &p->road[p->nroad]; if (lay_find(s, o, r, &m) != SITE_OK) { r->n = 0; return; } const int64_t c = (int64_t)(m * COST_ROAD); if (!afford(p, c)) { r->n = 0; return; } spend(p, &p->pocket, c / 2); spend(p, &p->abroad, c - c / 2); if (o->who < WORKS) for (uint32_t i = 0; i < p->nroad; i++) if (p->road[i].works == o->who) p->road[i].joined = 1; // a road that went on from here is no loose end any more
         p->laid[p->nlaid++] = (uint8_t)(100 + p->nroad); lay_road(s, (int)p->nroad++); lay_loops(s); news(p, NEWS_ROAD, (int64_t)m); break; }
-    case DO_LORRY: if (o->who < WORKS && p->works[o->who].on && afford(p, COST_LORRY)) { int n = 0; for (int i = 0; i < LORRIES; i++) n += p->lorry[i].on && p->lorry[i].works == o->who; if (n < 6) spend(p, &p->abroad, COST_LORRY); lorry(p, (int)o->who); } break;
-    case DO_WHEAT: { const int64_t c = WHEAT_LOAD * 35; if (!afford(p, c)) return; spend(p, &p->abroad, c); p->bought += WHEAT_LOAD; p->ship.wheat += WHEAT_LOAD; p->asked = 2; break; }
-    case DO_FIRST: p->cannery_first = o->who > 0; if (p->asked == 1) p->asked = 2; break;
     case DO_BIGGER: if (o->who < WORKS && p->works[o->who].on && p->works[o->who].size == 1 && !p->works[o->who].rise && afford(p, COST_BIGGER)) { spend(p, &p->pocket, COST_BIGGER / 2); spend(p, &p->abroad, COST_BIGGER / 2); p->works[o->who].size = 2; p->works[o->who].rise = 8 * 120; } break;
-    case DO_READ: if (p->asked == 1) p->asked = 2; break;
     }
 }
 void play_tick(State *s, const Order *o) { Play *p = &s->world.play; if (!p->made) return; if (o->what) obey(s, o); for (uint32_t i = 0; i < p->speed && i < 4; i++) step(s); }

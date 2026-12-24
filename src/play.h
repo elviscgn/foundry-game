@@ -12,7 +12,7 @@
 #define LOOPP 1400   // points along the round trip of a lorry, 2 m apart
 
 // What you can tell your country to do. The buttons send these, recordings keep them, and nothing else changes the country.
-enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_LORRY, DO_WHEAT, DO_FIRST, DO_BIGGER, DO_READ };
+enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER };
 typedef struct { uint32_t what, who; float x, z, u, v; } Order;
 
 enum { IDLE, READY, LEAVING, SAILING, FISHING, HOMEWARD, DOCKING, UNLOADING }; // a boat
@@ -33,7 +33,7 @@ enum { AIM_FISHERY, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_BOAT, AIM_BIGGER, AIM_CRAN
 typedef struct {
     uint32_t made, tick, speed; int64_t cash, pocket, abroad; // yours, the people's, the rest of the world's. Together they never change
     int32_t raw, cans, wheat; // what lies at the harbour
-    double fish_price, bread_price, can_price; float hunger; uint8_t strike, cannery_first, asked, unused; int32_t storm; // storm: above zero, ticks until one; below zero, ticks it still lasts
+    double fish_price, bread_price, can_price; float hunger; uint8_t strike, unused[3]; int32_t storm; // storm: above zero, ticks until one; below zero, ticks it still lasts
     int32_t boom; float boom_by; uint32_t news, news_n; float makes; // makes: what your boats and factories add in a day, in cents, over the last days. It sits where version 7 had a hole, so old saves still fit
     int64_t news_what; uint32_t news_at;
     Boat boat[BOATS]; Shoal shoal[SHOALS]; Works works[WORKS]; Lorry lorry[LORRIES]; Ship ship; uint32_t nroad, nlaid; uint8_t laid[ROADS + WORKS]; // the order things were built in: fisheries, then 100 + the number of a road
@@ -47,14 +47,15 @@ typedef struct {
 typedef struct { int n; float len, port; float x[LOOPP], z[LOOPP], y[LOOPP], v[LOOPP]; } Loop; // port: where along it the fish is loaded. v: how fast a lorry may go there
 typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you can see
 
-#define COST_CANNERY 3000000 // with its first lorry
+#define COST_CANNERY 3000000 // its lorries come by themselves
 #define COST_BIGGER 6500000
 #define COST_CRANE 4800000
 #define COST_BOAT 2200000
-#define COST_LORRY 600000
 #define COST_ROAD 6000 // for a metre
 #define COST_COUNTRY 206000 // a day: teachers, nurses, the harbour, your own house
-#define WHEAT_LOAD 20000
+#define SHIP_IN 2400 // ticks for a ship to sail in, or out
+#define WHEAT_LOAD 20000 // comes by ship before the bread runs out
+#define WHEAT_COST 35 // a kilo, paid abroad as the bread is sold
 #define HOLD 8000 // what a boat brings home
 #define LOAD 8000 // what a lorry carries: one boat full
 #define CLOVES 16500 // an hour: what cloves and visitors bring the people

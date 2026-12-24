@@ -145,9 +145,9 @@ enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, K
 enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still
 typedef struct { Order order; uint32_t n; int hot, drop, globe, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
 enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_RANK, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
-enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_LORRY, PLAN_BIGGER }; // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
+enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_BIGGER }; // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
-typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[352], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t news_n, link, show; float most; uint8_t pick[NATIONS]; } Ui; // most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[349], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t news_n, link, show; float most; uint8_t pick[NATIONS]; } Ui; // shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 typedef struct {
     Player player; World world;                // saved
@@ -211,7 +211,7 @@ void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay
 enum { SITE_OK, SITE_WET, SITE_STEEP, SITE_TAKEN, SITE_ROAD, SITE_FAR };
 int lay_spots(const State *, Pt spot[8], float road[8]);
 int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);
-int play_room(const Works *), play_hands(const Play *), play_aim(const Play *), play_box_time(const Play *); float play_wheat_days(const State *), play_gdp(const State *);
+int play_room(const Works *), play_hands(const Play *), play_aim(const Play *), play_box_time(const Play *), play_ship_wants(const Play *); float play_wheat_days(const State *), play_gdp(const State *);
 void quay_at(const State *, float along, float back, float *x, float *z);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 extern const char *const LAND_NAME[LANDS], *const LAND_SAYS[LANDS];

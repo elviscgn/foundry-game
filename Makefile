@@ -44,4 +44,7 @@ test: all build/country build/speed build/bake
 # The long version: every loop raced against the others, and where the time goes.
 speed: build/speed
 	@./build/speed
-.PHONY: all test speed world
+# A button for the Dock: Foundry.app in your own Applications folder.
+app: all
+	@sh tools/app.sh
+.PHONY: all test speed world app

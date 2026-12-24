@@ -47,6 +47,7 @@ void cam_ready(State *s) { // the first look at a new world: from over the sea, 
         Pose p = {.at = {x, dry(s, x, z), z}, .yaw = face + YAW[i % 8] * t->port, .tilt = HOW[i / 8][0], .dist = HOW[i / 8][1]}; float v = clear_view(s, &p) - .006f * i, at[2]; if (v < .3f) continue;
         for (int e = -1; e <= 1 && q->half > 0; e++) if (on_screen(&p, q->x + q->ax * q->half * e, 5, q->z + q->az * q->half * e, at) && fabsf(at[0]) < 1.45f && at[1] > -.80f) v += .13f;
         if (v > best) { best = v; c->goal = p; } }
+    if (s->world.kind == LAND_ZANZIBAR && best >= 0) { Pose *g = &c->goal; g->at[0] -= cosf(g->yaw) * 45; g->at[2] -= sinf(g->yaw) * 45; } // the port out from under the list on the left
     if (best < 0) c->goal = (Pose){.at = {x, dry(s, x, z), z}, .yaw = face, .tilt = .9f, .dist = 420};
     c->now = c->prev = c->goal;
 }
