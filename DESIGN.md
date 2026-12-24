@@ -60,11 +60,14 @@ Both are read-only reference. We take ideas, lessons and map data, never code.
 
 ## The simulation must be fast from day one
 - People, trucks and goods are plain numbers packed tightly together, and many are updated at once. Most are updated a few times a second at most, never all in the same frame.
-- **Speed test first.** Before any gameplay sits on it, a pretend country must run on this Mac: 100,000 people and 5,000 vehicles in under 2 ms of each 16.7 ms frame. If it misses, fix that first. It then stays in the tests, so nothing can slowly make it worse.
+- **Speed test first.** Before any gameplay sits on it, a pretend country must run on this Mac: 100,000 people and 5,000 vehicles in under 2 ms of each 16.7 ms frame. If it misses, fix that first. It stays in the tests, so nothing can slowly make it worse.
+- **It passes.** Measured on 24 December 2026 on this M1, on one fast core: about 0.11 ms a step, 0.24 ms at worst, also when a siren sends everyone home at once or 60 roads are bombed. With a million people the worst was 0.27 ms. In plain C the same country goes over 2 ms now and then. Most of the time goes to planning routes, not to people. `make test` fails above 0.6 ms.
+- **What won.** Assembly: moving people (4 times faster than plain C) and planning routes (16 times). NEON: driving (3 times) and picking the way out (20 times). Plain C: hunger and mood, where the compiler already does as well.
+- **Left out so far:** drawing any of these people, cars giving way to each other at crossings, and Zanzibar's own roads. A car blocked for 10 seconds squeezes into a full road, so that traffic can never lock up for good.
 - The hottest loops get handwritten NEON or assembly wherever that measures faster than C. The C version stays as the check that the answer is the same.
 
 ## Order of work
-One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test, then a clove farm and roads, then trucks and money, then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with about 5 goods. Prices must settle in a long automatic test before more are added.
+One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test (done), then a clove farm and roads, then trucks and money, then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with about 5 goods. Prices must settle in a long automatic test before more are added.
 
 ## Built so AI can debug it
 Everything must be checkable without a person: runs without a window, takes its own pictures, replays a real session exactly, swaps code while running. Every new system gets the same, plus a test that nothing is created or lost.

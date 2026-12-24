@@ -1,20 +1,37 @@
 CC = clang
 CFLAGS = -std=gnu11 -mcpu=apple-m1 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Isrc
 GAME = $(wildcard src/*.c)
-HEAD = $(wildcard src/*.h)
+HEAD = $(filter-out src/sim.h,$(wildcard src/*.h))
+SIM = src/sim.c src/hot.c src/fast.S
+CHECK = -fsanitize=address,undefined -fno-sanitize-recover=all
 TEXT = -framework CoreText -framework CoreGraphics -framework CoreFoundation
 all: build/foundry build/game.dylib
-build/game.dylib: $(GAME:src/%.c=build/%.o)
+build/game.dylib: $(GAME:src/%.c=build/%.o) build/fast.o
 	@$(CC) -dynamiclib -o build/game.tmp $^ $(TEXT) && mv build/game.tmp $@
 build/%.o: src/%.c $(HEAD) Makefile
 	@mkdir -p build
 	@$(CC) $(CFLAGS) -c -o $@ $<
+build/%.o: src/%.S Makefile
+	@mkdir -p build
+	@$(CC) -mcpu=apple-m1 -c -o $@ $<
+build/sim.o build/hot.o: src/sim.h
+build/speed: $(SIM) src/sim.h tests/speed.c tests/pretend.h Makefile
+	@mkdir -p build
+	@$(CC) $(CFLAGS) -o $@ $(SIM) tests/speed.c
+build/country: $(SIM) src/sim.h tests/country.c tests/pretend.h Makefile
+	@mkdir -p build
+	@$(CC) $(CFLAGS) $(CHECK) -o $@ $(SIM) tests/country.c
 build/home.o: assets/zanzibar.bin
 build/foundry: src/host.m $(HEAD)
 	@mkdir -p build
 	@$(CC) $(CFLAGS) -fobjc-arc -o $@ src/host.m -framework Cocoa -framework Metal -framework QuartzCore
-test: $(GAME) tests/test.c all
+# The checks run side by side. The speed test comes last and alone, so that nothing slows it down.
+test: all build/country build/speed
 	@./build/foundry --savetest
-	@$(CC) $(CFLAGS) -fsanitize=address,undefined -fno-sanitize-recover=all -o build/test $(GAME) tests/test.c $(TEXT)
-	@printf '%s\n' 'worlds 0 2' 'worlds 1 2' 'worlds 2 2' 'worlds 3 2' 'worlds 4 2' 'worlds 5 2' 'worlds 6 1' foot dig camera 'menus 0 2' 'menus 2 4' 'menus 4 6' 'menus 6 7' | xargs -P 4 -L 1 ./build/test
-.PHONY: all test
+	@$(CC) $(CFLAGS) $(CHECK) -o build/test $(GAME) src/fast.S tests/test.c $(TEXT)
+	@printf '%s\n' 'country books' 'test worlds 0 2' 'test worlds 1 2' 'test worlds 2 2' 'test worlds 3 2' 'test worlds 4 2' 'test worlds 5 2' 'test worlds 6 1' 'country same 600' 'country siren' 'country routes' 'country bombs' 'country loops' 'test foot' 'test dig' 'test camera' 'test menus 0 2' 'test menus 2 4' 'test menus 4 6' 'test menus 6 7' | xargs -P 4 -L 1 sh -c './build/"$$0" "$$@"'
+	@./build/speed quick
+# The long version: every loop raced against the others, and where the time goes.
+speed: build/speed
+	@./build/speed
+.PHONY: all test speed

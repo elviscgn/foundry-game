@@ -36,7 +36,8 @@ Cmd-F is full screen, Cmd-Q quits.
 
 - Edit anything in `src/` except `host.m`, or `shaders/scene.metal`, while it runs and it changes live.
 - Every island saves itself to `saves/` every 20 seconds and when you quit, and the last one you played opens next time. `./build/foundry --world 2 7` opens Volcano number 7.
-- `make test`: tests with memory checkers on, four parts at a time. One part: `./build/test menus FROM TO` (or `foot`, `dig`, `camera`, `worlds KIND HOW_MANY`).
+- `make test`: tests with memory checkers on, four parts at a time. One part: `./build/test menus FROM TO` (or `foot`, `dig`, `camera`, `worlds KIND HOW_MANY`). The simulation has its own: `./build/country books` (or `loops`, `routes`, `siren`, `bombs`, `same STEPS`).
+- `make speed`: the simulation speed test, about 40 seconds. Keep the Mac quiet while it runs.
 - `./build/foundry --shots`: pictures into `build/shots`, with drawing time and how readable the letters are. `--shots folder kind seed above,port 1280x800` for some of them. `--bench 30`: smoothness. `--drive`: the game plays itself with real clicks and keys and checks what they did (opens a window for 40 seconds, and works behind other windows). `--replay build/previous.rec`: re-run a past session.
 
 **Map data.** `assets/zanzibar.bin` is made by `tools/zanzibar.c` from two free maps:
