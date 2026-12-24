@@ -10,7 +10,7 @@
 #include <time.h>
 #include <pthread/qos.h>
 #include "game.h"
-#include "models.h"
+#include "portrait.h"
 #include "earth.h"
 static int lone; // the showroom: one model at a time, never hidden for being close
 
@@ -29,14 +29,14 @@ static int newer(struct timespec a, struct timespec b) { return a.tv_sec != b.tv
 @interface View : NSView @end
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate> @end
 
-enum { PP_MODELS, PP_LAND, PP_CELLS, PP_DUG, PP_GRASS, PP_WATER, PP_SKY, PP_BALL, PP_DEEP, PP_TOY, PP_S_BALL, PP_S_TOY, PP_S_MODELS, PP_S_LAND, PP_S_CELLS, PP_S_DUG, PP_POST, PP_SOFT, PP_UI, NPIPE };
-static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "land_f"}, {"cells_v", "land_f"}, {"dug_v", "land_f"}, {"grass_v", "grass_f"}, {"water_v", "water_f"}, {"sky_v", "sky_f"}, {"ball_v", "ball_f"}, {"sky_v", "deep_f"}, {"toy_v", "toy_f"}, {"ball_s", 0}, {"toy_s", 0}, {"scene_s", 0}, {"land_s", 0}, {"cells_s", 0}, {"dug_s", 0}, {"post_v", "post_f"}, {"post_v", "soft_f"}, {"ui_v", "ui_f"}};
+enum { PP_MODELS, PP_LAND, PP_CELLS, PP_DUG, PP_GRASS, PP_WATER, PP_SKY, PP_BALL, PP_DEEP, PP_TOY, PP_MINI, PP_S_BALL, PP_S_TOY, PP_S_MODELS, PP_S_LAND, PP_S_CELLS, PP_S_DUG, PP_POST, PP_SOFT, PP_UI, NPIPE };
+static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "land_f"}, {"cells_v", "land_f"}, {"dug_v", "land_f"}, {"grass_v", "grass_f"}, {"water_v", "water_f"}, {"sky_v", "sky_f"}, {"ball_v", "ball_f"}, {"sky_v", "deep_f"}, {"toy_v", "toy_f"}, {"mini_v", "mini_f"}, {"ball_s", 0}, {"toy_s", 0}, {"scene_s", 0}, {"land_s", 0}, {"cells_s", 0}, {"dug_s", 0}, {"post_v", "post_f"}, {"post_v", "soft_f"}, {"ui_v", "ui_f"}};
 #define LIST (MAX_INST * 2u + 4096u) // numbers of the copies and patches seen by the camera and by both shadows
 
 static App *app; static View *view; static NSWindow *win; static CAMetalLayer *layer;
 static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts, ixs, ballv, balli, statebuf, lists[3], quads[3], toybuf[3], landix; static Span land_lod[NLOD];
 static id<MTLRenderPipelineState> stages[2][NPIPE], __strong *stage = stages[0]; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow, ds_all;
-static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads, t_ore, t_letters, t_sketch, t_shore, soft, fog; static dispatch_semaphore_t inflight;
+static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads, t_ore, t_letters, t_minis, t_sketch, t_shore, soft, fog; static dispatch_semaphore_t inflight;
 static void *lib; static const GameApi *game; static State *st; static size_t st_cap = sizeof(State); static Mesh mesh; static GlobeMesh ball;
 static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
 static uint32_t keys; static float look_x, look_y, zoom_in, slide[2], cur_x, cur_y; static View3 eye3; static int captured; static FILE *rec; static char status[160];
@@ -104,11 +104,22 @@ static id<MTLTexture> picture2(MTLPixelFormat f, NSUInteger w, NSUInteger h, con
 }
 static id<MTLTexture> picture(MTLPixelFormat f, NSUInteger size, const void *bytes, NSUInteger px, BOOL mips) { return picture2(f, size, size, bytes, px, mips); }
 static void write_globe(void) { game->globe(&ball, &mesh); t_shore = picture2(MTLPixelFormatRG8Unorm, SHORE_W, SHORE_H, ball.shore, 2, NO); }
+static void take_portraits(void) { // the models on the buttons
+    const NSUInteger w = MINIS * MINI, h = (NSUInteger)((PORTRAITS + MINIS - 1) / MINIS) * MINI; MTLTextureDescriptor *t = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:w height:h mipmapped:NO]; t.storageMode = MTLStorageModePrivate; t.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead; t_minis = [dev newTextureWithDescriptor:t];
+    t.textureType = MTLTextureType2DMultisample; t.sampleCount = 4; t.storageMode = MTLStorageModeMemoryless; t.usage = MTLTextureUsageRenderTarget; id<MTLTexture> many = [dev newTextureWithDescriptor:t]; t.pixelFormat = MTLPixelFormatDepth32Float; id<MTLTexture> deep = [dev newTextureWithDescriptor:t];
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = many; d.colorAttachments[0].resolveTexture = t_minis; d.colorAttachments[0].loadAction = MTLLoadActionClear; d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0); d.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve; d.depthAttachment.texture = deep; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = 0; d.depthAttachment.storeAction = MTLStoreActionDontCare;
+    id<MTLCommandBuffer> cb = [queue commandBuffer]; id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stages[0][PP_MINI]]; [e setDepthStencilState:ds_on]; [e setVertexBuffer:verts offset:0 atIndex:0];
+    for (int i = 0; i < PORTRAITS; i++) { const Portrait *q = &PORTRAIT[i]; const Span *o = &mesh.model[q->model].lod[0]; const float c = cosf(q->turn), s = sinf(q->turn), C = cosf(q->tilt), S = sinf(q->tilt); const simd_float3 ax[3] = {{c, 0, -s}, {-s * S, C, -c * S}, {s * C, S, c * C}}; simd_float3 lo = 1e9f, hi = -1e9f; if (!o->count) continue; // right, up and towards you
+        for (uint32_t k = 0; k < o->count; k++) { const Vtx *v = &mesh.v[mesh.ix[o->first + k]]; const simd_float3 p = {v->p[0], v->p[1], v->p[2]}, x = {simd_dot(ax[0], p), simd_dot(ax[1], p), simd_dot(ax[2], p)}; lo = simd_min(lo, x); hi = simd_max(hi, x); }
+        const simd_float3 mid = (lo + hi) / 2; const float zoom = 1.94f / fmaxf(hi.x - lo.x, hi.y - lo.y), z = .96f / (hi.z - lo.z); const Mini m = {{ax[0].x * zoom, ax[0].y * zoom, ax[0].z * zoom, -mid.x * zoom}, {ax[1].x * zoom, ax[1].y * zoom, ax[1].z * zoom, -mid.y * zoom}, {ax[2].x * z, ax[2].y * z, ax[2].z * z, .5f - mid.z * z}, q->a, q->b, {0}};
+        [e setViewport:(MTLViewport){i % MINIS * MINI, i / MINIS * MINI, MINI, MINI, 0, 1}]; [e setVertexBytes:&m length:sizeof m atIndex:1]; [e setFragmentBytes:&m length:sizeof m atIndex:1]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:o->count indexType:MTLIndexTypeUInt32 indexBuffer:ixs indexBufferOffset:o->first * 4]; }
+    [e endEncoding]; [cb commit];
+}
 static void upload(void) { // after the world was rebuilt
     static _Float16 half[GRID * GRID]; for (int i = 0; i < GRID * GRID; i++) half[i] = (_Float16)st->h[0][i];
     if (game->build(st, &mesh)) fprintf(stderr, "game: ran out of vertices, scene is incomplete\n"); write_globe();
     t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES); t_detail = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.detail, 4, YES); t_roads = picture(MTLPixelFormatRGBA8Unorm, RMAP, st->roads, 4, YES); t_ore = picture(MTLPixelFormatRGBA8Unorm, OMAP, st->ore, 4, NO);
-    far_ready = 0; near_c.x = 1e9f;
+    far_ready = 0; near_c.x = 1e9f; take_portraits();
 }
 static void new_world(uint32_t kind, uint32_t seed) { double t = now(); wait_idle(); game->start(st, kind, seed); upload(); snprintf(status, sizeof status, "world %u-%u in %.0f ms, %u things", kind, seed, (now() - t) * 1e3, st->ninst); printf("%s\n", status); }
 
@@ -261,7 +272,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     // Up to the screen's own resolution, and the menus on top.
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = dst; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stage[PP_POST]]; [e setFragmentTexture:pic atIndex:0]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-    if (did.n) { simd_float4 screen = {face.w, face.h, dst.width / face.w, bare}; id<MTLTexture> t[6] = {pic, soft, t_letters, t_sketch, fog, t_noise}; [e setRenderPipelineState:stage[PP_UI]]; [e setFragmentTextures:t withRange:NSMakeRange(0, 6)]; [e setVertexBuffer:quads[slot] offset:0 atIndex:0]; [e setVertexBytes:&screen length:sizeof screen atIndex:1]; [e setFragmentBytes:&screen length:sizeof screen atIndex:1]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:did.n]; }
+    if (did.n) { simd_float4 screen = {face.w, face.h, dst.width / face.w, bare}; id<MTLTexture> t[7] = {pic, soft, t_letters, t_sketch, fog, t_noise, t_minis}; [e setRenderPipelineState:stage[PP_UI]]; [e setFragmentTextures:t withRange:NSMakeRange(0, 7)]; [e setVertexBuffer:quads[slot] offset:0 atIndex:0]; [e setVertexBytes:&screen length:sizeof screen atIndex:1]; [e setFragmentBytes:&screen length:sizeof screen atIndex:1]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:did.n]; }
     [e endEncoding];
     if (present) [cb presentDrawable:present]; return cb;
 }
@@ -526,7 +537,7 @@ static void shots(NSString *dir, const char *only, id<MTLTexture> t, const char 
         st->ui = (Ui){.open = show == SHOW_TITLE ? 1.4f : 99, .survey = show == TOOL_SURVEY, .tool = show == SHOW_SONAR ? TOOL_SURVEY : show == SHOW_PLACE || show == SHOW_DRAW ? TOOL_BUILD : show <= TOOL_RANK ? show : 0, .plan = show == SHOW_PLACE ? PLAN_CANNERY : show == SHOW_DRAW ? PLAN_ROAD : 0, .works = WORKS + 1, .build = show == TOOL_BUILD || show == SHOW_PLACE || show == SHOW_DRAW, .shown_cash = st->world.play.cash / 100.f, .kind = (st->world.kind + 2) % LANDS, .seed = 7}; memcpy(st->ui.from, (float[2]){st->world.cam.now.at[0], st->world.cam.now.at[2]}, sizeof st->ui.from); st->ui.reach = show == TOOL_SURVEY ? 4000 : show == SHOW_SONAR ? 60 : 0;
         const int asked = st->world.play.asked; if (show == SHOW_ASK) st->world.play.asked = 1; if (show == SHOW_DRAW) { const Works *w_ = &st->world.play.works[0]; st->ui.ghost[0] = w_->x + sinf(w_->turn) * 42; st->ui.ghost[1] = w_->z - cosf(w_->turn) * 42; }
         if (show >= SHOW_GLOBE) { Globe *g = &st->globe; g->now = g->prev = g->goal = (GlobePose){SHOTS[i].side * .0174533f, SHOTS[i].in * .0174533f, SHOTS[i].dist}; g->mix = g->mix_prev = 1; g->on = 1; g->hover = 255; g->u.look = g->u.was = SHOTS[i].tilt; g->view = (uint32_t)SHOTS[i].tilt; g->u.wave = 4; g->flat = show > SHOW_GLOBE; g->opened = g->opened_prev = show == SHOW_GLOBE ? 0 : show == SHOW_GLOBE + 1 ? 1 : .5f; } else st->globe.mix = st->globe.mix_prev = st->globe.on = 0;
-        face = (Face){.w = t.width / 2.f, .h = t.height / 2.f, .x = show == TOOL_WALK ? t.width * .3f : show == SHOW_PLACE ? t.width * .25f : show == SHOW_DRAW ? t.width * .46f : -99, .y = t.height * (show == SHOW_DRAW ? .40f : .24f), .dt = show == TOOL_WORLDS || show == SHOW_MENU ? .1f : 1 / 60.f, .front = show == SHOW_START || show == SHOW_SURE, .since = 9, .logo = show == SHOW_START ? (int)SHOTS[i].side : 0}; if (show == SHOW_SURE) st->ui.tool = TOOL_SURE; if (show == SHOW_LEAVE) face.fade = .5f, st->ui.open = 0; if (show == SHOW_MENU) st->ui.tool = TOOL_MENU; if (!strcmp(SHOTS[i].name, "gpage")) st->ui.nation = 35; static int sailed; double w; for (int n = 0; show >= SHOW_GLOBE && n < 20 && !sailed; n++) shoot(t, 20, &w); if (show >= SHOW_GLOBE) sailed = 1; double g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (best %.2f), %uk triangles", prefix, SHOTS[i].name, g, w, tris / 1000); float low[2], where[2][2]; readable(t, low, where); for (int b = 0; b < 2; b++) if (low[b] < 99) printf(", %s letters %.1f:1 at %.0f,%.0f", b ? "big" : "small", low[b], where[b][0], where[b][1]); putchar(10); st->world.play.asked = (uint8_t)asked; }
+        face = (Face){.w = t.width / 2.f, .h = t.height / 2.f, .x = show == TOOL_WALK ? t.width * .3f : show == SHOW_PLACE ? t.width * .25f : show == SHOW_DRAW ? t.width * .46f : -99, .y = t.height * (show == SHOW_DRAW ? .40f : .24f), .dt = show == TOOL_WORLDS || show == SHOW_MENU ? .1f : 1 / 60.f, .front = show == SHOW_START || show == SHOW_SURE, .since = 9, .icons = getenv("ICONS") ? atoi(getenv("ICONS")) : 0, .logo = show == SHOW_START ? (int)SHOTS[i].side : 0}; if (show == SHOW_SURE) st->ui.tool = TOOL_SURE; if (show == SHOW_LEAVE) face.fade = .5f, st->ui.open = 0; if (show == SHOW_MENU) st->ui.tool = TOOL_MENU; if (!strcmp(SHOTS[i].name, "gpage")) st->ui.nation = 35; static int sailed; double w; for (int n = 0; show >= SHOW_GLOBE && n < 20 && !sailed; n++) shoot(t, 20, &w); if (show >= SHOW_GLOBE) sailed = 1; double g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (best %.2f), %uk triangles", prefix, SHOTS[i].name, g, w, tris / 1000); float low[2], where[2][2]; readable(t, low, where); for (int b = 0; b < 2; b++) if (low[b] < 99) printf(", %s letters %.1f:1 at %.0f,%.0f", b ? "big" : "small", low[b], where[b][0], where[b][1]); putchar(10); st->world.play.asked = (uint8_t)asked; }
 }
 
 static void showroom(NSString *dir, id<MTLTexture> t, int from, int to) { // every model by itself on flat sand, in the colours this world gives it

@@ -363,8 +363,9 @@ static float smooth_height(texture2d<float> t, float2 uv) { // bends between the
     float2 s = uv * SKETCH - 0.5, f = fract(s); s -= f; float2 g = 1 - f, w0 = g * g * g / 6, w1 = 2.0 / 3 - f * f * (2 - f) / 2, w2 = 2.0 / 3 - g * g * (2 - g) / 2, w3 = f * f * f / 6, a = w0 + w1, b = w2 + w3, p = (s - 0.5 + w1 / a) / SKETCH, q = (s + 1.5 + w3 / b) / SKETCH;
     return a.y * (a.x * t.sample(flat_smp, p).r + b.x * t.sample(flat_smp, float2(q.x, p.y)).r) + b.y * (a.x * t.sample(flat_smp, float2(p.x, q.y)).r + b.x * t.sample(flat_smp, q).r);
 }
-fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float4 &view [[buffer(1)]], texture2d<float> pic [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> letters [[texture(2)]], texture2d<float> map [[texture(3)]], texture2d<float> fog [[texture(4)]], texture2d<float> mist [[texture(5)]]) {
+fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float4 &view [[buffer(1)]], texture2d<float> pic [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> letters [[texture(2)]], texture2d<float> map [[texture(3)]], texture2d<float> fog [[texture(4)]], texture2d<float> mist [[texture(5)]], texture2d<float> minis [[texture(6)]]) {
     float a = i.col.a; float3 c = i.col.rgb;
+    if (i.kind == Q_MINI) { const float4 m = minis.sample(flat_smp, i.uv) * a; return float4(under.rgb * (1 - m.a) + m.rgb, 1); }
     if (i.kind == Q_TEXT) a *= saturate((letters.sample(flat_smp, i.uv).r - 0.5) * 2 * LETTER_REACH * i.p * view.z + 0.5) * (1 - view.w);
     else if (i.kind == Q_GLOW) { // right around a letter nothing may be brighter than this. What is dark enough already stays as it is
         float e = smoothstep(0.0, 0.62, letters.sample(flat_smp, i.uv).r * 2), m = 1 - (1 - min(1.0, i.q / max(dot(under.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-3))) * e * a; return float4(under.rgb * m + c * (1 - m), 1); }
@@ -391,4 +392,17 @@ fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float
         q = mix(q, float3(0.55, 0.88, 1.0), line * shown); q = mix(q, float3(1), saturate(1.8 - abs(h) / max(w, 1e-4)) * smoothstep(0.0, 0.25, up)); return float4(mix(under.rgb, q, a), 1);
     }
     return float4(mix(under.rgb, c, a), 1);
+}
+
+// ---- small pictures of models for the buttons, taken once ----
+struct Mini { float4 right, up, deep; uint a, b, pad[2]; };
+struct M { float4 pos [[position]]; float3 n; half3 c; float2 uv; ushort style [[flat]], mat [[flat]]; float high; };
+vertex M mini_v(uint id [[vertex_id]], const device Vtx *v [[buffer(0)]], constant Mini &k [[buffer(1)]]) {
+    const device Vtx &i = v[id]; const float4 p = float4(float3(i.p), 1); M o; o.pos = float4(dot(k.right, p), dot(k.up, p), dot(k.deep, p), 1); o.n = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127; const uint m = uint(i.n[3]); const float3 raw = float3(i.c[0], i.c[1], i.c[2]) / 255, b = raw * 255 / 128; float3 c;
+    if (m == MAT_LEAF || m == MAT_CROWN || m == MAT_PAINT || m == MAT_ROCK || m == MAT_GLOW) c = hex(k.a) * b * b; else if (m == MAT_TRIM) c = hex(k.b) * b * b; else if (m == MAT_WALL) c = hex(i.c[3] & W_B ? k.b : k.a) * b.r * b.r; else if (m == MAT_ROOF) c = hex(k.b); else c = lin(raw);
+    o.c = half3(c); o.uv = m == MAT_WALL ? float2(i.c[1], i.c[2]) / 16 : float2(0); o.style = ushort(i.c[3]); o.mat = ushort(m); o.high = i.p[1]; return o;
+}
+fragment float4 mini_f(M i [[stage_in]], constant Mini &k [[buffer(1)]]) {
+    const float3 n = normalize(i.n), sun = normalize(k.right.xyz / length(k.right.xyz) * -0.35 + k.up.xyz / length(k.up.xyz) * 0.85 - k.deep.xyz / length(k.deep.xyz) * -0.55); float3 c = float3(i.c); const float2 w = max(fwidth(i.uv), 1e-4); if (i.mat == MAT_WALL) c = face(c, i.uv, w, i.style, 5).c;
+    c *= SUN * 0.92 * saturate(dot(n, sun)) + mix(float3(0.30, 0.30, 0.33), float3(0.46, 0.55, 0.68), 0.5 + 0.5 * n.y) * mix(0.75, 1.0, saturate(i.high / 2)); return float4(tone(c), 1);
 }

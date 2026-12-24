@@ -1,6 +1,6 @@
 // What the menus are drawn with: letters, thin lines, round buttons, names on the world. No boxes, white letters, one red.
 #pragma once
-#include "game.h"
+#include "portrait.h"
 #include "noise.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -10,7 +10,7 @@ enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL 
 enum { LEFT, MIDDLE, RIGHT };
 enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_RANK = 290 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
-typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain; Quad *glow; } Pen; // glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
+typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain; uint32_t hole; Quad *glow; } Pen; // hole: what shows through a white icon, 0 is navy. glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
 
 static float ease(float *x, float to, float speed, float dt) { return *x += (to - *x) * (1 - expf(-speed * dt)); }
 static Quad *quad(Pen *p, uint32_t kind, float x0, float y0, float x1, float y1, uint32_t rgb, float alpha) {
@@ -25,7 +25,12 @@ static void dim(Pen *p, float x0, float y0, float x1, float y1, float soft, floa
 static int next(const char **s) { const uint8_t *c = (const uint8_t *)*s; if (c[0] == 0xe2 && c[1] && c[2]) { *s += 3; return 95; } if (c[0] == 0xc2 && c[1]) { *s += 2; return 96; } ++*s; return c[0] < 32 || c[0] > 126 ? '?' - 32 : c[0] - 32; }
 static float wide(const Pen *p, int font, float size, const char *s) { float x = 0; for (int a = -1, b; *s; a = b) { b = next(&s); x += p->t->g[font][b].adv + (a < 0 ? 0 : p->t->kern[font][a][b]); } return x * size * p->k; }
 static void letters(Pen *p, const Glyph *g, float x, float y, float e, uint32_t kind, uint32_t rgb, float alpha) { static Quad none; p->glow = &none; if (g->u1 <= g->u0) return; Quad *q = p->glow = quad(p, kind, x + g->x0 * e, y + g->y0 * e, x + g->x1 * e, y + g->y1 * e, rgb, alpha); memcpy(q->tex, &g->u0, sizeof q->tex); q->p = e; }
-static void icon(Pen *p, int i, float x, float y, float size, uint32_t rgb, float alpha, float ground) { const Glyph *g = &p->t->icon[i]; size *= p->k; x -= size / 2; y -= size / 2; if (ground < 1) letters(p, g, x, y, size, Q_GLOW, NAVY, alpha), p->glow->q = ground;  letters(p, g, x, y, size, Q_TEXT, rgb, alpha); }
+static uint32_t ink(char c) { static const uint32_t INK[26] = {['a' - 'a'] = 0x4b5b6e, ['b' - 'a'] = 0x2180de, ['c' - 'a'] = 0x3a98dc, ['g' - 'a'] = 0x34a853, ['k' - 'a'] = 0x94582f, ['m' - 'a'] = 0xc9482f, ['n' - 'a'] = 0x12304f, ['o' - 'a'] = 0xe9651a, ['s' - 'a'] = 0x7c90a5, ['t' - 'a'] = 0x0fa39d, ['w' - 'a'] = WHITE, ['y' - 'a'] = 0xffb224}; return INK[(c | 32) - 'a']; }
+static void icon(Pen *p, int i, float x, float y, float size, uint32_t rgb, float alpha, float ground) { // navy on a white button takes on its own colours if the style has them. ground below 1: how much light may be left around it on the world
+    const Glyph *g = &p->t->icon[i * LAYERS]; const char *c = &p->t->ink[i * LAYERS]; const int n = p->t->layers[i], own = rgb == NAVY && p->f->icons != STYLE_SOLID; size *= p->k; x -= size / 2; y -= size / 2;
+    if (ground < 1) for (int l = 0; l < n; l++) if (c[l] >= 'a') letters(p, g + l, x, y, size, Q_GLOW, NAVY, alpha), p->glow->q = ground;
+    for (int l = 0; l < n; l++) letters(p, g + l, x, y, size, Q_TEXT, own ? ink(c[l]) : c[l] >= 'a' ? rgb : rgb == NAVY ? WHITE : p->hole ? p->hole : NAVY, alpha);
+}
 static float say(Pen *p, int font, float size, float x, float y, int side, uint32_t rgb, float alpha, const char *how, ...) __attribute__((format(printf, 9, 10)));
 static float say(Pen *p, int font, float size, float x, float y, int side, uint32_t rgb, float alpha, const char *how, ...) { // returns how wide it was. Light letters on ground that is never too bright
     char s[200]; va_list v; va_start(v, how); vsnprintf(s, sizeof s, how, v); va_end(v); const float w = wide(p, font, size, s), e = size * p->k; x -= w * (float)side / 2; if (alpha * p->a < .004f) return w;
@@ -40,8 +45,13 @@ static const char *commas(char out[24], double x) { char t[24]; snprintf(t, size
 static int over(Pen *p, float x0, float y0, float x1, float y1) { const Face *f = p->f; int in = p->a > .5f && f->x >= x0 && f->x <= x1 && f->y >= y0 && f->y <= y1; if (in) p->d->hot |= HOT_HAND; return in; }
 static float warm(Pen *p, int id, int on) { return ease(&p->u->warm[id], on ? 1 : 0, 14, p->f->dt); }
 
+static void mini(Pen *p, int i, float x, float y, float size, float alpha) { // a model standing on its button
+    const float u = (float)(i % MINIS), v = (float)(i / MINIS), n = (float)((PORTRAITS + MINIS - 1) / MINIS); Quad *q = quad(p, Q_MINI, x - size / 2, y - size / 2, x + size / 2, y + size / 2, WHITE, alpha); q->tex[0] = u / MINIS; q->tex[1] = v / n; q->tex[2] = (u + 1) / MINIS; q->tex[3] = (v + 1) / n;
+}
 static void knob(Pen *p, float x, float y, float r, int art, float size, float in, float on) { // every button is the same white disc, red while it is on
-    r *= p->k * (1 + .06f * in + .05f * on); dim(p, x - r * .6f, y - r * .5f, x + r * .6f, y + r * .7f, r * .9f, .16f, 1); disc(p, x, y, r, 0, WHITE, 1); disc(p, x, y, r, 0, RED, on); icon(p, art, x, y, size, NAVY, 1 - on, 1); icon(p, art, x, y, size, WHITE, on, 1);
+    r *= p->k * (1 + .06f * in + .05f * on); dim(p, x - r * .6f, y - r * .5f, x + r * .6f, y + r * .7f, r * .9f, .16f, 1); const int bright = p->f->icons == STYLE_BRIGHT; uint32_t face = WHITE; if (bright) { static const uint32_t FACE[] = {0x1f74cf, 0x0f8a86, 0x2a9148, 0xc7601c, 0x7452c8, 0x33475f}; const char c = p->t->ink[art * LAYERS]; face = FACE[c == 'b' || c == 'c' ? 0 : c == 't' ? 1 : c == 'g' || c == 'k' ? 2 : c == 'y' || c == 'o' || c == 'm' ? 3 : c == 's' ? 4 : 5]; }
+    const int toy = p->f->icons == STYLE_TOYS ? portrait(art) : -1; if (toy >= 0) { disc(p, x, y, r, 0, WHITE, 1); disc(p, x, y, r + 1.5f * p->k * on, 3.5f * p->k, RED, on); mini(p, toy, x, y - r * .10f, r * (2.45f + .15f * in), 1); return; }
+    disc(p, x, y, r, 0, face, 1); if (bright) disc(p, x, y, r, 2 * p->k, WHITE, 1); disc(p, x, y, r, 0, RED, on); if (p->f->icons != STYLE_SOLID && !bright) size *= 1.1f; if (bright) { p->hole = on > .5f ? RED : face; icon(p, art, x, y, size, WHITE, 1, 1); } else { icon(p, art, x, y, size, NAVY, 1 - on, 1); p->hole = RED; icon(p, art, x, y, size, WHITE, on, 1); } p->hole = 0;
 }
 
 // ---- names on the world ----

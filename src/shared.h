@@ -10,11 +10,11 @@
 #define TUFTS 116     // grass around the camera: this many tufts along a side
 #define RMAP 4096     // the road map: 1 m per dot. Red: metres right of the nearest centre line, green: dashes, blue: metres inside the paved edge, alpha: the kind of road
 #define LETW 2048 // the picture of all letters. Each dot says how far it is from the letter's edge, so letters stay sharp at any size
-#define LETH 1024
+#define LETH 2048
 #define LETTER_REACH 0.16f // how far around a letter its distance is known, in letter heights
 #define ORE_LIGHT {0xff8f63, 0x62ecc8, 0xcdbcff} // iron, copper and coal in a survey: rust, verdigris, and for coal a colour you can see in the dark
 #define SKETCH 256 // the small map in the island picker, dots along a side
-enum { Q_TEXT, Q_GLOW, Q_DIM, Q_ROUND, Q_SHADE, Q_MAP, Q_BLUR, Q_CLOUD, Q_LINE }; // what a menu piece is: letter, dark edge around a letter, darker ground behind text, round box or ring, fade to dark, small map, the world out of focus, a bank of cloud, a slanted line
+enum { Q_TEXT, Q_GLOW, Q_DIM, Q_ROUND, Q_SHADE, Q_MAP, Q_BLUR, Q_CLOUD, Q_LINE, Q_MINI }; // what a menu piece is: letter, dark edge around a letter, darker ground behind text, round box or ring, fade to dark, small map, the world out of focus, a bank of cloud, a slanted line, a small picture of a model
 #define OMAP 1024      // the ore map: iron, copper, coal, each above a half where there is ore
 enum { TRACK, ROAD, STREET };
 // The globe.

@@ -1,20 +1,19 @@
 CC = clang
 CFLAGS = -std=gnu11 -mcpu=apple-m1 -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Isrc
 GAME = $(wildcard src/*.c)
-HEAD = $(filter-out src/sim.h,$(wildcard src/*.h))
 SIM = src/sim.c src/hot.c src/fast.S
 CHECK = -fsanitize=address,undefined -fno-sanitize-recover=all
 TEXT = -framework CoreText -framework CoreGraphics -framework CoreFoundation
 all: build/foundry build/game.dylib
 build/game.dylib: $(GAME:src/%.c=build/%.o) build/fast.o
 	@$(CC) -dynamiclib -o build/game.tmp $^ $(TEXT) && mv build/game.tmp $@
-build/%.o: src/%.c $(HEAD) Makefile
+build/%.o: src/%.c Makefile
 	@mkdir -p build
-	@$(CC) $(CFLAGS) -c -o $@ $<
+	@$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
 build/%.o: src/%.S Makefile
 	@mkdir -p build
 	@$(CC) -mcpu=apple-m1 -c -o $@ $<
-build/sim.o build/hot.o: src/sim.h
+-include $(wildcard build/*.d) # which shared files each file really uses: only those rebuild it
 build/speed: $(SIM) src/sim.h tests/speed.c tests/pretend.h Makefile
 	@mkdir -p build
 	@$(CC) $(CFLAGS) -o $@ $(SIM) tests/speed.c
@@ -24,9 +23,9 @@ build/country: $(SIM) src/sim.h tests/country.c tests/pretend.h Makefile
 build/home.o: assets/zanzibar.bin
 build/globe.o: assets/earth.bin
 build/abroad.o: assets/world.bin
-build/foundry: src/host.m $(HEAD)
+build/foundry: src/host.m Makefile
 	@mkdir -p build
-	@$(CC) $(CFLAGS) -fobjc-arc -o $@ src/host.m -framework Cocoa -framework Metal -framework QuartzCore
+	@$(CC) $(CFLAGS) -MMD -MP -MF build/foundry.d -fobjc-arc -o $@ src/host.m -framework Cocoa -framework Metal -framework QuartzCore
 build/bake: tools/bake.c src/nations.c src/nations.h src/countries.h
 	@mkdir -p build
 	@$(CC) $(CFLAGS) -o $@ tools/bake.c

@@ -2,7 +2,7 @@
 // One part per run, so that they can run side by side: worlds KIND SEEDS, foot, dig, camera, menus, play, build, names.
 #include "game.h"
 #include "countries.h"
-#include "models.h"
+#include "portrait.h"
 #include "noise.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -229,6 +229,7 @@ static float in_the_way(const float e[3], float x, float y, float z) { // how fa
 }
 static void menus(uint32_t from, uint32_t to) { // on some kinds of island; the first part also tries the mouse and the keys
     static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); int thin = 0; for (int f = 0; f < FONTS; f++) for (int e = 1; e < GLYPHS; e++) { const Glyph *q = &type.g[f][e]; uint8_t most = 0; for (int y = (int)q->v0; y < (int)q->v1; y++) for (int x = (int)q->u0; x < (int)q->u1; x++) most = picture[y][x] > most ? picture[y][x] : most; thin += most < 140 || q->adv < .1f || q->adv > 1.6f; } check(!thin, "%d letters are missing", thin);
+    for (int i = 0; i < ICONS; i++) { check(type.layers[i] >= 1 && type.layers[i] <= LAYERS && type.ink[i * LAYERS] >= 'a', "icon %d has %d layers", i, type.layers[i]); for (int l = 0; l < type.layers[i]; l++) check(type.icon[i * LAYERS + l].u1 > type.icon[i * LAYERS + l].u0 && type.icon[i * LAYERS + l].v1 <= LETH, "icon %d, layer %d is empty", i, l); }
     static const float SIZE[4][2] = {{1280, 800}, {1728, 1050}, {1180, 720}, {2056, 1290}};
     int ever = 0;
     for (uint32_t kind = from; kind < to; kind++) for (uint32_t seed = 1; seed < (kind == LAND_ZANZIBAR ? 2 : 3); seed++) { go(kind, seed); dice = 77 + kind * 100 + seed; Cam *c = &s->world.cam; const Pose first = c->now;
@@ -326,6 +327,7 @@ static void earth(void) { // the real world from far above, in every look, with 
     int n, tries = 0, found = 0; for (; tries < 400 && found < 2; tries++) { found = 0; int one = 1; found += route(34, 25, &n, &one) && n > 2; one = 1; found += route(5, 44, &n, &one) && n > 2; } check(found == 2, "two who ask for ways by turns never get one");
     for (int a = 0; a < COUNTRIES; a++) for (int b = a + 1; b < COUNTRIES; b++) { int all = 9999; check(route(a, b, &n, &all) && n > 1, "no way from %s to %s", COUNTRY[a].name, COUNTRY[b].name); }
     static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); go(LAND_ZANZIBAR, 1); const Nations *w = &s->world.earth.n; int pages = 0; static const float SIZE[4][2] = {{1280, 800}, {1440, 900}, {1920, 1080}, {1024, 640}};
+    for (int i = 0; i < PORTRAITS; i++) check(m.model[PORTRAIT[i].model].lod[0].count > 0 && portrait(PORTRAIT[i].icon) == i, "button %d has no model to show", PORTRAIT[i].icon);
     for (int z = 0; z < 4; z++) for (int look = 0; look < 5; look++) { Globe *e = &s->globe; const int flat = look == 4; Face f = {.w = SIZE[z][0], .h = SIZE[z][1], .x = -1, .y = -1}; memset(&s->ui, 0, sizeof s->ui); s->ui.open = 9; e->on = 1; e->mix = e->mix_prev = 1; e->hover = 255; e->view = (uint32_t)(flat ? 0 : look); e->flat = (uint32_t)flat; e->opened = e->opened_prev = (float)flat; e->now = e->prev = e->goal = (GlobePose){flat ? .2f : -.07f, flat ? .2f : .66f, flat ? 4.35f : 2.2f};
         show(f, 60, .1f); tidy(&f, "earth"); check(said("TheEarth") && said("Ranking") && said("Gohome") && said("Atwarnow"), "the Earth lacks its words");
         for (int c = 0; c < COUNTRIES; c += 1 + z * 2) { s->ui.nation = (uint32_t)c + 1; show(f, 40, .1f); tidy(&f, COUNTRY[c].name); check(said("Sells") && said("Buys") && has("each,"), "%s has no page", COUNTRY[c].name); pages++; }

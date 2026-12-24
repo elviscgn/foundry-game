@@ -133,13 +133,14 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, ICONS };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, ICONS, LAYERS = 5 };
+enum { STYLE_TOYS, STYLE_SOLID, STYLE_PAINTED, STYLE_BRIGHT }; // how the icons look, see icon() in pen.h
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
-typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS]; float kern[FONTS][GLYPHS][GLYPHS]; } Type;
+typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS * LAYERS]; float kern[FONTS][GLYPHS][GLYPHS]; char ink[ICONS * LAYERS]; uint8_t layers[ICONS]; } Type; // layers: how many an icon has, ink: the colour of each
 typedef struct { float box[4], tex[4]; uint32_t col, kind; float p, q; } Quad; // one thing on the screen, in points from the top left. col: 0xAARRGGBB, kind: Q_...
 #define QUADS 6000
-typedef struct { float w, h, x, y, dt; int click, key, away; const char *debug; int front, logo; float since, fade; } Face; // front: the start screen shows. since: for how many seconds. fade: how much of it is left after it was closed, below 0 when it is all gone. logo: which one. the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
+typedef struct { float w, h, x, y, dt; int click, key, away; const char *debug; int front, logo, icons; float since, fade; } Face; // front: the start screen shows. since: for how many seconds. fade: how much of it is left after it was closed, below 0 when it is all gone. logo: which one. the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
 enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_GLOBE, KEY_4, KEY_5, KEY_RANK, KEY_OTHER };
 enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still
 typedef struct { Order order; uint32_t n; int hot, drop, globe, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground

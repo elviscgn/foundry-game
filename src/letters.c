@@ -6,37 +6,48 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Line drawings on a 24 by 24 grid, y down. The same letters as SVG paths, plus O x y r for a circle.
-#define MOUSE "M12 3.4C8.4 3.4 6.5 5.7 6.5 9V15C6.5 18.3 8.4 20.6 12 20.6C15.6 20.6 17.5 18.3 17.5 15V9C17.5 5.7 15.6 3.4 12 3.4Z"
+// Drawings on a 24 by 24 grid, y down, in layers from back to front with | between. A layer: its colour (see INK in pen.h, a capital is a hole while the
+// drawing has one colour), then f filled, r filled with round corners, or s and two digits a line that many tenths wide, then SVG paths plus O x y r for a circle.
 static const char *const ICON[ICONS] = {
-    [I_SURVEY] = "M12 3.6L20.6 8L12 12.4L3.4 8Z M3.6 12.2L12 16.5L20.4 12.2 M3.6 16.3L12 20.6L20.4 16.3",
-    [I_WALK] = "O13.2 4.4 1.7 M12.7 8.3L11 13.6l2.9 3 .9 4.6 M11 13.6l-1.2 3.6-2.6 3.6 M12.7 8.3L9 10.2l-1 3 M12.7 8.3l2.5 2.9 2.8.9",
-    [I_WORLDS] = "M3.4 19.2C6.4 15.2 17.6 15.2 20.6 19.2 M12 16.2C11.7 12.4 12.3 9.9 13.4 7.6 M13.4 7.6C10.8 5.7 8.2 6.3 6.9 8.6 M13.4 7.6C16 5.8 18.6 6.6 19.6 9 M13.4 7.6C12.6 5.2 14 3.4 16.2 3 M13.4 7.6c-2.3.9-3.3 2.6-3.1 4.7",
-    [I_BACK] = "M14.5 5.5L8 12l6.5 6.5", [I_NEXT] = "M9.5 5.5L16 12l-6.5 6.5", [I_CLOSE] = "M6 6L18 18 M18 6L6 18",
-    [I_PORT] = "O12 5.2 2 M12 7.2V20.4 M8.2 10.8H15.8 M4 13.4C4.4 18 7.6 20.4 12 20.4C16.4 20.4 19.6 18 20 13.4",
-    [I_HOUSE] = "M3.4 11.4L12 4.2L20.6 11.4 M5.8 9.8V19.8H18.2V9.8 M10 19.8V14.4H14V19.8",
-    [I_LIGHT] = "M9 20.4L10 9.6H14L15 20.4Z M9.8 9.4V6.4L12 3.8L14.2 6.4V9.4 M9.6 14.8H14.4 M17.4 6.6L20.6 5.4 M6.6 6.6L3.4 5.4",
-    [I_MINE] = "M4.6 19.8L14.8 8.8 M7 4.8C12 3.4 18.4 8.4 19.6 15.6",
-    [I_PEOPLE] = "O9 8 3.2 M3.2 19.4C3.2 15.4 5.6 13.8 9 13.8C12.4 13.8 14.8 15.4 14.8 19.4 M15.8 5C18.6 5.6 18.6 10.4 15.8 11 M17.6 14.2C19.8 14.8 20.9 16.6 20.9 19.4",
-    [I_JOBS] = "M3.8 8.2H20.2V19.2H3.8Z M8.8 8.2V5H15.2V8.2 M3.8 13.2H20.2",
-    [I_BUILD] = "M4.4 19.6L12.4 11.6 M10.2 7.2L14.2 3.2L20.8 9.8L16.8 13.8Z",
-    [I_CANNERY] = "M6.4 6.2C6.4 3.4 17.6 3.4 17.6 6.2C17.6 9 6.4 9 6.4 6.2 M6.4 6.2V17.8C6.4 20.6 17.6 20.6 17.6 17.8V6.2 M6.4 12.2C6.4 15 17.6 15 17.6 12.2",
-    [I_ROAD] = "M8.6 4L4 20 M15.4 4L20 20 M12 4.6V7.4 M12 10.8V13.6 M12 17V19.8",
-    [I_LORRY] = "M2.8 6.4H14V16.4H2.8Z M14 10H18L21.2 13.2V16.4H14 O7.2 18.4 1.9 O17 18.4 1.9",
-    [I_BOAT] = "M3 14.4H21L18.4 19.6H6Z M7.4 14.4V9.8H13V14.4 M16.4 14.4V4.4 M16.4 4.8L11 9.6",
-    [I_WHEAT] = "M12 21.2V6.8 M12 6.8C9.6 5.6 9.6 3.8 12 2.4C14.4 3.8 14.4 5.6 12 6.8 M12 12C9 11.8 7.2 10 7.2 7.4C10 7.4 11.8 9 12 12 M12 12C15 11.8 16.8 10 16.8 7.4C14 7.4 12.2 9 12 12 M12 17.4C9 17.2 7.2 15.4 7.2 12.8C10 12.8 11.8 14.4 12 17.4 M12 17.4C15 17.2 16.8 15.4 16.8 12.8C14 12.8 12.2 14.4 12 17.4",
-    [I_CRANE] = "M8 20.4V4.4 M5 20.4H11 M4 7.4H20.4 M8 3.6L20 7.2 M17 7.6V12.4 M14.6 12.4H19.4V16H14.6Z",
-    [I_RANK] = "M4 4V20H20.6 M7.8 15.6L11.6 10.8L14.8 13.2L20 6 M15.8 5.8H20.2V10.2",
-    [I_WAR] = "M4.4 4L17 16.6 M19.6 4L7 16.6 M13.8 19.6L20 13.4 M10.2 19.6L4 13.4 M17 16.6L20 19.6 M7 16.6L4 19.6",
-    [I_BIGGER] = "M12 3.6V13 M7.8 7.8L12 3.6L16.2 7.8 M4 13.4V20H20V13.4",
-    [I_FISH] = "M3.2 12C6.4 6.8 12.6 6.8 16.2 12C12.6 17.2 6.4 17.2 3.2 12 M16.2 12L20.8 8V16Z O7.6 11.2 .3",
-    [I_PAUSE] = "M8.6 5.6V18.4 M15.4 5.6V18.4", [I_PLAY] = "M8 5.2L18.6 12L8 18.8Z", [I_FASTER] = "M4.8 6L11.4 12L4.8 18 M12.6 6L19.2 12L12.6 18",
-    [I_EARTH] = "O12 12 8.6 M12 3.4C7.4 7.4 7.4 16.6 12 20.6C16.6 16.6 16.6 7.4 12 3.4 M3.4 12H20.6",
-    [I_FLAG] = "M6 21V3.8 M6 4.6C9.4 2.8 13 6.6 19.4 4.4V13.4C13 15.6 9.4 11.8 6 13.6", [I_GEM] = "M7.4 4H16.6L20.8 9.6L12 20.4L3.2 9.6Z M3.2 9.6H20.8 M8.6 9.6L12 4.2L15.4 9.6L12 20",
-    [I_GRID] = "M4 4H20V20H4Z M4 9.3H20 M4 14.7H20 M9.3 4V20 M14.7 4V20", [I_MAP] = "M3.4 6.4L9 4L15 6.4L20.6 4V17.6L15 20L9 17.6L3.4 20Z M9 4V17.6 M15 6.4V20",
-    [I_MENU] = "M4.6 7H19.4 M4.6 12H19.4 M4.6 17H19.4", [I_FULL] = "M4.4 9V4.4H9 M15 4.4H19.6V9 M19.6 15V19.6H15 M9 19.6H4.4V15", [I_QUIT] = "M12.6 4.4H5V19.6H12.6 M10 12H20.2 M16 7.8L20.2 12L16 16.2",
-    [I_DRAG] = MOUSE " M12 3.4V10.4 M6.5 10.4H12 M9.2 6.9V7.7", [I_SWIPE] = "M9 8.6V8.7 M15 8.6V8.7 M4 16H20 M6.8 13.2L4 16L6.8 18.8 M17.2 13.2L20 16L17.2 18.8", [I_PINCH] = "M13.8 10.2L19.6 4.4 M15 4.4H19.6V9 M10.2 13.8L4.4 19.6 M4.4 15V19.6H9", [I_TWIST] = "M19.4 12C19.4 7.9 16.1 4.6 12 4.6C8.9 4.6 6.3 6.4 5.2 9 M4.6 4.8V9.2H9 M9.2 13V13.1 M14.8 13V13.1"};
-#define PEN 1.75
+    [I_SURVEY] = "kr M12 14.4L20 17.8L12 21.2L4 17.8Z|Ws38 M12 9.2L20.4 12.7L12 16.2L3.6 12.7Z|yr M12 9.2L20.4 12.7L12 16.2L3.6 12.7Z|Ws38 M12 3.2L20.6 7.2L12 11.2L3.4 7.2Z|gr M12 3.2L20.6 7.2L12 11.2L3.4 7.2Z",
+    [I_WALK] = "ns27 M11.2 13.8L14.1 16.4L14.9 20.8 M11.2 13.8L9.9 17.4L7 20.6|os22 M12.6 9L8.9 10.7L7.9 13.8 M13 9.1L15.5 11.7L18.7 12.5|os38 M12.7 9.2L11.4 13.2|kf O13.8 3.9 2.4",
+    [I_WORLDS] = "yr M3.4 20.4C6 16.4 18 16.4 20.6 20.4Z|ks20 M12 17.4C11.7 13 12.2 10.4 13.2 8|gs26 M13.2 7.6C10.6 5.7 8 6.3 6.6 8.8 M13.2 7.6C16 5.6 18.8 6.4 19.9 9.2 M13.2 7.6C12.5 5 14 3.2 16.4 2.8 M13.2 7.6C11 8.6 10 10.4 10.2 12.4",
+    [I_BACK] = "ns30 M14.5 5.5L8 12l6.5 6.5",
+    [I_NEXT] = "ns30 M9.5 5.5L16 12l-6.5 6.5",
+    [I_CLOSE] = "ns30 M6 6L18 18 M18 6L6 18",
+    [I_PORT] = "bs27 M12 8.4V20.4 M8 11.4H16 M4.2 13.8C4.8 18.2 7.8 20.5 12 20.5C16.2 20.5 19.2 18.2 19.8 13.8|bs22 O12 5 2.3",
+    [I_HOUSE] = "yr M6 11H18V20H6Z|mr M12 4L20.6 11.2H3.4Z|Wf M9.9 20.7V15.6C9.9 13 14.1 13 14.1 15.6V20.7Z",
+    [I_LIGHT] = "mr M10 11H14L15.4 20.2H8.6Z|Wf M9 13.4H15L15.3 16.2H8.7Z|ys32 M12 6.6V7.6|nr M9.8 4.6L12 2.8L14.2 4.6Z|ys20 M17.4 6.8L20.8 5.6 M6.6 6.8L3.2 5.6",
+    [I_MINE] = "ks30 M4.8 19.6L14.6 9|sr M6.8 4.4C12.4 2.8 19.6 8.8 19.8 16.4C17.4 12 12.4 6.8 6.8 4.4Z",
+    [I_PEOPLE] = "br M12.6 19.4C12.6 15 14 13 16.8 13C19.6 13 21 15 21 18.4V19.4Z|kf O16.6 7.4 3|Ws40 M3.4 19.4C3.4 15.8 5.6 13.8 8.9 13.8C12.2 13.8 14.4 15.8 14.4 19.4Z|or M3.4 19.4C3.4 15.8 5.6 13.8 8.9 13.8C12.2 13.8 14.4 15.8 14.4 19.4Z|kf O8.9 7.8 3.6",
+    [I_JOBS] = "ns22 M8.8 8V4.8H15.2V8|kr M4 8.6H20V19.2H4Z|Wf M3 12.8H21V14.2H3Z|yr M11.2 12.4H12.8V14.6H11.2Z",
+    [I_BUILD] = "ks32 M4.9 19.3L12.4 11.6|sr M8.6 7.4L12.6 3.4C15.4 3.6 17.6 4.8 19 6.8L18.2 8L20.8 10.6L17.4 14L14.8 11.4L13 12Z",
+    [I_CANNERY] = "sr M16.6 12V3.8H19.2V12Z|mr M3.4 20.2V11.2L8.2 8.4V11.2L13 8.4V11.2H20.6V20.2Z|Wf M6.2 15.9C8.4 13 12.2 13 14.4 15.4L17.6 13.4V18.4L14.4 16.4C12.2 18.8 8.4 18.8 6.2 15.9Z",
+    [I_ROAD] = "ar M9.4 4H14.6L19.6 20.2H4.4Z|Ws18 M12 4.9V6.8 M12 10.2V13 M12 16.6V19.4",
+    [I_LORRY] = "br M3 6.6H12.6V16H3Z|or M15.4 10H18L20.9 13V16H15.4Z|Wf M16.3 10.8H17.8L19.6 12.8H16.3Z|Wf O7.2 17.4 3.5 O17.2 17.4 3.5|nf O7.2 17.4 2.4 O17.2 17.4 2.4",
+    [I_BOAT] = "or M6.8 9.4H12.2V14H6.8Z|Wf M8.2 10.2H11V12H8.2Z|ks18 M16.2 14V4 M16.2 4.4L12.4 7.6|Ws34 M3.4 14.6H20.6L18.4 19.4H6Z|br M3.4 14.6H20.6L18.4 19.4H6Z",
+    [I_WHEAT] = "ks18 M12 21.4V8|yf M12 7.8C9 6.2 9 3.8 12 1.8C15 3.8 15 6.2 12 7.8Z M11.6 13C8.2 12.8 6.2 10.8 6.2 7.6C9.4 7.8 11.4 9.6 11.6 13Z M12.4 13C15.8 12.8 17.8 10.8 17.8 7.6C14.6 7.8 12.6 9.6 12.4 13Z M11.6 18.6C8.2 18.4 6.2 16.4 6.2 13.2C9.4 13.4 11.4 15.2 11.6 18.6Z M12.4 18.6C15.8 18.4 17.8 16.4 17.8 13.2C14.6 13.4 12.6 15.2 12.4 18.6Z",
+    [I_CRANE] = "os24 M8 19.6V4.4 M3.8 7.8H20.2 M8 3.8L19 7.6|ns14 M17 8V13|ns30 M5.2 20H10.8|br M14.8 13.4H19.4V17.4H14.8Z",
+    [I_RANK] = "cr M4.2 14.6H7V20H4.2Z|br M10.6 10H13.4V20H10.6Z|or M17 4.6H19.8V20H17Z",
+    [I_WAR] = "ss26 M4.4 3.8L15.6 15|Ws46 M19.6 3.8L8.4 15|ss26 M19.6 3.8L8.4 15|os25 M13.4 18.4L18.8 13 M10.6 18.4L5.2 13|ks27 M17.2 16.8L19.8 19.4 M6.8 16.8L4.2 19.4",
+    [I_BIGGER] = "mr M3.2 20.2V13L7 10.8V13L10.8 10.8V13H13.6V20.2Z|gs30 M18.6 19.8V7 M15 9.6L18.6 6L21.6 9.6",
+    [I_FISH] = "br M3.4 12C6.4 7 12.4 7 15.6 12C12.4 17 6.4 17 3.4 12Z M15.4 12L20.6 8.4V15.6Z|Wf O7.2 11 1.25|Ws13 M10.9 9.4C12 11 12 13 10.9 14.6",
+    [I_PAUSE] = "ns36 M8.4 6.6V17.4 M15.6 6.6V17.4",
+    [I_PLAY] = "nr M8.2 5.8L18.2 12L8.2 18.2Z",
+    [I_FASTER] = "nr M4.4 6.8L10.8 12L4.4 17.2Z M13 6.8L19.6 12L13 17.2Z",
+    [I_EARTH] = "bf O12 12 9.6|Gf M8.4 3C11.4 2.4 13 5 11.2 7C9.6 8.6 11 10.2 8.9 11.3C7 12.2 6.6 10 4.6 10.8L2.5 11.2C2.8 7.2 5 4.2 8.4 3Z M13.4 10.6C16 9.2 19.6 10.2 21.5 12.8C21 16.2 19 19 16.2 20.6C14 20 15 17.4 13.8 16C12.4 14.4 11.2 11.8 13.4 10.6Z",
+    [I_FLAG] = "ks25 M5.8 20.8V3.6|or M7.6 4.8C11 3.2 14 6.6 19.8 4.8V12.8C14 14.6 11 11.2 7.6 12.8Z",
+    [I_GEM] = "tr M7.6 4.6H16.4L20.6 9.8L12 20L3.4 9.8Z|Ws13 M2.6 9.8H21.4 M8.2 9.8L12 4.2L15.8 9.8L12 20.4",
+    [I_GRID] = "br M4.4 4.4H19.6V19.6H4.4Z|Ws13 M9.4 4V20 M14.6 4V20 M4 9.4H20 M4 14.6H20",
+    [I_MAP] = "gr M3.6 6.8L7.8 5V17.4L3.6 19.2Z|yr M10.4 5L13.6 6.6V19L10.4 17.4Z|br M16.2 6.6L20.4 4.8V17.2L16.2 19Z",
+    [I_MENU] = "ns29 M5 6.6H19 M5 12H19 M5 17.4H19",
+    [I_FULL] = "ns27 M4.6 9V4.6H9 M15 4.6H19.4V9 M19.4 15V19.4H15 M9 19.4H4.6V15",
+    [I_QUIT] = "nr M4.6 4.6H11.4V19.4H4.6Z|os28 M14.8 12H20 M17.4 8.4L21 12L17.4 15.6",
+    [I_DRAG] = "ns18 M12 3.4C8.4 3.4 6.5 5.7 6.5 9V15C6.5 18.3 8.4 20.6 12 20.6C15.6 20.6 17.5 18.3 17.5 15V9C17.5 5.7 15.6 3.4 12 3.4Z M12 3.4V10.4 M6.5 10.4H12 M9.2 6.9V7.7",
+    [I_SWIPE] = "ns22 M9 8.6V8.7 M15 8.6V8.7 M4 16H20 M6.8 13.2L4 16L6.8 18.8 M17.2 13.2L20 16L17.2 18.8",
+    [I_PINCH] = "ns22 M13.8 10.2L19.6 4.4 M15 4.4H19.6V9 M10.2 13.8L4.4 19.6 M4.4 15V19.6H9",
+    [I_TWIST] = "ns22 M19.4 12C19.4 7.9 16.1 4.6 12 4.6C8.9 4.6 6.3 6.4 5.2 9 M4.6 4.8V9.2H9 M9.2 13V13.1 M14.8 13V13.1",
+};
 static const struct { const char *file; int weight; float dots, space; } FONT[FONTS] = {{"ClashDisplay-Variable.ttf", 600, 108, .07f}, {"switzer-500.woff2", 0, 50, .03f}, {"switzer-600.woff2", 0, 50, .03f}}; // space: how much wider a space gets, so small words stay apart
 #define ICON_DOTS 66.0f
 #define REACH (LETTER_REACH) // how far the distance is known, in letter heights
@@ -67,11 +78,12 @@ static void soak(const Edge *e, float x0, float y0, int w, int h, float reach, u
     free(d); free(turn);
 }
 
-static CGPathRef drawing(const char *s) { // an icon's text as a thick line's outline
+static CGPathRef drawing(const char *s) { // one layer of an icon as an outline
+    const char how = s[1]; const double wide_ = how == 's' ? ((s[2] - '0') * 10 + s[3] - '0') / 10.0 : how == 'r' ? 1.4 : 0; s += how == 's' ? 4 : 2;
     CGMutablePathRef p = CGPathCreateMutable(); char c = 0; double x = 0, y = 0, a[6]; const char *next;
-    while (*s) {
+    while (*s && *s != '|') {
         while (*s == ' ' || *s == ',') s++;
-        if (!*s) break;
+        if (!*s || *s == '|') break;
         if (*s >= 'A') { c = *s++; if (c == 'Z' || c == 'z') { CGPathCloseSubpath(p); continue; } }
         const int small = c >= 'a', n = c == 'C' || c == 'c' ? 6 : c == 'O' ? 3 : c == 'H' || c == 'h' || c == 'V' || c == 'v' ? 1 : 2;
         for (int i = 0; i < n; i++) { while (*s == ' ' || *s == ',') s++; const char *e = s; int dot = 0; if (*e == '-') e++; while ((*e >= '0' && *e <= '9') || (*e == '.' && !dot)) dot |= *e++ == '.'; char t[16] = ""; memcpy(t, s, (size_t)(e - s) < 15 ? (size_t)(e - s) : 15); a[i] = atof(t); next = e; if (next == s) { CGPathRelease(p); return NULL; } s = next; }
@@ -80,7 +92,8 @@ static CGPathRef drawing(const char *s) { // an icon's text as a thick line's ou
         if (n == 1) { if (c == 'H' || c == 'h') x = a[0]; else y = a[0]; } else { x = a[n - 2]; y = a[n - 1]; }
         if (c == 'M' || c == 'm') { CGPathMoveToPoint(p, NULL, x, y); c = c == 'M' ? 'L' : 'l'; } else if (n == 6) CGPathAddCurveToPoint(p, NULL, a[0], a[1], a[2], a[3], x, y); else CGPathAddLineToPoint(p, NULL, x, y);
     }
-    CGPathRef o = CGPathCreateCopyByStrokingPath(p, NULL, PEN, kCGLineCapRound, kCGLineJoinRound, 10); CGPathRelease(p); const double k = ICON_DOTS / 24; CGAffineTransform t = {k, 0, 0, -k, 0, 0}; CGPathRef r = CGPathCreateCopyByTransformingPath(o, &t); CGPathRelease(o); return r;
+    CGPathRef o; if (wide_ > 0) { CGPathRef l = CGPathCreateCopyByStrokingPath(p, NULL, wide_, kCGLineCapRound, kCGLineJoinRound, 10); if (how == 'r') { CGPathRef in = CGPathCreateCopyByNormalizing(p, false), out = CGPathCreateCopyByNormalizing(l, false); o = CGPathCreateCopyByUnioningPath(in, out, false); CGPathRelease(in); CGPathRelease(out); CGPathRelease(l); } else o = l; } else o = CGPathCreateCopy(p);
+    CGPathRelease(p); const double k = ICON_DOTS / 24; CGAffineTransform t = {k, 0, 0, -k, 0, 0}; CGPathRef r = CGPathCreateCopyByTransformingPath(o, &t); CGPathRelease(o); return r;
 }
 
 static CTFontRef font(int f) {
@@ -99,11 +112,11 @@ static void kerning(CTFontRef font, const CGSize *adv, float dots, float out[GLY
 }
 
 void letters_make(Type *t, uint8_t *picture) {
-    enum { ALL = FONTS * GLYPHS + ICONS }; CGPathRef *shape = calloc(ALL, sizeof *shape); CTFontRef f[FONTS]; memset(t, 0, sizeof *t); memset(picture, 0, LETW * LETH); int x = 0, y = 0, tall = 0;
+    enum { ALL = FONTS * GLYPHS + ICONS * LAYERS }; CGPathRef *shape = calloc(ALL, sizeof *shape); CTFontRef f[FONTS]; memset(t, 0, sizeof *t); memset(picture, 0, LETW * LETH); int x = 0, y = 0, tall = 0;
     for (int k = 0; k < FONTS; k++) { f[k] = font(k); UniChar s[GLYPHS]; CGGlyph g[GLYPHS]; static CGSize adv[FONTS][GLYPHS]; for (int i = 0; i < GLYPHS; i++) s[i] = letter(i); CTFontGetGlyphsForCharacters(f[k], s, g, GLYPHS); CTFontGetAdvancesForGlyphs(f[k], kCTFontOrientationHorizontal, g, adv[k], GLYPHS);
         for (int i = 0; i < GLYPHS; i++) { t->g[k][i].adv = (float)adv[k][i].width / FONT[k].dots; CGPathRef p = CTFontCreatePathForGlyph(f[k], g[i], NULL); if (p) { shape[k * GLYPHS + i] = CGPathCreateCopyByNormalizing(p, false); CGPathRelease(p); } }
         t->g[k][0].adv += FONT[k].space; kerning(f[k], adv[k], FONT[k].dots, t->kern[k]); CFRelease(f[k]); }
-    for (int i = 0; i < ICONS; i++) { CGPathRef p = drawing(ICON[i]); if (p) { shape[FONTS * GLYPHS + i] = CGPathCreateCopyByNormalizing(p, false); CGPathRelease(p); } }
+    for (int i = 0; i < ICONS; i++) for (const char *c = ICON[i]; c && t->layers[i] < LAYERS; c = strchr(c, '|'), c = c ? c + 1 : NULL) { const int at = i * LAYERS + t->layers[i]; t->ink[at] = c[0]; t->layers[i]++; CGPathRef p = drawing(c); if (p) { shape[FONTS * GLYPHS + at] = CGPathCreateCopyByNormalizing(p, false); CGPathRelease(p); } }
     for (int i = 0; i < ALL; i++) { if (!shape[i] || CGPathIsEmpty(shape[i])) continue; Glyph *g = i < FONTS * GLYPHS ? &t->g[i / GLYPHS][i % GLYPHS] : &t->icon[i - FONTS * GLYPHS]; const float dots = i < FONTS * GLYPHS ? FONT[i / GLYPHS].dots : ICON_DOTS, r = REACH * dots; CGRect b = CGPathGetPathBoundingBox(shape[i]);
         float x0 = floorf((float)CGRectGetMinX(b) - r), y0 = floorf(-(float)CGRectGetMaxY(b) - r); int w = (int)ceilf((float)CGRectGetMaxX(b) + r - x0), h = (int)ceilf(-(float)CGRectGetMinY(b) + r - y0); if (x + w > LETW) { x = 0; y += tall; tall = 0; } if (y + h > LETH) { fprintf(stderr, "letters: the picture is full\n"); break; }
         *g = (Glyph){(float)x, (float)y, (float)(x + w), (float)(y + h), x0 / dots, y0 / dots, (x0 + w) / dots, (y0 + h) / dots, g->adv}; x += w + 1; if (h + 1 > tall) tall = h + 1; }
