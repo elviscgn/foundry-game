@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include "shared.h"
 #include "play.h"
+#include "nations.h"
 
 // ---- input ----
 enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096, K_GLOBE = 8192, K_SHOW = 1 << 16 };
@@ -19,7 +20,7 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch, axe; uint32_t fly, groun
 } Player;
 
 #define TICK_HZ 120
-#define STATE_VERSION 7
+#define STATE_VERSION 8
 #define SWING_HIT 15u // ticks
 #define SWING_LEN 42u
 
@@ -64,6 +65,7 @@ typedef struct {
     uint8_t spare[4096 - sizeof(Cam)];         // take new saved fields from here, so old saves still load
     uint32_t nbricks, where[BRICKS];           // the place of each brick you touched
     Play play; // where saved games of version 6 end
+    Abroad earth; // where version 7 ends: the other countries
     int8_t dig[BRICKS][BRICK * BRICK * BRICK]; // distance to the dug surface, negative is air. Only the first nbricks are saved.
 } World;
 
@@ -203,6 +205,7 @@ void scene_ready(State *);
 void scene_patch(State *, int a, int b);
 Order pilot(Pilot *, const State *);
 void play_ready(State *), play_tick(State *, const Order *), live(State *, Mesh *, int slot, float ahead), live_ready(State *); // play.c, live.c
+void abroad_wake(State *), abroad_tick(State *, const Order *), play_news(Play *, int what, int64_t much); float world_gdp(const State *, int country), play_gdp_first(const State *); // abroad.c
 void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay_loops(State *), lay_crane(State *), roads_paint(State *, int j0, int j1);
 enum { SITE_OK, SITE_WET, SITE_STEEP, SITE_TAKEN, SITE_ROAD, SITE_FAR };
 int lay_spots(const State *, Pt spot[8], float road[8]);

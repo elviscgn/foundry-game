@@ -23,16 +23,23 @@ build/country: $(SIM) src/sim.h tests/country.c tests/pretend.h Makefile
 	@$(CC) $(CFLAGS) $(CHECK) -o $@ $(SIM) tests/country.c
 build/home.o: assets/zanzibar.bin
 build/globe.o: assets/earth.bin
+build/abroad.o: assets/world.bin
 build/foundry: src/host.m $(HEAD)
 	@mkdir -p build
 	@$(CC) $(CFLAGS) -fobjc-arc -o $@ src/host.m -framework Cocoa -framework Metal -framework QuartzCore
+build/bake: tools/bake.c src/nations.c src/nations.h src/countries.h
+	@mkdir -p build
+	@$(CC) $(CFLAGS) -o $@ tools/bake.c
+# After a change in nations.c or countries.h: work out the first eight years again.
+world: build/bake
+	@./build/bake
 # The checks run side by side. The speed test comes last and alone, so that nothing slows it down.
-test: all build/country build/speed
+test: all build/country build/speed build/bake
 	@./build/foundry --savetest
 	@$(CC) $(CFLAGS) $(CHECK) -o build/test $(GAME) src/fast.S tests/test.c $(TEXT)
-	@printf '%s\n' 'country books' 'test worlds 0 2' 'test worlds 1 2' 'test worlds 2 2' 'test worlds 3 2' 'test worlds 4 2' 'test worlds 5 2' 'test worlds 6 1' 'country same 600' 'country siren' 'country routes' 'country bombs' 'country loops' 'test play' 'test build' 'test names' 'test foot' 'test dig' 'test camera' 'test menus 0 2' 'test menus 2 4' 'test menus 4 6' 'test menus 6 7' | xargs -P 4 -L 1 sh -c './build/"$$0" "$$@"'
+	@printf '%s\n' 'bake check' 'test abroad' 'country books' 'test worlds 0 2' 'test worlds 1 2' 'test worlds 2 2' 'test worlds 3 2' 'test worlds 4 2' 'test worlds 5 2' 'test worlds 6 1' 'country same 600' 'country siren' 'country routes' 'country bombs' 'country loops' 'test play' 'test build' 'test names' 'test foot' 'test dig' 'test camera' 'test menus 0 2' 'test menus 2 4' 'test menus 4 6' 'test menus 6 7' | xargs -P 4 -L 1 sh -c './build/"$$0" "$$@"'
 	@./build/speed quick
 # The long version: every loop raced against the others, and where the time goes.
 speed: build/speed
 	@./build/speed
-.PHONY: all test speed
+.PHONY: all test speed world

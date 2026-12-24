@@ -108,8 +108,8 @@ void globe_flat(State *s, int flat) { // unroll it, or close it again
     Globe *g = &s->globe; if (g->flat == (uint32_t)flat) return; g->flat = (uint32_t)flat; g->trip = 0; g->spin[0] = g->spin[1] = 0; if (g->now.dist < 1.2f) return; // close by you keep looking at the same place
     g->from = g->now; g->goal = flat ? (GlobePose){.lon = MAP_LON, .lat = .20f, .dist = 4.35f} : (GlobePose){.lon = g->now.lon, .lat = g->now.lat, .dist = 2.2f}; g->trip = 1e-4f; g->takes = 1.3f;
 }
-static void wealth(State *s) { // how high every country stands, until the world has its own economy
-    Globe *g = &s->globe; for (int i = 0; i < COUNTRIES; i++) { const Country *c = &COUNTRY[i]; g->u.lift[i] = .003f + .0050f * (c->skill - 1) * .9f; } g->u.lift[EARTH_ICE] = .004f;
+static void wealth(State *s, float part) { // the richer a country, the higher it stands
+    Globe *g = &s->globe; for (int i = 0; i < COUNTRIES; i++) { const float x = s->world.play.made ? world_gdp(s, i) : 850, to = .003f + .019f * clampf(logf(fmaxf(x, 300) / 300) / logf(100), 0, 1.4f); g->u.lift[i] += (to - g->u.lift[i]) * part; } g->u.lift[EARTH_ICE] = .004f;
 }
 static void colours(State *s) { // no two neighbours alike. Red is ours alone
     static const uint32_t TINT[9] = {0x2a9d8f, 0xe98a55, 0x5b7fc7, 0xb3c15a, 0xcf7a96, 0x56a5c9, 0x8d78bd, 0xe8d3a2, 0x5fa86a}; Globe *g = &s->globe; static uint8_t near[49][49]; memset(near, 0, sizeof near); const Earth *E = &earth_map;
@@ -117,7 +117,7 @@ static void colours(State *s) { // no two neighbours alike. Red is ours alone
     int col[49]; memset(col, -1, sizeof col); for (int i = 1; i < COUNTRIES; i++) { float best = -1e9f; int pick = 0; for (int c = 0; c < 9; c++) { float good = 0; for (int j = 1; j < i; j++) if (col[j] == c) { const float d = hyp(remainderf(COUNTRY[i].lon - COUNTRY[j].lon, 360), COUNTRY[i].lat - COUNTRY[j].lat); good -= near[i][j] ? 1000 : 60 / (d + 5); } if (good > best) best = good, pick = c; } col[i] = pick; g->u.tint[i] = TINT[pick]; }
     g->u.tint[0] = 0xf0563a; g->u.tint[EARTH_ICE] = 0xf4fbff;
 }
-void globe_ready(State *s) { Globe *g = &s->globe; if (!g->now.dist) g->now = g->prev = g->goal = home_pose(2.2f), g->u.wave = 4; wealth(s); colours(s); }
+void globe_ready(State *s) { Globe *g = &s->globe; if (!g->now.dist) g->now = g->prev = g->goal = home_pose(2.2f), g->u.wave = 4; wealth(s, 1); colours(s); }
 
 int globe_tick(State *s, const Input *in, uint32_t pressed) { // 1 while the island's camera should stand still
     Globe *g = &s->globe; const float dt = 1.0f / TICK_HZ; Cam *c = &s->world.cam; if (!g->now.dist) globe_ready(s);
@@ -128,7 +128,7 @@ int globe_tick(State *s, const Input *in, uint32_t pressed) { // 1 while the isl
     if (g->on && pressed & K_SHOW << VIEWS) globe_flat(s, !g->flat);
     if (!g->on && g->mix <= 0) { const int edge = c->mode == CAM_ABOVE && in->zoom < 0 && c->goal.dist >= cam_farthest(s) * .999f; g->pull = edge ? g->pull - in->zoom : fmaxf(g->pull - .3f * dt, 0); if (g->pull > .45f) g->on = 1, g->pull = 0; }
     g->mix_prev = g->mix; const float to = g->mix + (g->on ? dt : -dt) / GLOBE_TIME; if (g->mix < .5f && to >= .5f) { g->now = g->prev = home_pose(.22f); g->goal = home_pose(2.2f); g->trip = 0; } g->mix = clampf(to, 0, 1);
-    g->u.wave = fminf(g->u.wave + dt * (.6f + 2.6f * g->u.wave), 4); g->opened_prev = g->opened; g->opened = clampf(g->opened + (g->flat ? dt : -dt) / 1.4f, 0, 1); if (!g->on && g->flat) globe_flat(s, 0);
+    wealth(s, .01f); g->u.wave = fminf(g->u.wave + dt * (.6f + 2.6f * g->u.wave), 4); g->opened_prev = g->opened; g->opened = clampf(g->opened + (g->flat ? dt : -dt) / 1.4f, 0, 1); if (!g->on && g->flat) globe_flat(s, 0);
     if (!g->on && g->mix >= .5f) g->goal = home_pose(.2f); g->prev = g->now; if (g->mix < .5f) return g->on || g->mix > 0;
     GlobePose *q = &g->goal, *n = &g->now; const uint32_t k = in->keys; const float bend = bend_of(g->opened); View3 v; look(n, bend, &v);
     if (g->on && g->mix > .8f) {

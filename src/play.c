@@ -21,6 +21,8 @@ float play_gdp(const State *s) { // dollars a year for each person
     const Play *p = &s->world.play; const float people = (float)s->town.homes; if (people < 1) return 0;
     return (24.f * CLOVES + people * PEOPLE_EAT / 3 * (float)p->fish_price + COST_COUNTRY + fmaxf(p->makes, 0)) * 3.65f / people; // the people's own work, the schools and nurses, and yours
 }
+float play_gdp_first(const State *s) { const float people = (float)s->town.homes; return people < 1 ? 0 : (24.f * CLOVES + people * PEOPLE_EAT / 3 * 78 + COST_COUNTRY) * 3.65f / people; } // before you came
+void play_news(Play *p, int what, int64_t much) { news(p, (uint32_t)what, much); }
 int play_box_time(const Play *p) { return p->ship.crane == 1 ? CRANE : DERRICK; }
 int play_aim(const Play *p) { // the next step, read off what you have. Nothing to keep, so it can't go wrong
     int on = 0, linked = 0, big = 0, boats = 0; for (int k = 0; k < WORKS; k++) on += p->works[k].on, linked += p->works[k].on && p->works[k].linked, big += p->works[k].on && p->works[k].size > 1; for (int k = 0; k < BOATS; k++) boats += p->boat[k].on;
@@ -127,7 +129,7 @@ static void hour(State *s) {
     // Prices: what a thing costs to make and a little more, times how scarce it is.
     // Shopkeepers go by the last ten days, not by this morning's boat: then one landing is no crash.
     const float days = p->raw / (people * PEOPLE_EAT * .667f * .6f), loaves = play_wheat_days(s); p->fish_price += (78 * sqrtf(1.35f / (days + .4f)) - p->fish_price) * .004f; p->bread_price += (45 * powf(9 / (loaves + 1.5f), .3f) - p->bread_price) * .05f;
-    const float sway = ((int)(dice(s, 3) % 2001) - 1000) / 1000.f; p->can_price += (320 * (p->boom > 0 ? p->boom_by : 1) - p->can_price) * .035f + sway * 1.6f;
+    const float sway = ((int)(dice(s, 3) % 2001) - 1000) / 1000.f; p->can_price += (320 * s->world.earth.cans * (p->boom > 0 ? p->boom_by : 1) - p->can_price) * .035f + sway * 1.6f;
     // The sea fills up again, fastest when it is half full.
     for (int k = 0; k < SHOALS; k++) { Shoal *h = &p->shoal[k]; h->fish += (int32_t)(.16f / 24 * h->fish * (1 - (float)h->fish / h->most)) + 15; if (h->fish > h->most) h->fish = h->most; }
     // Weather, and what happens far away.

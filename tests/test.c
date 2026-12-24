@@ -1,6 +1,7 @@
 // Checks the islands, walking, digging, the camera and the menus. Every bug that was fixed has its check here.
 // One part per run, so that they can run side by side: worlds KIND SEEDS, foot, dig, camera, menus, play, build, names.
 #include "game.h"
+#include "countries.h"
 #include "models.h"
 #include "noise.h"
 #include <stdarg.h>
@@ -295,6 +296,22 @@ static void play(void) {
     // Slow players get somewhere too. Doing nothing does not pay.
     const Run b = played(20, 30, NULL), c = played(20, -1, NULL); printf("slowly: sold $%lld, $%lld left. nobody: $%lld left, sold nothing\n", (long long)b.sold / 100, (long long)b.cash / 100, (long long)c.cash / 100); check(b.sold > 4000000, "a slow player gets nowhere"); check(!c.sold && c.cash < 4600000 && c.cash > 2000000, "doing nothing pays, or ruins you"); free(say);
 }
+// ---- the other countries ----
+static double purse(const Nations *n) { double m = 0; for (int i = 1; i < NATIONS; i++) m += n->of[i].homes + n->of[i].firms + n->of[i].state; return m; }
+static void abroad(void) {
+    go(LAND_ZANZIBAR, 1); Abroad *e = &s->world.earth; Nations *n = &e->n; check(n->made && n->place == NATIONS && e->buyer > 0 && e->buyer < NATIONS, "you start in place %u", n->place); check(fabsf(e->cans - 1) < .001f, "a can costs %.2f at first", e->cans);
+    float low = 1e9f, high = 0; for (int i = 1; i < NATIONS; i++) low = fminf(low, world_gdp(s, i)), high = fmaxf(high, world_gdp(s, i)); printf("at the start: you $%.0f, the others $%.0f to $%.0f a person\n", world_gdp(s, 0), low, high); check(world_gdp(s, 0) < low * .6f, "you are not clearly the poorest"); check(high > 20000 && high < 45000, "the richest have $%.0f", high);
+    // Two years out there: money comes only from the world bank, cargo that left arrives, nothing goes below nothing.
+    int wars = 0; for (int d = 0; d < 730; d++) { const double had = purse(n), given = n->issued; const int day = n->day; for (int t = 0; t < EARTH_DAY; t++) { const Order none = {0}; abroad_tick(s, &none); } check(n->day == day + 1, "%d days passed in one", n->day - day); const double off = purse(n) - had - (n->issued - given); if (fabs(off) > had * 1e-9) { check(0, "day %d: %g of money came from nowhere", d, off / had); break; }
+        for (int i = 1; i < NATIONS; i++) for (int q = 0; q < GOODS; q++) { const Nation *x = &n->of[i]; double sea = 0; for (int k = 0; k < SEA_DAYS; k++) sea += x->sea[q][k]; if (fabs(sea - x->onway[q]) > 1e-6 * (1 + sea) || x->S[q] < 0 || !(x->p[q] > 0) || x->K[q] < 0) { check(0, "%s, %s: %g at sea, %g expected, %g on the shelves, price %g", COUNTRY[i].name, GOOD_NAME[q], sea, x->onway[q], x->S[q], x->p[q]); d = 730; i = NATIONS; break; } }
+        for (int k = 0; k < WARS; k++) wars += n->war[k].on; }
+    check(wars > 200, "two years of peace: that can't be"); check(e->cans > .7f && e->cans < 1.6f, "after two years a can costs %.2f times as much", e->cans);
+    // The same orders at the same moments give the same world, others give another one.
+    Nations *a = malloc(sizeof *a), *b = malloc(sizeof *b); Past *w = malloc(sizeof *w); for (int k = 0; k < 3; k++) { go(LAND_ZANZIBAR, 1); s->world.play.speed = 4; for (int t = 0; t < 9000; t++) { Input in = {0}; if (t == 5000) in.order = (Order){.what = k < 2 ? DO_WHEAT : DO_FIRST}; if (t == 5100 && k == 2) in.order = (Order){.what = DO_WHEAT}; g->tick(s, &in); } if (!k) *a = *n, *w = e->past; else if (k == 1) check(!memcmp(a, n, sizeof *a) && !memcmp(w, &e->past, sizeof *w), "the same orders gave another world"); else check(a->dice != n->dice, "what you do changes nothing out there"); }
+    // The graph: days in order, never too many, one from today, and passing somebody is news.
+    Past *q = &e->past; const int from = (int)q->n; check(q->day[0] < -30 && q->of[0][0] > 200, "the graph does not begin before you"); for (int t = 0; t < 420; t++) { s->world.play.tick = (uint32_t)(DAY * (12 + t)); n->next = EARTH_DAY - 1; const Order none = {0}; s->world.play.speed = 1; if (t == 20) s->world.play.makes = 9e7f; *b = *n; abroad_tick(s, &none); check(q->n <= PAST && q->day[q->n - 1] <= (float)(12 + t), "the graph has %u points", q->n); if (t > 20) s->world.play.makes = 9e7f; }
+    for (uint32_t i = 1; i < q->n; i++) check(q->day[i] > q->day[i - 1], "the graph goes back in time at %u", i); check(q->n > 70 && q->every > 1 && from > BEFORE, "the graph has %u points, %.0f days apart", q->n, q->every); int passed = 0; for (int i = 0; i < TALES; i++) passed += n->tale[i].what == TALE_PASSED; check(n->place < NATIONS && n->best == n->place && s->world.play.news == NEWS_PASSED, "getting rich is no news: place %u, best %u", n->place, n->best); (void)passed; free(a); free(b); free(w);
+}
 static void names(void) { // a name that goes away while you look around must not pop straight back: that blinks
     static const char *const NAME[] = {"Port", "Yourhouse", "Lighthouse", "Nungwi", "Chwaka", "Makunduchi", "Paje", "Matemwe", "Kizimkazi", "Jambiani", "Kiwengwa", "Mkokotoni", "Mahonda", "Fumba"}; enum { N = sizeof NAME / sizeof *NAME };
     static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); go(LAND_ZANZIBAR, 1); Cam *c = &s->world.cam; const Pose from = c->now; const Face f = {.w = 1280, .h = 800, .x = -1, .y = -1}; s->ui.open = 99; show(f, 60, .05f);
@@ -327,6 +344,6 @@ static void build_menu(void) { // the first minutes with the mouse
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); part = argc > 1 ? argv[1] : ""; g = game_api(); s = calloc(1, sizeof *s); r = calloc(1, sizeof *r); m.v = malloc(VCAP * sizeof *m.v); m.ix = malloc(ICAP * sizeof *m.ix); dice = 1;
-    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "play")) play(); else if (!strcmp(part, "build")) build_menu(); else if (!strcmp(part, "names")) names(); else if (!strcmp(part, "menus")) menus(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : LANDS); else { printf("which part?\n"); return 2; }
+    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "play")) play(); else if (!strcmp(part, "build")) build_menu(); else if (!strcmp(part, "names")) names(); else if (!strcmp(part, "abroad")) abroad(); else if (!strcmp(part, "menus")) menus(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : LANDS); else { printf("which part?\n"); return 2; }
     if (fails) printf("%s: %d checks failed\n", part, fails); return fails > 0;
 }

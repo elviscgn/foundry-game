@@ -8,7 +8,7 @@ _Static_assert(COUNTRIES == NATIONS, "one list of countries");
 #define G GOODS
 #define EACH_N(n) for (int n = 1; n < N; n++)
 #define EACH_G(g) for (int g = 0; g < G; g++)
-const char *const GOOD[G] = {"raw fish", "canned fish", "wheat", "bread", "fuel", "cement", "cotton", "clothes", "iron ore", "copper", "steel", "machines", "ammunition", "cars", "electronics"};
+const char *const GOOD_NAME[G] = {"raw fish", "canned fish", "wheat", "bread", "fuel", "cement", "cotton", "clothes", "iron ore", "copper", "steel", "machines", "ammunition", "cars", "electronics"};
 static const double RECIPE[G][G] = {[G_FISH][G_FUEL] = .1, [G_CAN][G_FISH] = 1.2, [G_WHEAT][G_FUEL] = .05, [G_BREAD][G_WHEAT] = 1, [G_CEMENT][G_FUEL] = .3, [G_COTTON][G_FUEL] = .05, [G_CLOTHES][G_COTTON] = 1, [G_ORE][G_FUEL] = .1, [G_COPPER][G_FUEL] = .1,
     [G_STEEL][G_ORE] = 2, [G_STEEL][G_FUEL] = 1, [G_MACH][G_STEEL] = 2, [G_MACH][G_COPPER] = 1, [G_AMMO][G_STEEL] = .5, [G_AMMO][G_COPPER] = .5, [G_CARS][G_STEEL] = 2, [G_CARS][G_MACH] = 1, [G_ELEC][G_COPPER] = 2};
 static const double WORK[G] = {1, .4, .8, .4, .5, .6, 1, 3, .4, .8, 1, 4, 1.5, 5, 8};              // days of work in one
@@ -159,3 +159,6 @@ void nations_day(Nations *w) {
 }
 void nations_start(Nations *w, uint64_t seed, int years) { memset(w, 0, sizeof *w); w->dice = seed * 0x9E3779B97F4A7C15ull + 1; for (int i = 0; i < 9; i++) rnd(w); tables(); begin(w); for (int d = 0; d < years * 365; d++) nations_day(w); w->made = 1; }
 double nations_price(int g) { tables(); return base[g]; }
+double nations_pays(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] / (1 + fmax(0, FREIGHT[g]) * far_[0][i]); } // what is left of their price once it has come by ship from you
+float nations_gdp(const Nation *x) { return x->slow > 0 ? (float)(11425 * pow(x->slow, 1.53)) : 0; } // income in dollars. The curve puts the poorest at $850 and the richest at $30,000 when you start
+void nations_passed(Nations *w, int who, int place) { tell(w, TALE_PASSED, who, place, 0); }

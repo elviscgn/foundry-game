@@ -21,7 +21,17 @@ typedef struct { uint8_t on, by, at, why; int32_t since, until; float lost[2]; }
 enum { TALE_NONE, TALE_WAR, TALE_WON, TALE_TRUCE, TALE_PASSED };
 typedef struct { uint8_t what, a, b, why; int32_t day; } Tale;                             // passed: a is the country you overtook, b your new place
 typedef struct {
-    uint32_t made, next; int32_t day; uint64_t dice; double target, money, issued; // next: ticks until tomorrow. issued: money the world bank has added, ever
+    uint32_t made, next; int32_t day; uint64_t dice; double target, money, issued; // next: ticks since yesterday. issued: money the world bank has added, ever
     Nation of[NATIONS]; War war[WARS]; Tale tale[TALES]; uint32_t ntale; uint8_t grudge[NATIONS][NATIONS]; uint32_t place, best;    // place: yours among all, 1 is the richest
     float deal[NATIONS][NATIONS][GOODS], flow[NATIONS][NATIONS][GOODS]; // what i asks from j for one, slowly followed, and what i sends j in a day, over the last month
 } Nations;
+
+#define DAYS_IN_ONE 10    // of theirs in a day of yours
+#define BEFORE 40         // days of the graph from before your time
+#define PAST 160
+typedef struct { Nations n; float was[NATIONS][BEFORE]; } Start;                           // what tools/bake.c writes
+typedef struct { uint32_t n; float every, next, day[PAST], of[NATIONS][PAST]; } Past;       // GDP per person over time, in your own days. Below 0: before you. every: days between two points
+typedef struct { Nations n; Past past; uint32_t buyer; float cans; uint8_t spare[4096]; } Abroad; // buyer: the country your cans go to. cans: what a can costs out there, 1 on your first day. spare: take new saved fields from here
+extern const char *const GOOD_NAME[GOODS];
+void nations_day(Nations *), nations_start(Nations *, uint64_t seed, int years), nations_passed(Nations *, int who, int place);
+double nations_price(int g), nations_pays(const Nations *, int country, int g); float nations_gdp(const Nation *);
