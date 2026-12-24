@@ -1,5 +1,5 @@
 // Checks the islands, walking, digging, the camera and the menus. Every bug that was fixed has its check here.
-// One part per run, so that they can run side by side: worlds KIND SEEDS, foot, dig, camera, menus, play, build.
+// One part per run, so that they can run side by side: worlds KIND SEEDS, foot, dig, camera, menus, play, build, names.
 #include "game.h"
 #include "models.h"
 #include "noise.h"
@@ -278,6 +278,14 @@ static void play(void) {
     // Slow players get somewhere too. Doing nothing does not pay.
     const Run b = played(20, 30, NULL), c = played(20, -1, NULL); printf("slowly: sold $%lld, $%lld left. nobody: $%lld left, hungry after %.1f minutes\n", (long long)b.sold / 100, (long long)b.cash / 100, (long long)c.cash / 100, c.hungry); check(b.sold > 4000000, "a slow player gets nowhere"); check(!c.sold && c.cash < 4600000 && c.hungry > 0, "doing nothing pays"); free(say);
 }
+static void names(void) { // a name that goes away while you look around must not pop straight back: that blinks
+    static const char *const NAME[] = {"Port", "Yourhouse", "Lighthouse", "Nungwi", "Chwaka", "Makunduchi", "Paje", "Matemwe", "Kizimkazi", "Jambiani", "Kiwengwa", "Mkokotoni", "Mahonda", "Fumba"}; enum { N = sizeof NAME / sizeof *NAME };
+    static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); go(LAND_ZANZIBAR, 1); Cam *c = &s->world.cam; const Pose from = c->now; const Face f = {.w = 1280, .h = 800, .x = -1, .y = -1}; s->ui.open = 99; show(f, 60, .05f);
+    int on[N] = {0}, gone[N], seen = 0, went = 0, back = 0; for (int i = 0; i < N; i++) gone[i] = -999;
+    for (int t = 0; t < 2400; t++) { const float a = (float)t / 60; Pose p = from; p.yaw += .9f * sinf(a * .55f) + .10f * sinf(a * 2.3f); p.tilt += .10f * sinf(a * .8f); p.dist *= 1.6f + .8f * sinf(a * .37f); p.at[0] += 220 * sinf(a * .31f); c->now = c->prev = c->goal = p; show(f, 1, 1 / 60.f);
+        for (int i = 0; i < N; i++) { const Word *w = said(NAME[i]); const int now = w != NULL; if (now && !on[i]) { seen++; back += gone[i] >= 0; check(t - gone[i] > 30, "'%s' blinks: back after %d frames", NAME[i], t - gone[i]); } if (!now && on[i]) gone[i] = t, went++; on[i] = now; } }
+    printf("names came %d times and went %d times, %d of them came back\n", seen, went, back); check(went > 4 && back > 4, "names went %d times but came back only %d times", went, back);
+}
 static void build_menu(void) { // the first minutes with the mouse
     #define DO(face, x, y) do { click(face, x, y); Input in_ = {.order = did.order}; g->tick(s, &in_); } while (0)
     #define WAIT(n) do { for (int i_ = 0; i_ < (n); i_++) { Input in_ = {0}; g->tick(s, &in_); } } while (0)
@@ -295,6 +303,6 @@ static void build_menu(void) { // the first minutes with the mouse
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); part = argc > 1 ? argv[1] : ""; g = game_api(); s = calloc(1, sizeof *s); r = calloc(1, sizeof *r); m.v = malloc(VCAP * sizeof *m.v); m.ix = malloc(ICAP * sizeof *m.ix); dice = 1;
-    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "play")) play(); else if (!strcmp(part, "build")) build_menu(); else if (!strcmp(part, "menus")) menus(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : LANDS); else { printf("which part?\n"); return 2; }
+    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "play")) play(); else if (!strcmp(part, "build")) build_menu(); else if (!strcmp(part, "names")) names(); else if (!strcmp(part, "menus")) menus(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : LANDS); else { printf("which part?\n"); return 2; }
     if (fails) printf("%s: %d checks failed\n", part, fails); return fails > 0;
 }
