@@ -97,9 +97,10 @@ static void some_place(Sim *s, uint32_t p) {
 // ---- finding the way ----
 void sim_costs(Sim *s) { for (uint32_t l = 0; l < s->nlink; l++) { const uint32_t c = (uint32_t)(((int64_t)s->len[l] * (FINE / UNIT) * 4 / s->limit[l]) >> 5) + 2 + (uint32_t)s->count[l] * 2; s->cost[l] = s->shut[l] ? FAR_OFF : (uint16_t)c; } } // eighths of a second, and a little more for every car in the way
 void sim_plan(Sim *s, const Hot *h, uint32_t lane) {
-    uint16_t dist[NODES][LANES], *order = s->outward[lane / LANES]; const uint32_t n = s->nnode; memset(dist, 255, n * sizeof *dist); for (uint32_t k = 0; k < LANES && lane + k < n; k++) dist[lane + k][k] = 0;
+    _Alignas(64) uint16_t dist[NODES][LANES]; uint16_t *order = s->outward[lane / LANES]; const uint32_t n = s->nnode; memset(dist, 255, n * sizeof *dist); for (uint32_t k = 0; k < LANES && lane + k < n; k++) dist[lane + k][k] = 0;
     uint32_t rounds = 1; while (h->sweep(dist, order, s->first, s->to, s->cost, n)) rounds++;
-    h->pick(&s->next[0][lane], (const uint16_t (*)[LANES])dist, s->first, s->to, s->cost, n); s->rounds += rounds; s->plans++;
+    h->pick(&s->next[0][lane], (const uint16_t (*)[LANES])dist, s->first, s->to, s->cost, n); for (uint32_t k = 0; k < LANES && lane + k < n; k++) s->next[lane + k][lane + k] = 255; // already there
+    s->rounds += rounds; s->plans++;
     if (rounds > 4) { // the order has gone stale: sort the crossings again by how far they are now. In two passes, one byte at a time
         uint16_t half[NODES], far[NODES]; for (uint32_t i = 0; i < n; i++) { uint16_t m = 0; for (uint32_t k = 0; k < LANES; k++) if (dist[i][k] > m) m = dist[i][k]; far[i] = m; }
         for (int shift = 0; shift < 16; shift += 8) { uint16_t *a = shift ? half : order, *b = shift ? order : half; uint32_t at[257] = {0}; for (uint32_t i = 0; i < n; i++) at[(far[i] >> shift & 255) + 1]++; for (int i = 0; i < 256; i++) at[i + 1] += at[i]; for (uint32_t i = 0; i < n; i++) b[at[far[a[i]] >> shift & 255]++] = a[i]; } }

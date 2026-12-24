@@ -61,8 +61,18 @@ Both are read-only reference. We take ideas, lessons and map data, never code.
 ## The simulation must be fast from day one
 - People, trucks and goods are plain numbers packed tightly together, and many are updated at once. Most are updated a few times a second at most, never all in the same frame.
 - **Speed test first.** Before any gameplay sits on it, a pretend country must run on this Mac: 100,000 people and 5,000 vehicles in under 2 ms of each 16.7 ms frame. If it misses, fix that first. It stays in the tests, so nothing can slowly make it worse.
-- **It passes.** Measured on 24 December 2026 on this M1, on one fast core: about 0.11 ms a step, 0.24 ms at worst, also when a siren sends everyone home at once or 60 roads are bombed. With a million people the worst was 0.27 ms. In plain C the same country goes over 2 ms now and then. Most of the time goes to planning routes, not to people. `make test` fails above 0.6 ms.
-- **What won.** Assembly: moving people (4 times faster than plain C) and planning routes (16 times). NEON: driving (3 times) and picking the way out (20 times). Plain C: hunger and mood, where the compiler already does as well.
+- **It passes.** Measured on 24 December 2026 on this M1, on one fast core: about 0.06 ms a step at full power and 0.1 ms in Low Power Mode (the clock drops from about 3.2 to 2 GHz), also when a siren sends everyone home at once or 60 roads are bombed. The slowest steps stayed under 0.4 ms with other programs busy. Simple C goes over 2 ms now and then in Low Power Mode. Most of the time goes to planning routes, not to people. `make test` fails above 0.6 ms.
+- **The fair race** (microseconds at full power, every version tuned as far as it would go, `make speed`):
+
+| Loop | Simple C | Tuned C | NEON | Assembly | In the game |
+|---|---|---|---|---|---|
+| Moving people | 38 | 9.3 | 7.7 | 7.7 | NEON |
+| Hunger and mood | 6.7 | 6.5 | 7.0 | 6.9 | Tuned C |
+| Driving | 4.8 | 1.74 | 1.76 | 1.70 | Assembly |
+| Planning 32 routes | 628 | 53 | 42.6 | 42.0 | Assembly |
+| Picking the way out | 130 | 4.8 | 5.3 | 4.5 | Assembly |
+
+- **What that taught us.** Nearly all of the gain comes from working on many numbers at once with nothing to guess, in any language. Write tuned C first; assembly adds 1 to 7 percent over the best of the others. Hunger and mood wait for memory, so no language helps there. A race has to plan different routes each time, or the processor learns the map by heart and the numbers lie.
 - **Left out so far:** drawing any of these people, cars giving way to each other at crossings, and Zanzibar's own roads. A car blocked for 10 seconds squeezes into a full road, so that traffic can never lock up for good.
 - The hottest loops get handwritten NEON or assembly wherever that measures faster than C. The C version stays as the check that the answer is the same.
 
