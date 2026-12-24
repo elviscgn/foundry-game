@@ -18,7 +18,7 @@ static void places(Pen *p) {
     if (t->mine.half > 0) label(p, W_PLACE + 3, t->mine.x - t->mine.ox * 16, t->mine.y + 16, t->mine.z - t->mine.oz * 16, 130, WHITE, I_MINE, "Mine", NULL, 0, 1);
     if (t->hall.x || t->hall.z) label(p, W_PLACE + 6, t->hall.x, ground_at(p->s, t->hall.x, t->hall.z) + 13, t->hall.z, 110, WHITE, I_HOUSE, "Your house", NULL, 0, 1);
     if (t->light.x || t->light.z) label(p, W_PLACE + 9, t->light.x, ground_at(p->s, t->light.x, t->light.z) + 19, t->light.z, 130, WHITE, I_LIGHT, "Lighthouse", NULL, 0, 1);
-    if (p->s->world.kind == LAND_ZANZIBAR) for (int i = 0; i < VILLAGES; i++) if (t->village[i].x || t->village[i].z) label(p, W_VILLAGE + i * 3, t->village[i].x, ground_at(p->s, t->village[i].x, t->village[i].z) + 7, t->village[i].z, 190, WHITE, I_NONE, HOME_VILLAGE[i].name, NULL, 0, 1);
+    if (p->s->world.kind == LAND_ZANZIBAR) for (int i = 0; i < VILLAGES; i++) if (t->village[i].x || t->village[i].z) { const Food *f = &p->s->world.food; const int fed = f->stock[i] > 0, soon = f->van[i].doing == TO_VILLAGE || f->van[i].doing == AT_VILLAGE; label(p, W_VILLAGE + i * 3, t->village[i].x, ground_at(p->s, t->village[i].x, t->village[i].z) + 7, t->village[i].z, 190, fed || !p->s->world.play.made ? WHITE : RED, I_NONE, HOME_VILLAGE[i].name, !p->s->world.play.made ? NULL : fed ? "Has fish" : soon ? "Fish is coming" : "Hungry", 0, 1); }
 }
 
 // ---- survey: what lies underground ----

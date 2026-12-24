@@ -105,12 +105,15 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     float f = !!(k & K_FWD) - !!(k & K_BACK), r = !!(k & K_RIGHT) - !!(k & K_LEFT), len = hyp(f, r);
     const int slid = in->slide[0] != 0 || in->slide[1] != 0; float *know = s->ui.known; know[KNOW_MOVE] += (len > 0 || (k & K_GRAB)) * dt + slid * .012f; know[KNOW_ZOOM] += (in->zoom != 0) * .06f; know[KNOW_TURN] += (in->yaw != 0 || in->pitch != 0 || (k & (K_TURNL | K_TURNR))) * dt;
     if (c->trip > 0 && (len > 0 || slid || in->zoom != 0 || (k & K_GRAB))) { c->trip = 0; *g = (Pose){.at = {n->at[0], n->at[1], n->at[2]}, .yaw = g->yaw, .tilt = n->tilt, .dist = n->dist}; } // you take over
+    if (len > 0 || slid || (k & K_GRAB) || in->go[2] > 0) s->follow = 0;
     if (len > 0) {
         float v = (8 + 0.75f * n->dist) * ((k & (K_DOWN | K_RUN)) ? 2.5f : 1) * dt / len, sy = sinf(n->yaw), cy = cosf(n->yaw);
         g->at[0] += (sy * f + cy * r) * v; g->at[2] += (-cy * f + sy * r) * v;
     }
     // Fly to a place that was picked.
-    if (in->go[2] > 0) { Pose q; g->at[0] = clampf(in->go[0], -EDGE, EDGE); g->at[2] = clampf(in->go[1], -EDGE, EDGE); g->dist = clampf(in->go[2], NEAREST, FARTHEST); g->tilt = clampf(g->tilt, .42f, .95f); c->from = *n; c->trip = 1e-4f; c->takes = clampf(.5f + .7f * path(n, g, 0, &q), .8f, 2.8f); }
+    if (in->go[2] > 0) { Pose q; g->at[0] = clampf(in->go[0], -EDGE, EDGE); g->at[2] = clampf(in->go[1], -EDGE, EDGE); g->dist = clampf(in->go[2], NEAREST, FARTHEST); g->tilt = clampf(g->tilt, .42f, .95f); c->from = *n; c->trip = 1e-4f; c->takes = clampf(.5f + .7f * path(n, g, 0, &q), .8f, 2.8f);
+        for (int i = 0; i < BOATS && in->go[2] <= BOAT_VIEW; i++) { const Boat *b = &s->world.play.boat[i]; if (b->on && hyp(b->x - in->go[0], b->z - in->go[1]) < 6) { s->follow = (uint32_t)i + 1; break; } } } // you picked a boat: go along with it until you move away
+    if (s->follow) { const Boat *b = &s->world.play.boat[s->follow - 1]; if (b->on) g->at[0] = b->x, g->at[2] = b->z; else s->follow = 0; }
     // Zoom towards whatever the cursor is on.
     if (in->zoom != 0) {
         float d = clampf(g->dist * expf(-in->zoom), NEAREST, FARTHEST), q = 1 - d / g->dist, at[3]; g->dist = d;

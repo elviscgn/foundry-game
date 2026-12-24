@@ -5,19 +5,21 @@
 #define HOUR 150
 #define BOATS 6      // as many as there are berths
 #define SHOALS 4
-#define WORKS 6      // fisheries
+#define WORKS 6      // fisheries, and one warehouse
+#define VILLAGES 11  // on Zanzibar
 #define LORRIES 24
 #define ROADS 24     // roads you drew
 #define ROADP 240    // points along one, 4 m apart
-#define LOOPP 1400   // points along the round trip of a lorry, 2 m apart
+#define LOOPP 3600   // points along the round trip of a lorry, 2 m apart
 
 // What you can tell your country to do. The buttons send these, recordings keep them, and nothing else changes the country.
-enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT };
+enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT, DO_STORE };
 typedef struct { uint32_t what, who; float x, z, u, v; } Order;
 
 enum { IDLE, READY, LEAVING, SAILING, FISHING, HOMEWARD, DOCKING, UNLOADING }; // a boat
 typedef struct { uint8_t on, doing, shoal, fresh; float x, z, turn, speed; int32_t fish, wait; } Boat; // fresh: just bought, still on its way in
 typedef struct { float x, z; int32_t fish, most; } Shoal;
+enum { SMALL = 1, BIG, STORE }; // the size of a fishery, or it is the warehouse
 typedef struct { uint8_t on, size, linked, short_of; float x, z, turn, y; int32_t raw, cans, coming, rise, made; } Works; // coming: fish on its way here. rise: ticks until it is built
 enum { AT_WORKS, TO_PORT, AT_PORT, TO_WORKS };
 typedef struct { uint8_t on, doing, works, spare; float at, speed; int32_t raw, cans, space, wait; } Lorry; // at: metres along the round trip. space: how much fish it has been promised at the harbour
@@ -25,8 +27,8 @@ typedef struct { uint8_t works, joined; uint16_t n; float x[ROADP], z[ROADP]; } 
 enum { AWAY, ARRIVING, AT_QUAY, DEPARTING };
 typedef struct { uint8_t doing, crane, spare[2]; int32_t t, cans, wheat, box, hold; int64_t paid; } Ship; // box: what hangs on the rope, below zero is wheat coming ashore. hold: ticks until the next box. crane: 0 while it is still the old wooden derrick, then the seconds left to build it, plus 1
 
-enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT };
-enum { AIM_FEED, AIM_FISH, AIM_FISHERY, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_BOAT, AIM_BIGGER, AIM_CRANE, AIM_SELL, AIMS }; // what to do next, one thing at a time
+enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT, NEWS_VILLAGE };
+enum { AIM_FEED, AIM_FISH, AIM_STORE, AIM_FISHERY, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_BOAT, AIM_BIGGER, AIM_CRANE, AIM_SELL, AIMS }; // what to do next, one thing at a time
 #define SELL_AIM 10000000 // cents sold abroad: the first big goal
 
 // All money is in cents, all goods in kilograms.
@@ -43,11 +45,18 @@ typedef struct {
     Road road[ROADS];
 } Play;
 
+// Food for the villages. Lorries bring fish from the harbour to the warehouse, and each village has a van that fetches its share there.
+enum { AT_STORE, TO_VILLAGE, AT_VILLAGE, TO_STORE };
+typedef struct { uint8_t doing, fed, spare[2]; float at, speed; int32_t fish, wait; } Van; // fed: it has been there at least once
+typedef struct { Van van[VILLAGES]; int32_t stock[VILLAGES]; float hunger[VILLAGES]; uint8_t spare[2048]; } Food; // stock: fish that lies in each village
+
 // Worked out again after loading: the way every lorry drives, from the fishery to the harbour and back, as one closed line.
 typedef struct { int n; float len, port; float x[LOOPP], z[LOOPP], y[LOOPP], v[LOOPP]; } Loop; // port: where along it the fish is loaded. v: how fast a lorry may go there
 typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you can see
 
 #define COST_CANNERY 3000000 // its lorries come by themselves
+#define CASH_FIRST 5800000 // what you start with: enough for the warehouse, the first fishery and a road to each
+#define COST_STORE 600000
 #define COST_BIGGER 6500000
 #define COST_CRANE 4800000
 #define COST_BOAT 2200000
@@ -61,5 +70,8 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define CLOVES 16500 // an hour: what cloves and visitors bring the people
 #define PEOPLE_EAT 0.42f // kilograms a day
 #define FISH_A_DAY(people) ((people) * PEOPLE_EAT * .667f * .6f) // what they want to buy from the harbour: their own small boats catch a third of all they eat, and bread is the rest
-#define KEEP_DAYS 2.2f // so much fish stays at the harbour for the people before trucks take any: a boat is away for two days
+#define VILLAGE_PART .04f // of all the people live in each village, the rest in Stone Town beside the harbour
+#define STORE_ROOM 3000 // of fish on ice in the warehouse
+#define BOAT_VIEW 110 // how near the camera comes to a boat you pick
+#define KEEP_DAYS 3.4f // so much fish stays at the harbour for the people before trucks take any: a boat is away for two days, and a storm can hold it up for one more
 #define BREAD_MOST .7f // bread alone fills nobody: without fish at the harbour people go hungry

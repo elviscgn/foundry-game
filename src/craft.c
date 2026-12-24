@@ -171,6 +171,15 @@ static void cannery(Mesh *m, int big) { // a yard of 44 by 34 m with its gate to
         for (int i = 0; i < 1 + big; i++) { const float x = 16.8f - i * 0.f, z = 13.4f - i * 5.2f; if (!i) { cyl(&b, x, z, 2.2f, 2.2f, 0, 4.6f, d ? 8 : 16, WHITE, MAT_SOLID, 0); cyl(&b, x, z, 2.25f, .3f, 4.6f, 5.7f, d ? 8 : 16, 0xe0553d, MAT_SOLID, 1); } else { cyl(&b, x + 1.4f, Z0 + 5, 1.8f, 1.8f, H, H + 4.4f, d ? 8 : 16, 0xdfe3e2, MAT_SOLID, 1); } }
         if (!d) { uint32_t s = 5; for (int i = 0; i < 14; i++) { const float x = -20.2f + (i % 7) * 1.25f, z = 14.6f - (i / 7) * 1.2f; box(&b, x, .05f, z, x + 1.1f, .05f + (rr(&s, 0, 1) < .5f ? .7f : 1.35f), z + 1.0f, i % 3 ? 0x2f86b0 : 0xe8a13a, MAT_SOLID); } for (int i = 0; i < 3; i++) { const float x = -9 + i * 9; box(&b, x - .7f, H + .3f, Z0 + 1.0f, x + .7f, H + 1.5f, Z0 + 2.2f, STEEL, MAT_SOLID); } } } DONE(27, big ? 25 : 19);
 }
+static void store(Mesh *m) { // the warehouse: a long cool hall with a pitched roof. Trucks bring fish to the middle doors, vans drive in and out beside them
+    B b; begin(&b, m, M_STORE, 300, 1100, 7000, 0); LEVELS(3) { level(&b); const float H = 6.4f, X = 19, Z0 = -15.6f, Z1 = -1.4f; box(&b, -22, -2.4f, -17, 22, .05f, 17, 0xbdb5a6, MAT_SLAB);
+        walls(&b, -X, Z0, X, Z1, 0, 1.2f, 1, 1, 1, W_PLAIN, W_PLAIN, .62f); walls(&b, -X, Z0, X, Z1, 1.2f, H, X / 1.4f, (Z1 - Z0) / 1.4f, 1, W_SHEET, W_SHEET, 1); gable(&b, -X, Z0, X, Z1, H, 3.6f, .8f, W_SHEET | W_B, gray(1), MAT_PAINT);
+        for (int i = 0; i < 4 && d < 2; i++) { const float x = i == 0 ? -9 : i == 3 ? 9 : i == 1 ? -2.7f : 2.7f, w = i % 3 ? 2.1f : 2.3f; box(&b, x - w - .25f, 0, Z1 - .1f, x + w + .25f, 4.5f, Z1 + .1f, WHITE, MAT_SOLID); if (i % 3) wall(&b, x - w, Z1 + .14f, x + w, Z1 + .14f, 0, 4.1f, 1, 6, W_PLANK | W_B, .6f); else box(&b, x - w, .02f, Z1 + .1f, x + w, 4.1f, Z1 + .14f, 0x1d2b36, MAT_SOLID); }
+        box(&b, -6, 4.75f, Z1, 6, 5.0f, Z1 + 3.0f, gray(.96f), MAT_TRIM); if (!d) for (int k = -1; k <= 1; k += 2) beam(&b, v3(k * 5.8f, 4.85f, Z1 + 2.8f), v3(k * 5.8f, 6.3f, Z1 + .1f), .08f, .08f, DARK, MAT_SOLID);
+        box(&b, -5.2f, H + .2f, Z1 + .2f, 5.2f, H + 4.2f, Z1 + .6f, 0x14406b, MAT_SOLID); fish_sign(&b, .5f, H + 2.2f, Z1 + .67f, 3.0f, WHITE, 0x14406b);
+        for (int k = -1; k <= 1; k += 2) { if (d < 2) { box(&b, k > 0 ? 3.9f : -22, 0, 16.6f, k > 0 ? 22 : -3.9f, 1.0f, 16.95f, WHITE, MAT_SOLID); box(&b, k * 21.8f - .18f, 0, -17, k * 21.8f + .18f, 1.0f, 17, WHITE, MAT_SOLID); box(&b, k * 4.2f - .4f, 0, 16.4f, k * 4.2f + .4f, 2.2f, 17.1f, 0x2f86b0, MAT_SOLID); } for (int i = 0; i < 2 && d < 2; i++) { const float x = k * (6 + i * 7.5f); box(&b, x - 1.3f, H + 1.6f, -13.2f, x + 1.3f, H + 3.3f, -11.4f, 0xc9ced2, MAT_SOLID); } } // cooling on the roof behind
+        if (!d) { uint32_t s = 9; for (int i = 0; i < 18; i++) { const float x = (i & 1 ? 1 : -1) * (18.4f + (i / 2 % 2) * 1.25f), z = 1.5f + (i / 4) * 1.2f, top = rr(&s, 0, 1) < .5f ? .7f : 1.35f; box(&b, x - .55f, .05f, z, x + .55f, .05f + top, z + 1.0f, i % 3 ? 0x2f86b0 : 0xf4f1e8, MAT_SOLID); } } } DONE(27, 11);
+}
 static void yours(Mesh *m) {
     B b; begin(&b, m, M_TRAWLER, 190, 800, 6000, 0); LEVELS(3) { level(&b); b.extra = X_FLOAT; // your fishing boats: wheelhouse in front, net and winch behind
         const Hull H = {15, 4.7f, 1.7f, 1.5f, .25f, 1.1f, .28f, .28f, .46f, .80f, 1.5f, .5f, 0xb8392b, 0, WHITE, WHITE, 0xb98a55, MAT_PAINT, 0}; hull(&b, H); const float X0 = .9f, X1 = 4.2f, Y = 1.1f;
@@ -197,6 +206,6 @@ static void yours(Mesh *m) {
         for (int k = -1; k <= 1; k += 2) { beam(&b, v3(-1.0f, .9f, k * .8f), v3(-.1f, 6.2f, 0), .22f, .22f, D, MAT_SOLID); beam(&b, v3(-1.7f, 1.5f, k * .95f), v3(-1.7f, .7f, k * .55f), .16f, .16f, D, MAT_SOLID); } box(&b, -2.1f, .7f, -.9f, -1.0f, .95f, .9f, D, MAT_SOLID); for (int i = 0; i < 3; i++) box(&b, -1.95f, 1.2f, -.6f + i * .42f, -1.15f, 1.95f, -.25f + i * .42f, i & 1 ? 0xb89a68 : 0xa88a5a, MAT_SOLID); // the winch
         box(&b, 11.7f, 13.55f, -.2f, 12.2f, 14.1f, .2f, D, MAT_SOLID); beam(&b, v3(-1.5f, 1.8f, 0), v3(0, 13.6f, 0), .07f, .07f, R, MAT_SOLID); } DONE(12.5f, 15);
     begin(&b, m, M_ROPE, 600, 0, 0, 0); LEVELS(1) { level(&b); box(&b, -.07f, 0, -.07f, .07f, 1, .07f, 0x3a3128, MAT_SOLID); } DONE(.2f, 1);
-    cannery(m, 0); cannery(m, 1);
+    cannery(m, 0); cannery(m, 1); store(m);
 }
 void craft_build(Mesh *m) { yours(m); traffic(m); ships(m); street(m); }

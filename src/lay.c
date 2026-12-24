@@ -120,42 +120,49 @@ void lay_road(State *s, int n) {
 // ---- the round trip of the lorries ----
 typedef struct { float x[LOOPP], z[LOOPP], y[LOOPP]; int n; } Line;
 static void add(Line *l, float x, float y, float z) { if (l->n < LOOPP) { l->x[l->n] = x; l->y[l->n] = y; l->z[l->n++] = z; } }
-static void lay_loop(State *s, int n) {
-    Works *w = &s->world.play.works[n]; Loop *o = &s->loop[n]; const Town *t = &s->town; const int N = WAYS * WAYP; memset(o, 0, sizeof *o); w->linked = 0; if (!w->on) return;
-    static float far[WAYS * WAYP]; static int prev[WAYS * WAYP], queue[WAYS * WAYP]; static uint8_t in[WAYS * WAYP]; static struct { int a, b; float d; } link[4000]; int nlink = 0;
+static float far[WAYS * WAYP]; static int prev[WAYS * WAYP]; // what the search below found: metres to every point of every road, and where it came from
+static int nearest(const Town *t, float x, float z, float within) { int at = -1; for (int k = 0; k < t->nway; k++) for (int i = 0; i < t->way[k].n; i++) { const float d = hyp(t->way[k].x[i] - x, t->way[k].z[i] - z); if (d < within) { within = d; at = k * WAYP + i; } } return at; }
+static int search(const State *s, const Works *w) { // from the gate of a building outwards, over all the roads
+    const Town *t = &s->town; const int N = WAYS * WAYP; static int queue[WAYS * WAYP]; static uint8_t in[WAYS * WAYP]; static struct { int a, b; float d; } link[4000]; int nlink = 0;
     for (int i = 0; i < N; i++) { far[i] = 1e9f; prev[i] = -1; in[i] = 0; }
     #define LINK(A, B, D) do { if (nlink < 4000) { link[nlink].a = (A); link[nlink].b = (B); link[nlink++].d = (D); } } while (0)
     for (int k = 0; k < t->nway; k++) for (int e = 0; e < 2; e++) { const Way *a = &t->way[k]; if (a->n < 2) continue; const int i = e ? a->n - 1 : 0; for (int q = 0; q < t->nway; q++) if (q != k) { const Way *b = &t->way[q]; int at = -1; float best = b->hw + a->hw + 3; for (int f = 0; f < b->n; f++) { const float d = hyp(b->x[f] - a->x[i], b->z[f] - a->z[i]); if (d < best) { best = d; at = f; } } if (at >= 0) LINK(k * WAYP + i, q * WAYP + at, best + .1f); } }
     for (int c = 0; c < t->ncross; c++) { int hit[8], nh = 0; for (int k = 0; k < t->nway && nh < 8; k++) { const Way *a = &t->way[k]; int at = -1; float best = 6; for (int i = 0; i < a->n; i++) { const float d = hyp(a->x[i] - t->cross[c].x, a->z[i] - t->cross[c].z); if (d < best) { best = d; at = i; } } if (at >= 0) hit[nh++] = k * WAYP + at; } for (int a = 0; a < nh; a++) for (int b = a + 1; b < nh; b++) LINK(hit[a], hit[b], 4); }
-    // From the gate of the fish factory outwards, until the gate of the harbour.
-    float gx, gz, hx, hz; local(w->turn, w->x, w->z, 0, YARD_Z, &gx, &gz); quay_at(s, -8.1f, 53, &hx, &hz); int start = -1, goal = -1; float bs = 9, bg = 9;
-    for (int k = 0; k < t->nway; k++) for (int i = 0; i < t->way[k].n; i++) { const Way *a = &t->way[k]; const float d = hyp(a->x[i] - gx, a->z[i] - gz), h = hyp(a->x[i] - hx, a->z[i] - hz); if (d < bs) { bs = d; start = k * WAYP + i; } if (h < bg) { bg = h; goal = k * WAYP + i; } } if (start < 0 || goal < 0) return;
+    float gx, gz; local(w->turn, w->x, w->z, 0, YARD_Z, &gx, &gz); const int start = nearest(t, gx, gz, 9); if (start < 0) return 0;
     int head = 0, tail = 0, count = 1; far[start] = 0; queue[tail++] = start; in[start] = 1; while (count) { const int q = queue[head]; head = (head + 1) % N; count--; in[q] = 0; const int k = q / WAYP, i = q % WAYP; const Way *a = &t->way[k];
         #define REACH(Q, D) do { const int r = (Q); const float d = far[q] + (D); if (d < far[r] - .01f) { far[r] = d; prev[r] = q; if (!in[r]) { in[r] = 1; queue[tail] = r; tail = (tail + 1) % N; count++; } } } while (0)
         if (i) REACH(q - 1, hyp(a->x[i - 1] - a->x[i], a->z[i - 1] - a->z[i])); if (i < a->n - 1) REACH(q + 1, hyp(a->x[i + 1] - a->x[i], a->z[i + 1] - a->z[i])); for (int e = 0; e < nlink; e++) { if (link[e].a == q) REACH(link[e].b, link[e].d); if (link[e].b == q) REACH(link[e].a, link[e].d); } }
-    if (far[goal] > 1e8f) return;
-    static int road[WAYS * WAYP]; int m = 0; for (int q = goal; q >= 0 && m < N; q = prev[q]) road[m++] = q; if (m > LOOPP / 2) return; // from the harbour back to the gate
+    return 1;
+}
+static int lay_round(State *s, const Works *w, Loop *o, int v) { // there and back, to the harbour, or to village v. Call search first
+    const Town *t = &s->town; const int N = WAYS * WAYP; memset(o, 0, sizeof *o); float hx, hz; if (v < 0) quay_at(s, -8.1f, 53, &hx, &hz); else hx = t->village[v].x, hz = t->village[v].z; const int goal = nearest(t, hx, hz, v < 0 ? 9 : 40); if (goal < 0 || far[goal] > 1e8f) return 0;
+    static int road[WAYS * WAYP]; int m = 0; for (int q = goal; q >= 0 && m < N; q = prev[q]) road[m++] = q; if (m > LOOPP / 2) return 0; // from the harbour back to the gate
     static float rx[WAYS * WAYP], ry[WAYS * WAYP], rz[WAYS * WAYP]; for (int i = 0; i < m; i++) { const Way *a = &t->way[road[m - 1 - i] / WAYP]; const int e = road[m - 1 - i] % WAYP; rx[i] = a->x[e]; ry[i] = a->y[e]; rz[i] = a->z[e]; }
     for (int q = 0; q < 2; q++) for (int i = 1; i < m - 1; i++) { rx[i] = .5f * rx[i] + .25f * (rx[i - 1] + rx[i + 1]); rz[i] = .5f * rz[i] + .25f * (rz[i - 1] + rz[i + 1]); }
+    if (m < 3) return 0;
     static Line l; l.n = 0; const float KEEP = HW * .5f, port_y = t->port.y; int dock = 0; // they keep left
     #define IN_WORKS(a, b) do { float X, Z; local(w->turn, w->x, w->z, a, b, &X, &Z); add(&l, X, w->y, Z); } while (0)
     #define ON_QUAY(a, b) do { float X, Z; quay_at(s, a, b, &X, &Z); add(&l, X, port_y, Z); } while (0)
-    IN_WORKS(0, 4); IN_WORKS(5, 4.2f); IN_WORKS(9, 6); IN_WORKS(9.4f, 10); IN_WORKS(6, 13.6f); IN_WORKS(2.6f, 16);
+    if (v < 0) { IN_WORKS(0, 4); IN_WORKS(5, 4.2f); IN_WORKS(9, 6); IN_WORKS(9.4f, 10); } else { IN_WORKS(9, -5); IN_WORKS(9, 4); IN_WORKS(9.2f, 9); } IN_WORKS(6, 13.6f); IN_WORKS(2.6f, 16); // vans come out of one door of the warehouse and go in at another
     for (int side = 0; side < 2; side++) { for (int e = 0; e < m; e++) { const int i = side ? m - 1 - e : e, u = i ? i - 1 : 0, v = i < m - 1 ? i + 1 : i; float dx = rx[v] - rx[u], dz = rz[v] - rz[u]; const float d = hyp(dx, dz) + 1e-6f; dx /= d; dz /= d; if (side) { dx = -dx; dz = -dz; } add(&l, rx[i] + dz * KEEP, ry[i], rz[i] - dx * KEEP); }
-        if (!side) { ON_QUAY(-6.4f, 44); ON_QUAY(-3, 36); ON_QUAY(2, 30); ON_QUAY(3.5f, 26); ON_QUAY(0, 23.4f); dock = l.n; ON_QUAY(-6, 23.2f); ON_QUAY(-12, 23.4f); ON_QUAY(-16, 26); ON_QUAY(-16, 31); ON_QUAY(-12.5f, 38); ON_QUAY(-9.8f, 44); } }
-    IN_WORKS(-2.6f, 16); IN_WORKS(-6, 13.6f); IN_WORKS(-9.4f, 10); IN_WORKS(-9, 6); IN_WORKS(-5, 4.2f); IN_WORKS(0, 4);
+        if (!side && v >= 0) { const float dx = rx[m - 1] - rx[m - 2], dz = rz[m - 1] - rz[m - 2], d = hyp(dx, dz) + 1e-6f, fx = dx / d, fz = dz / d; static const float U[5][2] = {{2.6f, 3.1f}, {5.4f, 2.6f}, {6.8f, 0}, {5.4f, -2.6f}, {2.6f, -3.1f}}; for (int i = 0; i < 5; i++) { if (i == 2) dock = l.n; add(&l, rx[m - 1] + fx * U[i][0] + fz * U[i][1], ry[m - 1], rz[m - 1] + fz * U[i][0] - fx * U[i][1]); } } // it turns round in the village
+        else if (!side) { ON_QUAY(-6.4f, 44); ON_QUAY(-3, 36); ON_QUAY(2, 30); ON_QUAY(3.5f, 26); ON_QUAY(0, 23.4f); dock = l.n; ON_QUAY(-6, 23.2f); ON_QUAY(-12, 23.4f); ON_QUAY(-16, 26); ON_QUAY(-16, 31); ON_QUAY(-12.5f, 38); ON_QUAY(-9.8f, 44); } }
+    IN_WORKS(-2.6f, 16); IN_WORKS(-6, 13.6f); if (v < 0) { IN_WORKS(-9.4f, 10); IN_WORKS(-9, 6); IN_WORKS(-5, 4.2f); IN_WORKS(0, 4); } else { IN_WORKS(-9.2f, 9); IN_WORKS(-9, 4); IN_WORKS(-9, -5); }
     // Even steps, round corners, and how fast each may be taken.
     float dockx = l.x[dock], dockz = l.z[dock], left = 0, *x = o->x, *z = o->z, *y = o->y; int c = 0; x[c] = l.x[0]; y[c] = l.y[0]; z[c++] = l.z[0];
     for (int i = 0; i < l.n - 1 && c < LOOPP; i++) { const float dx = l.x[i + 1] - l.x[i], dz = l.z[i + 1] - l.z[i], d = hyp(dx, dz); if (d < 1e-3f) continue; float f = 2 - left; for (; f <= d && c < LOOPP; f += 2) { x[c] = l.x[i] + dx * f / d; z[c] = l.z[i] + dz * f / d; y[c++] = mixf(l.y[i], l.y[i + 1], f / d); } left = d - (f - 2); }
-    if (c >= LOOPP || c < 20) return;
+    if (c >= LOOPP || c < 20) return 0;
     for (int q = 0; q < 5; q++) { float ox = x[0], oz = z[0], oy = y[0]; for (int i = 1; i < c - 1; i++) { const float tx = x[i], tz = z[i], ty = y[i]; x[i] = .5f * tx + .25f * (ox + x[i + 1]); z[i] = .5f * tz + .25f * (oz + z[i + 1]); y[i] = .5f * ty + .25f * (oy + y[i + 1]); ox = tx; oz = tz; oy = ty; } }
     float best = 1e9f; for (int i = 0; i < c; i++) { const float d = hyp(x[i] - dockx, z[i] - dockz); if (d < best) { best = d; o->port = i * 2.f; } }
     for (int i = 0; i < c; i++) { const int u = i > 2 ? i - 2 : 0, v = i < c - 3 ? i + 2 : c - 1; const float ax = x[i] - x[u], az = z[i] - z[u], bx = x[v] - x[i], bz = z[v] - z[i], turn = fabsf(atan2f(ax * bz - az * bx, ax * bx + az * bz)) / 4 + 1e-4f; o->v[i] = clampf(sqrtf(4.5f / turn), 4, 15); }
     for (int i = c - 2; i >= 0; i--) o->v[i] = fminf(o->v[i], sqrtf(o->v[i + 1] * o->v[i + 1] + 2 * 4 * 2));
-    o->n = c; o->len = (c - 1) * 2.f; w->linked = 1;
+    o->n = c; o->len = (c - 1) * 2.f; return 1;
 }
 void lay_crane(State *s) { const Yard *y = &s->town.port; const float turn = atan2f(-y->ox, y->oz); for (int e = 0; e < 4 && s->nblocks < MAX_BLOCKS; e++) { float x, z; quay_at(s, y->half * -.22f + (e & 1 ? 7.5f : -7.5f), 11 + (e & 2 ? 8 : -8), &x, &z); s->blocks[s->nblocks++] = (Block){x, z, 1.4f, 1.6f, cosf(turn), sinf(turn), y->y + 20}; } } // its four feet
-void lay_loops(State *s) { for (int k = 0; k < WORKS; k++) lay_loop(s, k); }
+void lay_loops(State *s) {
+    memset(s->round, 0, sizeof s->round); for (int k = 0; k < WORKS; k++) { Works *w = &s->world.play.works[k]; Loop *o = &s->loop[k]; memset(o, 0, sizeof *o); w->linked = 0; if (!w->on || !search(s, w)) continue;
+        w->linked = (uint8_t)lay_round(s, w, o, -1); if (w->linked && w->size == STORE) for (int v = 0; v < VILLAGES; v++) if (play_live(s, v) > 0) lay_round(s, w, &s->round[v], v); }
+}
 void lay_wake(State *s) { // after loading: everything again, in the order it was built
     Play *p = &s->world.play; memset(s->fresh, 0, sizeof s->fresh); for (uint32_t i = 0; i < p->nlaid; i++) { if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100); } if (p->ship.crane) lay_crane(s); lay_loops(s);
 }
