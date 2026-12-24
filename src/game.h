@@ -134,7 +134,7 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
 enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, ICONS, LAYERS = 5 };
-enum { STYLE_TOYS, STYLE_SOLID, STYLE_PAINTED, STYLE_BRIGHT }; // how the icons look, see icon() in pen.h
+enum { STYLE_BRIGHT, STYLE_TOYS, STYLE_SOLID, STYLE_PAINTED }; // how the icons look, see icon() in pen.h
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
 typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS * LAYERS]; float kern[FONTS][GLYPHS][GLYPHS]; char ink[ICONS * LAYERS]; uint8_t layers[ICONS]; } Type; // layers: how many an icon has, ink: the colour of each
