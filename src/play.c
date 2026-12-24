@@ -75,7 +75,7 @@ static void boats(State *s) {
             if (b->fish >= HOLD || b->wait > 45 * 120 || rough) { b->doing = HOMEWARD; if (b->fish < HOLD / 2 && !rough) news(p, NEWS_THIN, b->fish); } break; }
         case HOMEWARD: berth(s, k, -46, &x, &z); steer(s, b, x, z, fminf(21, 5 + hyp(x - b->x, z - b->z) * .22f), 1.0f); if (hyp(x - b->x, z - b->z) < 9) b->doing = DOCKING; break;
         case DOCKING: { const float left = back - 7.6f; berth(s, k, -fmaxf(back - 9, 7), &x, &z); const float want = fmaxf(fminf(left * .42f, 9), .6f), to = atan2f(z - b->z, x - b->x), d = round_((left > 5 ? to : in) - b->turn); b->turn = round_(b->turn + clampf(d * .03f, -.011f, .011f)); b->speed += clampf(want - b->speed, -6.f / 120, 3.f / 120); b->x += cosf(b->turn) * b->speed / 120; b->z += sinf(b->turn) * b->speed / 120; berth(s, k, -back, &x, &z); b->x += (x - b->x) * .012f; b->z += (z - b->z) * .012f;
-            if (left < .15f) { b->doing = UNLOADING; b->speed = 0; b->wait = 0; } break; }
+            if (left < .15f) { b->fresh = 0; b->doing = UNLOADING; b->speed = 0; b->wait = 0; } break; }
         case UNLOADING: { b->turn = round_(b->turn + clampf(round_(in - b->turn), -.004f, .004f)); if (++b->wait % 12) break; const int32_t kg = b->fish < 200 ? b->fish : 200; b->fish -= kg; p->raw += kg; makes(p, kg * p->fish_price); if (b->wait == 12 && kg && !p->eaten) news(p, NEWS_LANDED, b->fish + kg); if (!b->fish) { b->doing = READY; b->wait = 120; } break; }
         } }
 }
@@ -159,8 +159,9 @@ static void obey(State *s, const Order *o) {
     switch (o->what) {
     case DO_SPEED: p->speed = o->who > 4 ? 4 : o->who; break;
     case DO_SEND: if (p->boat[0].on && p->boat[0].doing == IDLE) p->boat[0].doing = READY, p->boat[0].wait = 0; break;
+    case DO_SHORT: afford(p, o->who); break; // you clicked something you can't pay: say how much is missing
     case DO_CRANE: if (p->ship.crane || !afford(p, COST_CRANE)) return; spend(p, &p->abroad, COST_CRANE); p->ship.crane = 9; lay_crane(s); break;
-    case DO_BOAT: for (int k = 0; k < BOATS; k++) if (!p->boat[k].on) { if (!afford(p, COST_BOAT)) return; spend(p, &p->abroad, COST_BOAT); Boat *b = &p->boat[k]; *b = (Boat){.on = 1, .doing = HOMEWARD}; quay_at(s, BERTH[k] * 1.6f, -420, &b->x, &b->z); b->turn = atan2f(-s->town.port.oz, -s->town.port.ox); b->speed = 14; return; } news(p, NEWS_FULL, 0); break; // it comes in from the sea
+    case DO_BOAT: for (int k = 0; k < BOATS; k++) if (!p->boat[k].on) { if (!afford(p, COST_BOAT)) return; spend(p, &p->abroad, COST_BOAT); Boat *b = &p->boat[k]; *b = (Boat){.on = 1, .doing = HOMEWARD, .fresh = 1}; news(p, NEWS_BOAT, k + 1); quay_at(s, BERTH[k] * 1.6f, -420, &b->x, &b->z); b->turn = atan2f(-s->town.port.oz, -s->town.port.ox); b->speed = 14; return; } news(p, NEWS_FULL, 0); break; // it comes in from the sea
     case DO_CANNERY: { int k = 0; while (k < WORKS && p->works[k].on) k++; if (k == WORKS || lay_site(s, o->x, o->z, &turn) != SITE_OK || !afford(p, COST_CANNERY)) return; const int64_t home = COST_CANNERY / 2; spend(p, &p->pocket, home); spend(p, &p->abroad, COST_CANNERY - home); // half goes to the builders
         Works *w = &p->works[k]; *w = (Works){.on = 1, .size = 1, .x = o->x, .z = o->z, .turn = turn, .rise = 8 * 120}; float y = 0; int n = 0; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { const float c = cosf(turn), q = sinf(turn), lx = i * 11.f, lz = j * 8.5f; y += ground_at(s, o->x + lx * c - lz * q, o->z + lx * q + lz * c); n++; } w->y = fmaxf(y / n, 1.9f);
         p->laid[p->nlaid++] = (uint8_t)k; lay_works(s, k); lorry(p, k); break; }

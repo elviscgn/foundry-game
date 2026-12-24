@@ -1,4 +1,5 @@
 // The rest of the world while you build: when its days pass, who buys your cans, how rich everyone is, and how that changed. What the countries themselves do is in nations.c.
+#include <math.h>
 #include "game.h"
 #include "countries.h"
 #include <string.h>
@@ -21,12 +22,18 @@ static void remember(State *s, float day) { // the line in the graph. When it is
     q->day[q->n] = day; for (int i = 0; i < NATIONS; i++) q->of[i][q->n] = world_gdp(s, i); q->n++; q->next = day + q->every;
 }
 static float today(const State *s) { return (float)s->world.play.tick / DAY; }
+static void rescale(Abroad *e) { // the graph of an older game, in the new dollars
+    if (e->scale) return; for (int i = 1; i < NATIONS; i++) for (uint32_t k = 0; k < e->past.n; k++) e->past.of[i][k] = 25500 * powf(e->past.of[i][k] / 11425, 2 / 1.53f);
+    e->scale = 1;
+}
 void abroad_wake(State *s) {
-    Abroad *e = &s->world.earth; if (!s->world.play.made || e->n.made) return; memset(e, 0, sizeof *e); e->n = world_start.n; Past *q = &e->past; q->every = 1; q->n = BEFORE; const float now = today(s);
+    Abroad *e = &s->world.earth; if (!s->world.play.made) return;
+    if (e->n.made) rescale(e);
+    if (e->n.made) return; memset(e, 0, sizeof *e); e->n = world_start.n; e->scale = 1; Past *q = &e->past; q->every = 1; q->n = BEFORE; const float now = today(s);
     for (int k = 0; k < BEFORE; k++) { q->day[k] = now + (float)(k - BEFORE); q->of[0][k] = q->day[k] < 0 ? play_gdp_first(s) : 0; for (int i = 1; i < NATIONS; i++) q->of[i][k] = world_start.was[i][k]; } // 0: nobody wrote it down
     look(s); remember(s, now);
 }
 void abroad_tick(State *s, const Order *o) {
-    const Play *p = &s->world.play; Abroad *e = &s->world.earth; if (!p->made) return; if (o->what && o->what != DO_SPEED) e->n.dice = (e->n.dice ^ (p->tick + 1ull) * 0x9E3779B97F4A7C15ull) | 1; // whatever you do, the world's luck turns out another way
+    const Play *p = &s->world.play; Abroad *e = &s->world.earth; if (!p->made) return; rescale(e); if (o->what && o->what != DO_SPEED) e->n.dice = (e->n.dice ^ (p->tick + 1ull) * 0x9E3779B97F4A7C15ull) | 1; // whatever you do, the world's luck turns out another way
     e->n.next += p->speed; if (e->n.next < EARTH_DAY) return; e->n.next -= EARTH_DAY; nations_day(&e->n); look(s); if (today(s) >= e->past.next) remember(s, today(s));
 }

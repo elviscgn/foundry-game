@@ -12,11 +12,11 @@
 #define LOOPP 1400   // points along the round trip of a lorry, 2 m apart
 
 // What you can tell your country to do. The buttons send these, recordings keep them, and nothing else changes the country.
-enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND };
+enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT };
 typedef struct { uint32_t what, who; float x, z, u, v; } Order;
 
 enum { IDLE, READY, LEAVING, SAILING, FISHING, HOMEWARD, DOCKING, UNLOADING }; // a boat
-typedef struct { uint8_t on, doing, shoal, spare; float x, z, turn, speed; int32_t fish, wait; } Boat;
+typedef struct { uint8_t on, doing, shoal, fresh; float x, z, turn, speed; int32_t fish, wait; } Boat; // fresh: just bought, still on its way in
 typedef struct { float x, z; int32_t fish, most; } Shoal;
 typedef struct { uint8_t on, size, linked, short_of; float x, z, turn, y; int32_t raw, cans, coming, rise, made; } Works; // coming: fish on its way here. rise: ticks until it is built
 enum { AT_WORKS, TO_PORT, AT_PORT, TO_WORKS };
@@ -25,7 +25,7 @@ typedef struct { uint8_t works, joined; uint16_t n; float x[ROADP], z[ROADP]; } 
 enum { AWAY, ARRIVING, AT_QUAY, DEPARTING };
 typedef struct { uint8_t doing, crane, spare[2]; int32_t t, cans, wheat, box, hold; int64_t paid; } Ship; // box: what hangs on the rope, below zero is wheat coming ashore. hold: ticks until the next box. crane: 0 while it is still the old wooden derrick, then the seconds left to build it, plus 1
 
-enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED };
+enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT };
 enum { AIM_FEED, AIM_FISH, AIM_FISHERY, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_BOAT, AIM_BIGGER, AIM_CRANE, AIM_SELL, AIMS }; // what to do next, one thing at a time
 #define SELL_AIM 10000000 // cents sold abroad: the first big goal
 
