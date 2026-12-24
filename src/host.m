@@ -409,7 +409,7 @@ static id awake; // keeps macOS from slowing down the hidden test
         const Play *p = &st->world.play; const float tray = tool_y - 138 * k;
         switch (part++) {
             case 0: EXPECT(u->hidden == 0, "H brings them back"); [self click:W / 2 - 45 * k y:50 * k]; break;
-            case 1: EXPECT(u->spots > 0 && u->tool == TOOL_NONE, "clicking the goal looks for a good place"); EXPECT(p->boat[0].doing != IDLE, "the boat sails by itself"); [self press:3]; break;
+            case 1: EXPECT(p->boat[0].doing != IDLE, "clicking the goal sends the boat out"); [self press:3]; break;
             case 2: EXPECT(p->speed == 2, "F makes the days go faster"); [self press:3]; break;
             case 3: EXPECT(p->speed == 4, "F again: faster still"); [self press:11]; break;
             case 4: EXPECT(u->tool == TOOL_BUILD, "B opens Build"); [self click:W / 2 - 300 * k y:tray]; step_at = t + 2.5; break;

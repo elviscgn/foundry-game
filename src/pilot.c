@@ -6,6 +6,7 @@ Order pilot(Pilot *a, const State *s) {
     const Play *p = &s->world.play; const Order none = {0}; if (p->tick < a->next) return none; a->next = p->tick + (uint32_t)a->lazy * 120; const int64_t c = p->cash; int boats = 0, works = 0;
     for (int k = 0; k < BOATS; k++) boats += p->boat[k].on;
     for (int k = 0; k < WORKS; k++) works += p->works[k].on;
+    if (p->boat[0].on && p->boat[0].doing == IDLE) return (Order){.what = DO_SEND};
     for (int k = 0; k < WORKS; k++) if (p->works[k].on && !p->works[k].linked && c > 700000) { const Yard *y = &s->town.port; return (Order){.what = DO_ROAD, .who = (uint32_t)k, .x = y->x - y->ox * 53 - y->ax * 8, .z = y->z - y->oz * 53 - y->az * 8}; }
     if (!works && c > COST_CANNERY + 400000) return (Order){.what = DO_CANNERY, .x = a->spot[0].x, .z = a->spot[0].z};
     int starving = 0, crowded = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && !p->works[k].rise) { starving += p->works[k].raw < 1000; crowded += play_room(&p->works[k]) < 5000; }
