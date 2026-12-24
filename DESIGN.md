@@ -16,7 +16,7 @@ You are the president of Zanzibar, in a world where it stayed independent. It is
 - **Digging.** Real 3D ground with ore inside. Digging by hand is optional and about 1% of the game; the same code makes mines, tunnels and bomb craters.
 - **Goods.** Every unit is in one real place: mine, truck, warehouse, factory, ship. Nothing teleports, nothing appears from nowhere.
 - **Money.** Every coin comes from someone. Wages are spent in shops; exports bring in foreign money.
-- **Prices.** Supply and demand. Flooding a market lowers its price, which pushes you towards better goods.
+- **Prices.** Calm, slowly rising, and moved by things you can see. Flooding a market lowers its price, which pushes you towards better goods. The rules are under "Prices and demand".
 - **People.** Each has a home, a job, a wage and a mood. They are counted in groups; only those near the camera are drawn as bodies.
 - **Rivals.** Same rules for money and goods as you. No cheating.
 - **Losing.** Debt, strikes, blockades, invasion. You can lose what you built and climb back.
@@ -54,9 +54,46 @@ Both are read-only reference. We take ideas, lessons and map data, never code.
 - Too many goods: StateCraft had 112, prices jumped between lowest and highest, and about half its factory levels stood idle. A good earns its place only if someone keeps needing to buy it.
 - Coal mines needed power and power needed coal, so both stopped. Every loop like that needs a way to start again from nothing.
 - Trucks: send useful loads, not crumbs; give every buyer a turn; reserve space at the other end before leaving; don't always pick the nearest seller.
-- No invented buyers, no fixed shares of the economy, no money from nowhere.
+- No invented buyers, no fixed shares of the economy, no money from nowhere: only the national bank makes new money, by its rule, and every shilling of it is counted.
 
 **Left out for now:** currencies, investment funds, share prices, most of the policy sliders.
+
+## Prices and demand
+In StateCraft prices kept crashing, jumping and crashing again, and never rose slowly the way real ones do. Its own review of 12 November 2026 measured why: over five years 49 of 112 goods sat at their lowest allowed price every single day, about half of all factory levels had no buyers, and for most of the game the amount of money never changed.
+
+**Prices**
+- A price has a home: what the thing costs to make (materials, wages) plus a margin. StateCraft's had none: it moved as long as orders and offers differed, up to 3% a day, until it hit a limit.
+- How full the shelves are pushes the price a little away from home, at most about 15% on a normal day. Only nearly empty shelves push it far. Normal moves are at most 0.3% a day, in a real shortage 0.8%.
+- A price never moves without a reason that the game can show in one line: "Fuel is up 30%: the depot was bombed."
+- Costs use the average price of the last three months, so one good's bad week does not shake everything made from it.
+
+**Making and building**
+- A factory makes what sells and refills its shelves slowly, not flat out and then nothing.
+- Nobody builds because today's price is high. They build because a year of sales shows a need, after counting what is already being built.
+- An order counts once. Something you could not buy is not ordered again the next day: that killed the test economy, and in StateCraft it locked up whole household budgets.
+- Running factories get materials first, then people, then building sites. Nobody starts a site while its materials are short.
+
+**Money**
+- The national bank adds money as the country makes more, aiming for prices about 2.5% higher each year. Wages rise a bit faster than prices, so people slowly buy more. With a fixed amount of money prices must fall as the country grows (2.7% a year in the test), which is what StateCraft did.
+
+**Demand**
+- A good gets into the game only with a use that never ends: it is eaten, burned, or worn out. Being needed once, to build something, is not enough.
+- It also needs a second kind of buyer (people, factories, building and repairs, the state, abroad), so that losing one does not kill it.
+- Everything built wears out and needs repairs, about 8% a year. That keeps cement, steel and machines selling when nobody is building.
+- Demand grows: more people, and richer people who want better things.
+- Every good has a line that says who uses it, and what you see when it runs out. If that line is hard to write, the good stays out.
+
+**Measured** in a pretend economy (`tools/market.c`: seven goods, 20 years, 600 random worlds that the settings were not chosen on, with bombed fuel, a bad fishing year and a war):
+
+| | New rules | The same, with StateCraft's price rule |
+|---|---|---|
+| Times a price turned round after moving 25% or more, per good in ten years | about 1 | 73 |
+| Biggest move in a month | 18% | 145% |
+| Prices per year | +2.5% | +10.6% |
+| Factory capacity standing idle | 9% | 73% |
+| People with work | 91% | 19% |
+
+Fuel rose by a third when 40% of its supply was bombed, and was back to normal two years later. Not in the test: trade between countries, separate towns, transport, and a player doing strange things. The real one gets the same checks in `make test`: these numbers are the limit.
 
 ## The simulation must be fast from day one
 - People, trucks and goods are plain numbers packed tightly together, and many are updated at once. Most are updated a few times a second at most, never all in the same frame.
