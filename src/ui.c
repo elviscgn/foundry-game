@@ -93,7 +93,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     if (yours && f->key == KEY_BUILD) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
     if (asked) u->tool = u->tool == asked ? TOOL_NONE : asked;
     if (foot > .3f && u->tool < TOOL_MENU) u->tool = TOOL_NONE;
-    if (f->key == KEY_GLOBE) did->globe = 1; if (v->globe) { atlas(p); clouds(p); return; }
+    if (f->key == KEY_GLOBE) did->globe = 1; if (v->globe) { atlas(p); clouds(p); uint32_t from = 0; dims_first(p, &from); pen.f = real; rank(p, ranked); dims_first(p, &from); return; }
     const float base = (u->hidden ? 0 : 1) * (1 - v->away) * (1 - paused) * (1 - ranked), settle = ramp(2.4f, 3.3f, u->open), shown = base * ramp(2.9f, 3.6f, u->open) * (1 - ramp(0, .6f, u->worlds)), above = shown * (1 - ramp(0, .5f, foot)), below = base * ramp(.6f, 1, foot);
     char name[40]; land_name(s->world.kind, s->world.seed, name);
 

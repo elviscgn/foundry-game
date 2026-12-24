@@ -30,7 +30,7 @@ static void city(const float mid[3], int rich, int big, uint32_t s, int home) { 
         put(model, d, &g, M * (tall ? .80f : mid_ ? .85f : 1.45f), tall ? .72f + .10f * rich + .3f * ((q >> 8) % 100) / 100 : 1, floorf((q >> 16) % 4) * 1.5708f + .2f * (s % 5), WALL[(q >> 4) % 6], ROOF[(q >> 9) % 4], big ? 1.75f : .85f); }
 }
 void globe_plant(const Mesh *m) {
-    toys = cities = 0; const Earth *E = globe_map(); Ground g; float d[3];
+    routes_ready(); toys = cities = 0; const Earth *E = globe_map(); Ground g; float d[3];
     views = ON_EARTH | ON_NATIONS; // Cities first: every country's port, and a town in the middle of every province.
     for (int i = 0; i < COUNTRIES; i++) { const Country *c = &COUNTRY[i]; float at[3]; if (i) earth_dir(c->lon, c->lat, at); else earth_dir(42.05f, -6.05f, at);
         for (int k = 0; k < 90; k++) { const float r = .0035f * sqrtf((float)k), a = k * 2.4f; step(at, cosf(a) * r, sinf(a) * r, d); if (globe_ground(d, &g) && g.country == i && g.shore >= (i ? 16 : 10)) { city(d, c->skill, 1, (uint32_t)i + 1, !i); break; } } }
@@ -61,6 +61,20 @@ void globe_plant(const Mesh *m) {
     for (int i = 0; i < 34; i++) { const uint32_t q = hash2(i, 0, 2500); const float lat = asinf(((q & 1023) / 1023.f * 2 - 1) * .86f), lon = (q >> 10 & 1023) / 1023.f * 6.28319f; earth_dir(lon / RAD, lat / RAD, d); g = (Ground){.country = 255}; put(M_CLOUD + i % 3, d, &g, .020f + .022f * (q >> 20) / 4095.f, .75f, (float)i, 0xffffff, 0, 9); }
     static Toy sorted[TOYS]; int at = 0; for (int q = 0; q < MODELS; q++) { first[q] = at; LOD[q] = (uint8_t)light_lod(m, q, q >= M_CLOUD && q < M_ISLE ? 4000 : q >= M_HOUSE && q < M_HALL ? 220 : q == M_ACACIA || q == M_ACACIA + 1 ? 260 : 90); for (int i = 0; i < toys; i++) if (toy[i].model == q) sorted[at++] = toy[i]; } first[MODELS] = at; memcpy(toy, sorted, (size_t)at * sizeof *toy);
 }
+static const double WORTH_SHIP = 380; // about how many ships there are on all the seas
+static uint32_t ships(const State *s, const View3 *v, float time, GlobeToy *out, uint32_t n) { // between two countries sail as many as they sell each other. What grows slowly becomes one more ship, slowly
+    static float worth[COUNTRIES][COUNTRIES]; const Nations *w = &s->world.earth.n; if (!w->made || n + 400 > GLOBE_TOYS) return n; const GlobeLook *g = &s->globe.u; const float shown = (g->look < 1.5f ? 1 : 0) * (g->wave > 3.9f ? 1 : ramp(.3f, 1.5f, g->wave)); if (shown < .01f) return n;
+    double all = 0, pay[GOODS]; int budget = 1; for (int k = 0; k < GOODS; k++) pay[k] = nations_price(k); for (int i = 1; i < COUNTRIES; i++) for (int j = 1; j < COUNTRIES; j++) { double x = 0; for (int k = 0; k < GOODS; k++) x += w->flow[i][j][k] * pay[k]; worth[i][j] = (float)x; all += x; }
+    const float size = .043f / 20 * clampf(v->dist * .55f, .22f, 1.2f), half = tanf(v->fov / 2); float eye[3]; for (int a = 0; a < 3; a++) eye[a] = v->eye[a] / GLOBE_R;
+    for (int i = 0; i < COUNTRIES; i++) for (int j = 0; j < COUNTRIES; j++) { const int you = !i && j == (int)s->world.earth.buyer && s->world.play.sold > 0; const float many = you ? 2.9f : i && j ? (float)(worth[i][j] / (all + 1e-9) * WORTH_SHIP) : 0; if (many < .35f) continue;
+        int len; const float (*p)[3] = route(i, j, &len, &budget); if (len < 3) continue; const uint32_t q = hash2(i, j, 7100);
+        for (int k = 0; k < 12; k++) { float grow = ramp(.35f, .8f, many - (float)k) * shown; if (grow < .01f) break; float t = (float)(q % 1000) / 1000 + k * .618034f + time * .85f / (float)(len + 6); t -= floorf(t); const float x = t * (float)(len - 1); grow *= ramp(0, 1.6f, x) * ramp(0, 1.6f, (float)(len - 1) - x); if (grow < .01f) continue;
+            const float f = i < j ? x : (float)(len - 1) - x; const int c = (int)fminf(f, (float)(len - 2)); const float r = f - (float)c; const int b0 = c > 0 ? c - 1 : 0, b1 = c + 2 < len ? c + 2 : len - 1; float d[3], go[3]; for (int a = 0; a < 3; a++) d[a] = p[c][a] + (p[c + 1][a] - p[c][a]) * r, go[a] = mixf(p[c + 1][a] - p[b0][a], p[b1][a] - p[c][a], r) * (i < j ? 1 : -1); const float l = 1 / sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]); for (int a = 0; a < 3; a++) d[a] *= l;
+            const float h = hyp(d[0], d[2]) + 1e-6f, east = (go[0] * d[2] - go[2] * d[0]) / h, north = -go[0] * d[1] * d[0] / h + go[1] * h - go[2] * d[1] * d[2] / h; float at[3], e_[3], n_[3], u[3]; globe_bent(atan2f(d[0], d[2]), asinf(clampf(d[1], -1, 1)), v->bend, at, e_, n_, u);
+            const float o[3] = {at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]}, z = o[0] * v->fwd[0] + o[1] * v->fwd[1] + o[2] * v->fwd[2]; if (z < 0 || fabsf(o[0] * v->right[0] + o[1] * v->right[1] + o[2] * v->right[2]) > z * half * 1.75f + .05f || fabsf(o[0] * v->up[0] + o[1] * v->up[1] + o[2] * v->up[2]) > z * half + .05f || o[0] * u[0] + o[1] * u[1] + o[2] * u[2] > .05f * v->dist) continue;
+            if (n < GLOBE_TOYS) out[n++] = (GlobeToy){.p = {d[0], d[1], d[2]}, .size = size * grow * (you ? 1.3f : 1), .tall = 1, .turn = atan2f(north, east), .a = g->tint[i], .country = 255}; } }
+    return n;
+}
 uint32_t globe_see(const State *s, const Mesh *m, const View3 *v, float time, GlobeToy *out, GlobeDraw *draw, uint32_t *draws) { // what this picture shows, one group for each model
     uint32_t n = 0; *draws = 0; const float half = tanf(v->fov / 2), wide = half * 1.75f; float eye[3]; for (int a = 0; a < 3; a++) eye[a] = v->eye[a] / GLOBE_R; const GlobeLook *g = &s->globe.u;
     for (int q = 0; q < MODELS; q++) { const uint32_t from = n; const int cloud = q >= M_CLOUD && q < M_ISLE;
@@ -72,5 +86,6 @@ uint32_t globe_see(const State *s, const Mesh *m, const View3 *v, float time, Gl
             if (f < -room || fabsf(r) > f * wide + room || fabsf(h) > f * half + room || d[0] * u[0] + d[1] * u[1] + d[2] * u[2] > .09f * v->dist) continue; // outside the picture, or behind the ball
             if (cloud) grow *= ramp(.30f, .75f, sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])); if (grow <= .01f) continue; if (o->views == ON_ORE) grow *= clampf(v->dist * .8f, .35f, 2.4f); t.size *= grow; out[n++] = t; } // ore stays big enough to see from afar
         if (n > from) draw[(*draws)++] = (GlobeDraw){m->model[q].lod[LOD[q]], from, n - from, !cloud || v->dist > .9f}; }
+    const uint32_t from = n; n = ships(s, v, time, out, n); if (n > from) draw[(*draws)++] = (GlobeDraw){m->model[M_FREIGHTER].lod[0], from, n - from, v->dist < 1.2f};
     return n;
 }

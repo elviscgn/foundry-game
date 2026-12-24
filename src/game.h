@@ -133,7 +133,7 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, ICONS };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, ICONS };
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
 typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS]; float kern[FONTS][GLYPHS][GLYPHS]; } Type;
@@ -234,6 +234,7 @@ int cam_pick(const State *, float cx, float cy, float hit[3]);
 void cam_view(State *, float alpha, float look_x, float look_y, View3 *);
 int cam_point(const View3 *, float x, float y, float z, float at[2]); // where a place appears on the screen, like Input.cx and cy. 0: behind you
 float cam_farthest(const State *);
+const float (*route(int a, int b, int *n, int *budget))[3]; void routes_ready(void); // by sea, see routes.c
 struct Earth_; const struct Earth_ *globe_map(void); int globe_ground(const float p[3], Ground *); void globe_plant(const Mesh *);
 uint32_t globe_see(const State *, const Mesh *, const View3 *, float time, GlobeToy *, GlobeDraw *, uint32_t *draws);
 void globe_build(GlobeMesh *, const Mesh *), globe_ready(State *), globe_view(State *, float alpha, View3 *);

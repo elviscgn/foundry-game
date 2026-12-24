@@ -321,6 +321,18 @@ static void names(void) { // a name that goes away while you look around must no
         for (int i = 0; i < N; i++) { const Word *w = said(NAME[i]); const int now = w != NULL; if (now && !on[i]) { seen++; back += gone[i] >= 0; check(t - gone[i] > 30, "'%s' blinks: back after %d frames", NAME[i], t - gone[i]); } if (!now && on[i]) gone[i] = t, went++; on[i] = now; } }
     printf("names came %d times and went %d times, %d of them came back\n", seen, went, back); check(went > 4 && back > 4, "names went %d times but came back only %d times", went, back);
 }
+static void earth(void) { // the real world from far above, in every look, with countries open
+    // Two who look for ways by turns, one small piece each: this once went on for ever.
+    int n, tries = 0, found = 0; for (; tries < 400 && found < 2; tries++) { found = 0; int one = 1; found += route(34, 25, &n, &one) && n > 2; one = 1; found += route(5, 44, &n, &one) && n > 2; } check(found == 2, "two who ask for ways by turns never get one");
+    for (int a = 0; a < COUNTRIES; a++) for (int b = a + 1; b < COUNTRIES; b++) { int all = 9999; check(route(a, b, &n, &all) && n > 1, "no way from %s to %s", COUNTRY[a].name, COUNTRY[b].name); }
+    static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); go(LAND_ZANZIBAR, 1); const Nations *w = &s->world.earth.n; int pages = 0; static const float SIZE[4][2] = {{1280, 800}, {1440, 900}, {1920, 1080}, {1024, 640}};
+    for (int z = 0; z < 4; z++) for (int look = 0; look < 5; look++) { Globe *e = &s->globe; const int flat = look == 4; Face f = {.w = SIZE[z][0], .h = SIZE[z][1], .x = -1, .y = -1}; memset(&s->ui, 0, sizeof s->ui); s->ui.open = 9; e->on = 1; e->mix = e->mix_prev = 1; e->hover = 255; e->view = (uint32_t)(flat ? 0 : look); e->flat = (uint32_t)flat; e->opened = e->opened_prev = (float)flat; e->now = e->prev = e->goal = (GlobePose){flat ? .2f : -.07f, flat ? .2f : .66f, flat ? 4.35f : 2.2f};
+        show(f, 60, .1f); tidy(&f, "earth"); check(said("TheEarth") && said("Ranking") && said("Gohome") && said("Atwarnow"), "the Earth lacks its words");
+        for (int c = 0; c < COUNTRIES; c += 1 + z * 2) { s->ui.nation = (uint32_t)c + 1; show(f, 40, .1f); tidy(&f, COUNTRY[c].name); check(said("Sells") && said("Buys") && has("each,"), "%s has no page", COUNTRY[c].name); pages++; }
+        s->ui.nation = 0; show(f, 40, .1f); for (int i = 0; i < WARS; i++) if (w->war[i].on) { char say[64]; snprintf(say, sizeof say, "%sattacked", COUNTRY[w->war[i].by].name); for (int k = 0; k < nwords; k++) { const Word *q = &words[k]; if (strncmp(q->text, say, 8)) continue; click(f, (q->x0 + q->x1) / 2, (q->y0 + q->y1) / 2); check(s->ui.nation == w->war[i].at + 1u, "a click on a war shows country %u", s->ui.nation); break; } break; }
+        s->ui.nation = 0; press(f, KEY_RANK); show(f, 60, .1f); tidy(&f, "ranking over the earth"); check(s->ui.tool == TOOL_RANK && said("48thof48"), "no ranking on the Earth"); press(f, KEY_ESC); show(f, 60, .1f); check(s->ui.tool == TOOL_NONE && s->globe.on && said("TheEarth"), "Esc does not lead back to the Earth"); }
+    printf("%d country pages\n", pages);
+}
 static void build_menu(void) { // the first minutes with the mouse
     #define DO(face, x, y) do { click(face, x, y); Input in_ = {.order = did.order}; g->tick(s, &in_); } while (0)
     #define WAIT(n) do { for (int i_ = 0; i_ < (n); i_++) { Input in_ = {0}; g->tick(s, &in_); } } while (0)
@@ -345,6 +357,6 @@ static void build_menu(void) { // the first minutes with the mouse
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0); part = argc > 1 ? argv[1] : ""; g = game_api(); s = calloc(1, sizeof *s); r = calloc(1, sizeof *r); m.v = malloc(VCAP * sizeof *m.v); m.ix = malloc(ICAP * sizeof *m.ix); dice = 1;
-    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "play")) play(); else if (!strcmp(part, "build")) build_menu(); else if (!strcmp(part, "names")) names(); else if (!strcmp(part, "abroad")) abroad(); else if (!strcmp(part, "menus")) menus(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : LANDS); else { printf("which part?\n"); return 2; }
+    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "earth")) earth(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "play")) play(); else if (!strcmp(part, "build")) build_menu(); else if (!strcmp(part, "names")) names(); else if (!strcmp(part, "abroad")) abroad(); else if (!strcmp(part, "menus")) menus(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : LANDS); else { printf("which part?\n"); return 2; }
     if (fails) printf("%s: %d checks failed\n", part, fails); return fails > 0;
 }
