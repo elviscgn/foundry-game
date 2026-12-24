@@ -35,6 +35,7 @@ enum {
     M_FREIGHTER = 104, // a toy ship for the globe, 20 long. Its boxes have the colour of the country that sells
     M_STORE = 105,     // the warehouse
     M_MILL = 106, M_HAULER,      // the steel mill
+    M_FARM = 108, M_FIELD,       // the wheat farm, and one of its fields
     M_END
 };
 static inline int is_plant(int m) { return m <= M_PLANTS || (m >= M_CLOVE && m < M_TRAWLER); }

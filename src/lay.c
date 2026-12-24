@@ -22,16 +22,19 @@ static int within(const Block *b, float x, float z, float more) { const float dx
 static void local(float turn, float x, float z, float lx, float lz, float *px, float *pz) { const float c = cosf(turn), s = sinf(turn); *px = x + lx * c - lz * s; *pz = z + lx * s + lz * c; }
 
 // ---- where a fish factory can stand ----
-int lay_site(const State *s, float x, float z, float *turn) {
-    const Near r = near_road(s, x, z, 400); if (r.way < 0) return SITE_FAR; // the gate looks at the nearest road, along or straight at it
-    float fx = r.x - x, fz = r.z - z, l = hyp(fx, fz); if (l < 1) { fx = -r.dz; fz = r.dx; l = 1; } const float side = fx * -r.dz + fz * r.dx > 0 ? 1 : -1; if (l < 90) { fx = -r.dz * side; fz = r.dx * side; } else { fx /= l; fz /= l; }
-    *turn = atan2f(-fx, fz); float lo = 1e9f, hi = -1e9f; int why = SITE_OK;
-    for (int j = -3; j <= 3; j++) for (int i = -4; i <= 4; i++) { float px, pz; local(*turn, x, z, i / 4.f * (YARD_X + 2), j / 3.f * (YARD_Z + 2), &px, &pz); const float h = high(s, px, pz); lo = fminf(lo, h); hi = fmaxf(hi, h); if (h < 1.1f) why = SITE_WET; if (why) continue; if (near_road(s, px, pz, 12).d < 2 || quay_out(s, px, pz) < 1) why = SITE_ROAD; }
+static int fits(const State *s, float x, float z, float turn) { // a whole yard, on this spot
+    float lo = 1e9f, hi = -1e9f; int why = SITE_OK;
+    for (int j = -3; j <= 3; j++) for (int i = -4; i <= 4; i++) { float px, pz; local(turn, x, z, i / 4.f * (YARD_X + 2), j / 3.f * (YARD_Z + 2), &px, &pz); const float h = high(s, px, pz); lo = fminf(lo, h); hi = fmaxf(hi, h); if (h < 1.1f) why = SITE_WET; if (why) continue; if (near_road(s, px, pz, 12).d < 2 || quay_out(s, px, pz) < 1) why = SITE_ROAD; }
     if (why) return why; if (hi - lo > 9) return SITE_STEEP;
-    const Block me = {x, z, YARD_X, YARD_Z, cosf(*turn), sinf(*turn), 0}; for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; if (hyp(b->x - x, b->z - z) > 32 + hyp(b->hw, b->hd)) continue; for (int e = 0; e < 9; e++) { float px, pz; local(atan2f(b->s, b->c), b->x, b->z, (float)(e % 3 - 1) * b->hw, (float)(e / 3 - 1) * b->hd, &px, &pz); if (within(&me, px, pz, 1)) return SITE_TAKEN; local(*turn, x, z, (float)(e % 3 - 1) * YARD_X, (float)(e / 3 - 1) * YARD_Z, &px, &pz); if (within(b, px, pz, 1)) return SITE_TAKEN; } }
+    const Block me = {x, z, YARD_X, YARD_Z, cosf(turn), sinf(turn), 0}; for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; if (hyp(b->x - x, b->z - z) > 32 + hyp(b->hw, b->hd)) continue; for (int e = 0; e < 9; e++) { float px, pz; local(atan2f(b->s, b->c), b->x, b->z, (float)(e % 3 - 1) * b->hw, (float)(e / 3 - 1) * b->hd, &px, &pz); if (within(&me, px, pz, 1)) return SITE_TAKEN; local(turn, x, z, (float)(e % 3 - 1) * YARD_X, (float)(e / 3 - 1) * YARD_Z, &px, &pz); if (within(b, px, pz, 1)) return SITE_TAKEN; } }
     for (int i = 0; i < s->nblocks; i++) if (hyp(s->blocks[i].x - x, s->blocks[i].z - z) < 14) return SITE_TAKEN;
     const int a = (int)((x + WORLD / 2) / (PATCH * CELL)), b = (int)((z + WORLD / 2) / (PATCH * CELL)); if (a < 1 || b < 1 || a >= NPATCH - 1 || b >= NPATCH - 1 || s->opened[b][a]) return SITE_TAKEN;
     return SITE_OK;
+}
+int lay_site(const State *s, float x, float z, float *turn) {
+    const Near r = near_road(s, x, z, 400); if (r.way < 0) return SITE_FAR; // the gate looks at the nearest road, along or straight at it
+    float fx = r.x - x, fz = r.z - z, l = hyp(fx, fz); if (l < 1) { fx = -r.dz; fz = r.dx; l = 1; } const float side = fx * -r.dz + fz * r.dx > 0 ? 1 : -1; if (l < 90) { fx = -r.dz * side; fz = r.dx * side; } else { fx /= l; fz /= l; }
+    *turn = atan2f(-fx, fz); return fits(s, x, z, *turn);
 }
 
 // ---- the way of a new road: the cheapest over the land, round houses and water, until it meets another road ----
@@ -93,12 +96,24 @@ static float off_road(const void *me, float x, float z) { const Way *a = me; flo
 #define NODES(X0, Z0, X1, Z1) for (int j = (int)clampf(ceilf(((Z0) + WORLD / 2) / CELL), 0, GRID - 1); j <= (int)clampf(((Z1) + WORLD / 2) / CELL, 0, GRID - 1); j++) for (int i = (int)clampf(ceilf(((X0) + WORLD / 2) / CELL), 0, GRID - 1); i <= (int)clampf(((X1) + WORLD / 2) / CELL, 0, GRID - 1); i++)
 static void bare(State *s, int i, int j, float d) { uint8_t *l = s->land[j][i], *g = s->soil[j][i]; l[3] = (uint8_t)(l[3] * ramp(2, 7, d)); g[3] = (uint8_t)fminf(g[3], 255 * clampf(d / 8, 0, 1)); g[1] = (uint8_t)fmaxf(g[1], 255 * .55f * ramp(6, 1, d)); g[0] = (uint8_t)(g[0] * ramp(1, 5, d)); }
 
-void lay_works(State *s, int n) {
-    Works *w = &s->world.play.works[n]; const float x0 = w->x - 46, x1 = w->x + 46, z0 = w->z - 46, z1 = w->z + 46;
+static void lay_yard(State *s, const Works *w) { // flat ground, and nothing left standing on it
+    const float x0 = w->x - 46, x1 = w->x + 46, z0 = w->z - 46, z1 = w->z + 46;
     NODES(x0, z0, x1, z1) { const float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2, d = off_works(w, x, z); if (d > 17) continue; const float full = ramp(15, 1.5f, d) * (d < 1.5f ? 1 : ramp(0, .5f, s->soil[j][i][3] / 255.f)); if (s->h[j][i] > .5f || full > .6f) s->h[j][i] = mixf(s->h[j][i], w->y - .06f, full); if (d < 8) bare(s, i, j, fmaxf(d, 0)); }
     const Block me = {w->x, w->z, YARD_X, YARD_Z, cosf(w->turn), sinf(w->turn), 0}; for (int q = s->nblocks - 1; q >= 0; q--) { const Block b = s->blocks[q]; int hit = 0; if (hyp(b.x - w->x, b.z - w->z) > 32 + hyp(b.hw, b.hd)) continue; for (int e = 0; e < 9; e++) { float px, pz; local(atan2f(b.s, b.c), b.x, b.z, (float)(e % 3 - 1) * b.hw, (float)(e / 3 - 1) * b.hd, &px, &pz); hit |= within(&me, px, pz, 0); } if (hit) clear_house(s, q); }
     clear_plants(s, x0, z0, x1, z1, off_works, w, 1.5f); settle(s, x0 - 4, z0 - 4, x1 + 4, z1 + 4);
-    float px, pz; local(w->turn, w->x, w->z, 0, -8, &px, &pz); if (s->nblocks < MAX_BLOCKS) s->blocks[s->nblocks++] = (Block){px, pz, 19, 7.5f, cosf(w->turn), sinf(w->turn), w->y + 9};
+}
+static const float PLOT[PLOTS][2] = {{-1, 0}, {1, 0}, {0, -1}, {-1, -1}, {1, -1}};
+static void plot(const Works *w, int e, float *x, float *z) { local(w->turn, w->x, w->z, PLOT[e][0] * (2 * YARD_X + 3), PLOT[e][1] * (2 * YARD_Z + 2), x, z); }
+int lay_fields(const State *s, float x, float z) { Works w = {.x = x, .z = z}; if (lay_site(s, x, z, &w.turn)) return 0; int n = 0; for (int e = 0; e < PLOTS; e++) { float px, pz; plot(&w, e, &px, &pz); n += !fits(s, px, pz, w.turn); } return n; } // how much wheat has room round a farm here
+static float lay_value(int fields, float road) { return fields ? 45 * (float)fields - road : -500 - road; }
+void lay_farmland(const State *s, Pt *at, float *road, int n) { // the best spots for a farm first: room for wheat, and not far from the port. One more field is worth 45 m of road, and a farm without any is the last choice
+    float worth[8]; for (int i = 0; i < n; i++) { const Pt q = at[i]; const float r = road[i], v = lay_value(lay_fields(s, q.x, q.z), r); int k = i; while (k && worth[k - 1] < v) { at[k] = at[k - 1]; road[k] = road[k - 1]; worth[k] = worth[k - 1]; k--; } at[k] = q; road[k] = r; worth[k] = v; }
+}
+void lay_works(State *s, int n) {
+    const Works *w = &s->world.play.works[n]; lay_yard(s, w); float px, pz; local(w->turn, w->x, w->z, 0, -8, &px, &pz); if (s->nblocks < MAX_BLOCKS) s->blocks[s->nblocks++] = (Block){px, pz, 19, 7.5f, cosf(w->turn), sinf(w->turn), w->y + 9};
+    if (w->size != FARM) return;
+    for (int e = 0; e < PLOTS; e++) { Works f = *w; Field *q = &s->field[e]; plot(w, e, &f.x, &f.z); q->on = !fits(s, f.x, f.z, f.turn) && s->nblocks < MAX_BLOCKS; if (!q->on) continue; f.y = 0; for (int i = 0; i < 9; i++) { local(f.turn, f.x, f.z, (float)(i % 3 - 1) * 15, (float)(i / 3 - 1) * 12, &px, &pz); f.y += high(s, px, pz) / 9; }
+        f.y = fmaxf(f.y, 1.6f); *q = (Field){f.x, f.y, f.z, 1}; lay_yard(s, &f); s->blocks[s->nblocks++] = (Block){f.x, f.z, YARD_X - 1, YARD_Z - 1, cosf(f.turn), sinf(f.turn), f.y + .9f}; }
 }
 void lay_road(State *s, int n) {
     const Road *r = &s->world.play.road[n]; Town *t = &s->town; if (t->nway >= WAYS) return; Way *a = &t->way[t->nway]; memset(a, 0, sizeof *a); a->hw = HW; a->kind = ROAD; const int c = a->n = r->n < WAYP ? r->n : WAYP; float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f;

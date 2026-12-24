@@ -191,6 +191,22 @@ static void mill(Mesh *m) { // the steel mill: a dark hall with a glowing mouth,
         for (int k = -1; k <= 1; k += 2) if (d < 2) { box(&b, k > 0 ? 3.9f : -22, 0, 16.6f, k > 0 ? 22 : -3.9f, 1.0f, 16.95f, WHITE, MAT_SOLID); box(&b, k * 21.8f - .18f, 0, -17, k * 21.8f + .18f, 1.0f, 17, WHITE, MAT_SOLID); box(&b, k * 4.2f - .4f, 0, 16.4f, k * 4.2f + .4f, 2.2f, 17.1f, 0xe0553d, MAT_SOLID); }
         if (!d) for (int i = 0; i < 12; i++) { const float x = 17.4f + (i % 3) * 1.1f, y = .05f + .55f * (i / 3); box(&b, x, y, 3, x + .9f, y + .45f, 11, i & 1 ? 0x8d979f : 0xa4aeb6, MAT_SOLID); } } DONE(27, 25);
 }
+static void wheat(B *b, float x0, float z0, float x1, float z1, uint32_t seed) { // rows of ripe wheat: ridges with a ragged top, green at the foot
+    const float step = b->lod == 0 ? 1.25f : b->lod == 1 ? 2.5f : 5, bit = b->lod == 0 ? .9f : b->lod == 1 ? 3.5f : 50; static const uint32_t EAR[4] = {0xe3b04a, 0xedc064, 0xd9a23c, 0xf0ca78}; uint32_t s = seed; const int near = b->lod == 0;
+    for (float z = z0; z < z1 - .3f; z += step) { float h = rr(&s, .9f, 1.2f), c = z + step * .42f; const float w = step * .42f, foot = near ? .45f : 0; for (float x = x0; x < x1 - .3f; x += bit) { const float e = fminf(x + bit, x1), n = near ? rr(&s, .85f, 1.35f) : 1.1f, d = c; c = z + step * .42f + (near ? rr(&s, -.12f, .12f) : 0); const uint32_t col = EAR[(int)rr(&s, 0, 3.99f)];
+        if (near) quad(b, v3(x, 0, d + w * 1.1f), v3(e, 0, c + w * 1.1f), v3(e, foot, c + w), v3(x, foot, d + w), 0xa08a3a, MAT_SOLID), quad(b, v3(e, 0, c - w * 1.1f), v3(x, 0, d - w * 1.1f), v3(x, foot, d - w), v3(e, foot, c - w), 0xa08a3a, MAT_SOLID);
+        quad(b, v3(x, foot, d + w), v3(e, foot, c + w), v3(e, n, c), v3(x, h, d), col, MAT_SOLID); quad(b, v3(e, foot, c - w), v3(x, foot, d - w), v3(x, h, d), v3(e, n, c), col, MAT_SOLID); h = n; } }
+}
+static void farm(Mesh *m) { // a red barn with a white cross on its doors, a silo, bales of straw and the first wheat behind it
+    B b; begin(&b, m, M_FARM, 300, 1100, 7000, 0); LEVELS(3) { level(&b); const float H = 5.4f, X0 = -9, X1 = 8, Z0 = -14.5f, Z1 = -2.5f; const int n = d == 0 ? 18 : 8; box(&b, -22, -2.4f, -17, 22, .05f, 17, 0xb08a5c, MAT_SOLID);
+        walls(&b, X0, Z0, X1, Z1, 0, H, 9, 7, 3, W_PLANK, W_PLANK, 1); gable(&b, X0, Z0, X1, Z1, H, 4.6f, .8f, W_PLANK, 0x5a626b, MAT_SOLID);
+        box(&b, -3.4f, 0, Z1 - .1f, 2.4f, 4.3f, Z1 + .14f, WHITE, MAT_SOLID); box(&b, -3.0f, .02f, Z1 + .1f, 2.0f, 3.9f, Z1 + .2f, 0x8e2f22, MAT_SOLID); if (d < 2) for (int k = 0; k < 2; k++) { const float a = k ? -.4f : -2.9f, e = k ? 1.9f : -.6f; beam(&b, v3(a, .2f, Z1 + .24f), v3(e, 3.8f, Z1 + .24f), .22f, .1f, WHITE, MAT_SOLID); beam(&b, v3(a, 3.8f, Z1 + .24f), v3(e, .2f, Z1 + .24f), .22f, .1f, WHITE, MAT_SOLID); }
+        if (d < 2) for (int k = -1; k <= 1; k += 2) box(&b, (k < 0 ? X0 : X1) - .2f, 0, Z1 - .2f, (k < 0 ? X0 : X1) + .2f, H, Z1 + .2f, WHITE, MAT_SOLID);
+        cyl(&b, 13.5f, -10, 3.2f, 3.2f, 0, 12, n, 0xcfd5d8, MAT_SOLID, 0); cyl(&b, 13.5f, -10, 3.4f, 3.4f, 7.6f, 8.0f, n, 0xa7b0b6, MAT_SOLID, 1); cyl(&b, 13.5f, -10, 3.4f, 3.4f, 3.6f, 4.0f, n, 0xa7b0b6, MAT_SOLID, 1); cyl(&b, 13.5f, -10, 3.4f, .4f, 12, 14.4f, n, 0xb5402c, MAT_SOLID, 1); // the silo
+        wheat(&b, 9, 1, 21, 15.5f, 5); wheat(&b, -21, 7, -9, 15.5f, 8);
+        if (d < 2) for (int i = 0; i < 7; i++) { static const float P[7][3] = {{-19, 0, -3}, {-16.6f, 0, -3}, {-19, 0, -.6f}, {-16.6f, 0, -.6f}, {-17.8f, 1.5f, -3}, {-17.8f, 1.5f, -.6f}, {-13.6f, 0, 1.6f}}; box(&b, P[i][0] - 1.1f, .05f + P[i][1], P[i][2] - .8f, P[i][0] + 1.1f, 1.5f + P[i][1], P[i][2] + .8f, i & 1 ? 0xe2c06a : 0xd6b05a, MAT_SOLID); } } DONE(27, 15);
+    begin(&b, m, M_FIELD, 260, 900, 7000, 0); LEVELS(3) { level(&b); box(&b, -22, -2.4f, -17, 22, .04f, 17, 0x8a6a42, MAT_SOLID); wheat(&b, -21, -16, 21, 16, 3); } DONE(27, 2);
+}
 static void yours(Mesh *m) {
     B b; begin(&b, m, M_TRAWLER, 190, 800, 6000, 0); LEVELS(3) { level(&b); b.extra = X_FLOAT; // your fishing boats: wheelhouse in front, net and winch behind
         const Hull H = {15, 4.7f, 1.7f, 1.5f, .25f, 1.1f, .28f, .28f, .46f, .80f, 1.5f, .5f, 0xb8392b, 0, WHITE, WHITE, 0xb98a55, MAT_PAINT, 0}; hull(&b, H); const float X0 = .9f, X1 = 4.2f, Y = 1.1f;
@@ -217,6 +233,6 @@ static void yours(Mesh *m) {
         for (int k = -1; k <= 1; k += 2) { beam(&b, v3(-1.0f, .9f, k * .8f), v3(-.1f, 6.2f, 0), .22f, .22f, D, MAT_SOLID); beam(&b, v3(-1.7f, 1.5f, k * .95f), v3(-1.7f, .7f, k * .55f), .16f, .16f, D, MAT_SOLID); } box(&b, -2.1f, .7f, -.9f, -1.0f, .95f, .9f, D, MAT_SOLID); for (int i = 0; i < 3; i++) box(&b, -1.95f, 1.2f, -.6f + i * .42f, -1.15f, 1.95f, -.25f + i * .42f, i & 1 ? 0xb89a68 : 0xa88a5a, MAT_SOLID); // the winch
         box(&b, 11.7f, 13.55f, -.2f, 12.2f, 14.1f, .2f, D, MAT_SOLID); beam(&b, v3(-1.5f, 1.8f, 0), v3(0, 13.6f, 0), .07f, .07f, R, MAT_SOLID); } DONE(12.5f, 15);
     begin(&b, m, M_ROPE, 600, 0, 0, 0); LEVELS(1) { level(&b); box(&b, -.07f, 0, -.07f, .07f, 1, .07f, 0x3a3128, MAT_SOLID); } DONE(.2f, 1);
-    cannery(m, 0); cannery(m, 1); store(m); mill(m);
+    cannery(m, 0); cannery(m, 1); store(m); mill(m); farm(m);
 }
 void craft_build(Mesh *m) { yours(m); traffic(m); ships(m); street(m); }
