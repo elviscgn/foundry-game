@@ -363,7 +363,7 @@ static float smooth_height(texture2d<float> t, float2 uv) { // bends between the
     float2 s = uv * SKETCH - 0.5, f = fract(s); s -= f; float2 g = 1 - f, w0 = g * g * g / 6, w1 = 2.0 / 3 - f * f * (2 - f) / 2, w2 = 2.0 / 3 - g * g * (2 - g) / 2, w3 = f * f * f / 6, a = w0 + w1, b = w2 + w3, p = (s - 0.5 + w1 / a) / SKETCH, q = (s + 1.5 + w3 / b) / SKETCH;
     return a.y * (a.x * t.sample(flat_smp, p).r + b.x * t.sample(flat_smp, float2(q.x, p.y)).r) + b.y * (a.x * t.sample(flat_smp, float2(p.x, q.y)).r + b.x * t.sample(flat_smp, q).r);
 }
-fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float4 &view [[buffer(1)]], texture2d<float> pic [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> letters [[texture(2)]], texture2d<float> map [[texture(3)]], texture2d<float> fog [[texture(4)]]) {
+fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float4 &view [[buffer(1)]], texture2d<float> pic [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> letters [[texture(2)]], texture2d<float> map [[texture(3)]], texture2d<float> fog [[texture(4)]], texture2d<float> mist [[texture(5)]]) {
     float a = i.col.a; float3 c = i.col.rgb;
     if (i.kind == Q_TEXT) a *= saturate((letters.sample(flat_smp, i.uv).r - 0.5) * 2 * LETTER_REACH * i.p * view.z + 0.5) * (1 - view.w);
     else if (i.kind == Q_GLOW) { // right around a letter nothing may be brighter than this. What is dark enough already stays as it is
@@ -380,6 +380,9 @@ fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float
         float2 n = float2(fog.get_width(), fog.get_height()), s0 = i.pos.xy / (view.xy * view.z) * n - 0.5, t = fract(s0), g = 1 - t, w0 = g * g * g / 6, w1 = 2.0 / 3 - t * t * (2 - t) / 2, w2 = 2.0 / 3 - g * g * (2 - g) / 2, w3 = t * t * t / 6, A = w0 + w1, B = w2 + w3, p = (floor(s0) - 0.5 + w1 / A) / n, q = (floor(s0) + 1.5 + w3 / B) / n;
         float3 s = A.y * (A.x * fog.sample(flat_smp, p).rgb + B.x * fog.sample(flat_smp, float2(q.x, p.y)).rgb) + B.y * (A.x * fog.sample(flat_smp, float2(p.x, q.y)).rgb + B.x * fog.sample(flat_smp, q).rgb); float l = dot(s, float3(0.30, 0.55, 0.15)); c = mix(c, float3(0.022, 0.110, 0.190), saturate(l * 1.2) * 0.26 * i.p) + s * 0.008; // in blues, like the survey
     }
+    else if (i.kind == Q_CLOUD) { // you fly through a bank of cloud
+        const float2 uv = i.at / view.x; const float t = i.q, r = length(uv), k = 1 / (0.35 + 1.4 * fract(t)); float v = 0; for (int n = 0; n < 3; n++) { const float ph = fract(t * 0.55 + n / 3.0); v += (1 - abs(2 * ph - 1)) * mist.sample(rep, uv * (1.5 - 1.25 * ph) + n * 0.37).r * 0.72; } (void)r; (void)k;
+        const float m = smoothstep(1.02 - 1.25 * i.p, 1.28 - 1.05 * i.p, v + 0.35 * i.p); c = mix(float3(0.74, 0.86, 0.97), float3(1), smoothstep(0.35, 0.75, v)); return float4(mix(under.rgb, c, saturate(max(m, i.p * i.p * i.p))), 1); }
     else { // a small map: land lifts out of the sea, line by line
         float h = smooth_height(map, i.uv), w = fwidth(h), far = min(min(i.uv.x, i.uv.y), min(1 - i.uv.x, 1 - i.uv.y)), up = i.p * 1.3, shown = smoothstep(0.0, 0.3, up - max(h, 0.0) / 260), land = saturate(h / max(w, 1e-4) + 0.5);
         float3 q = mix(under.rgb, mix(float3(0.020, 0.105, 0.180), float3(0.150, 0.420, 0.560), saturate(h / 150)), land * shown * 0.92);

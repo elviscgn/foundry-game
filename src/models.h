@@ -29,6 +29,8 @@ enum {
     M_MANGROVE = 88,   // 2
     // What you build, and what lives around it.
     M_TRAWLER = 90, M_CANNERY, M_BIGGER, M_LORRY, M_GULL, M_BUOY, M_WAKE, M_MARK,
+    M_PEAK = 98,       // 2: a mountain on the globe, one unit high
+    M_CRYSTAL = 100,   // 2: ore on the globe, about one unit high
     M_END
 };
 static inline int is_plant(int m) { return m <= M_PLANTS || (m >= M_CLOVE && m < M_TRAWLER); }

@@ -14,9 +14,18 @@
 #define LETTER_REACH 0.16f // how far around a letter its distance is known, in letter heights
 #define ORE_LIGHT {0xff8f63, 0x62ecc8, 0xcdbcff} // iron, copper and coal in a survey: rust, verdigris, and for coal a colour you can see in the dark
 #define SKETCH 256 // the small map in the island picker, dots along a side
-enum { Q_TEXT, Q_GLOW, Q_DIM, Q_ROUND, Q_SHADE, Q_MAP, Q_BLUR }; // what a menu piece is: letter, dark edge around a letter, darker ground behind text, round box or ring, fade to dark, small map
+enum { Q_TEXT, Q_GLOW, Q_DIM, Q_ROUND, Q_SHADE, Q_MAP, Q_BLUR, Q_CLOUD }; // what a menu piece is: letter, dark edge around a letter, darker ground behind text, round box or ring, fade to dark, small map, the world out of focus, a bank of cloud
 #define OMAP 1024      // the ore map: iron, copper, coal, each above a half where there is ore
 enum { TRACK, ROAD, STREET };
+// The globe.
+#define GLOBE_R 100.0f    // its size where it is drawn
+#define RELIEF 0.00013f   // how high 40 metres of mountain stand, in radii: much more than in truth
+enum { G_TOP, G_WALL, G_FOOT, G_OUT, G_IN }; // a corner of a country's top, of the wall around it, or of a line along its edge: outer and inner side
+enum { VIEW_EARTH, VIEW_NATIONS, VIEW_ORE, VIEW_CHART, VIEWS }; // ways to look at the Earth
+#define MAP_LON 0.1919862f    // the middle of the flat map: cut there, the edge runs through the Bering Strait and through no country
+#define MAP_SOUTH -1.0123f    // its edges: without Antarctica
+#define MAP_NORTH 1.4749f
+enum { G_PROVINCE, G_BORDER, G_COAST };      // what kind of line
 // Materials. LEAF: colour is brightness (128 is 1) times the copy's first colour, c[3] is sway. PAINT, TRIM: the same with the first, second colour. LAND: c is {material, how deep}.
 enum { MAT_SOLID, MAT_LEAF, MAT_GLASS, MAT_PAINT, MAT_TRIM, MAT_CLOUD, MAT_FAR, MAT_LAND, MAT_HAND, MAT_GLOW, MAT_ROCK, MAT_CROWN, MAT_WALL, MAT_SLAB, MAT_ROOF, MAT_CLOTH, MAT_BARK }; // CROWN: like LEAF, but the shader breaks it up into clumps. SLAB: the port's concrete. ROOF: a flat roof, on some copies tinted with the second colour
 // The colours of a world.

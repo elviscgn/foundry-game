@@ -6,10 +6,10 @@
 #include "play.h"
 
 // ---- input ----
-enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096 };
+enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096, K_GLOBE = 8192, K_SHOW = 1 << 16 };
 // yaw, pitch, zoom: change this tick. cx, cy: the cursor, 0 in the middle, cy 1 at the top, cx scaled to match.
 // go: fly to x, z and look from this far away, 0 for no.
-typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy, go[3]; Order order; } Input;
+typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy, go[3]; Order order; float slide[2]; } Input; // slide: two fingers on the touchpad, how far the land should move over the screen (half its height is 1), right and up
 
 // ---- what is saved ----
 // Survives every reload, even when the rest of State changes shape. Only append to it.
@@ -39,7 +39,14 @@ static inline int cell_at(float x, float *u) { // which cell of the grid, and ho
 enum { CAM_ABOVE = 1, CAM_FOOT };
 typedef struct { float at[3], yaw, tilt, dist, lift, foot; } Pose; // foot: 0 above, 1 in first person
 typedef struct { Pose now, prev, goal; float held[3]; uint32_t mode, grab; float trip, takes; Pose from; } Cam; // mode 0: never used. trip: how much of a flight to somewhere is done, 0 when there is none. takes: its seconds
-typedef struct { float eye[3], at[3], yaw, pitch, fov, foot, dist; } View3;
+typedef struct { float eye[3], at[3], yaw, pitch, fov, foot, dist; int globe; float cloud, bend, away, right[3], up[3], fwd[3], sun[3]; } View3; // globe: looking at the whole Earth, with these directions. cloud: how thick the cloud is that you fly through
+
+// The whole Earth, as a ball you can turn. See globe.c.
+typedef struct { int16_t p[3]; uint8_t high, kind, col[3], green; int8_t n[3]; uint8_t country, miter, spare[3]; } GlobeVtx; // n: which way the ground looks, or for walls and lines which way is inwards
+typedef struct { float lift[64]; uint32_t tint[64]; float look, was, wave, bend, hover, px, spare[2], at[4]; } GlobeLook; // sent to the shaders. look: the view, spreading from `at` over the one that was. bend: 1 a ball, 0 a flat map. lift: how high a country stands, in radii. px: the width of a dot on the screen, one radius away
+typedef struct { float lon, lat, dist, turn, tilt; } GlobePose; // radians, and the eye's distance in radii
+typedef struct { GlobePose now, prev, goal, from; float mix, mix_prev, pull, trip, takes, held[3], spin[2]; uint32_t on, grab, hover, view, flat; float opened, opened_prev; GlobeLook u; } Globe; // mix: 0 the island, 1 the globe. pull: how long you have kept scrolling at the edge
+#define GLOBE_TIME 1.7f // seconds from one to the other
 
 // What you have dug. Only 8 m bricks you touched take space; the rest is just the island's shape.
 #define BRICK 8
@@ -79,6 +86,15 @@ typedef struct { Span lod[MLOD]; float far[MLOD], r, top; int cast; } Model; // 
 #define FX_SLOT 576u     // stone chips, one slot per frame in flight
 #define NOISE 256
 
+#define GLOBE_VCAP 520000u
+#define GLOBE_ICAP 760000u
+typedef struct { GlobeVtx *v; uint32_t *ix, nv, nix; Span part[3][2]; const uint8_t *shore; } GlobeMesh; // part: tops, walls and lines. The second half of each is what a flat map leaves out. shore: a picture of the sea, see earth.h
+
+#define GLOBE_TOYS 24000u
+typedef struct { float p[3], size, tall, turn; uint32_t a, b, country; } GlobeToy; // a little model that stands on the globe. p and size in radii
+typedef struct { Span mesh; uint32_t first, count; int shade; } GlobeDraw;
+typedef struct { float col[3], high, shore; int country; } Ground; // high: in 40 metres, shore: how far the sea is, in 4 km. The colour is the pale one of the map
+
 typedef struct { uint32_t model, lod, first, count; } Draw;
 typedef struct { Draw draw[MODELS * MLOD]; uint32_t ndraw, used; Span patch[NLOD]; Span dug; } Scene; // what one camera sees; copies and patches are listed by number
 typedef struct { float plane[5][4]; int planes; float eye[3], zoom, clear; int shadow, folded; } Eye;    // zoom: 1 is normal, higher shows more detail. clear: hide plants this close. shadow: 1 near, 2 far. folded: a survey has put all plants away
@@ -115,24 +131,24 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SCROLL, I_TURN, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, ICONS };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, ICONS };
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
 typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS]; float kern[FONTS][GLYPHS][GLYPHS]; } Type;
 typedef struct { float box[4], tex[4]; uint32_t col, kind; float p, q; } Quad; // one thing on the screen, in points from the top left. col: 0xAARRGGBB, kind: Q_...
 #define QUADS 6000
 typedef struct { float w, h, x, y, dt; int click, key, away; const char *debug; } Face; // the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
-enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_OTHER };
-enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still
-typedef struct { Order order; uint32_t n; int hot, drop, start, map; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
+enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_GLOBE, KEY_4, KEY_5, KEY_OTHER };
+enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still
+typedef struct { Order order; uint32_t n; int hot, drop, globe, start, map, show; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
 enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD };
 enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_LORRY, PLAN_BIGGER }; // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
-typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[200], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden, plan, works; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t news_n; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[320], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t news_n; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 typedef struct {
     Player player; World world;                // saved
-    Ui ui;                                     // kept over a reload, not saved
+    Ui ui; Globe globe;                        // kept over a reload, not saved
     uint32_t version, size;                    // from here on everything is rebuilt
     float h[GRID][GRID];
     uint8_t hole[GRID][GRID];                  // land cells replaced by dug land
@@ -165,6 +181,8 @@ typedef struct {
     void (*letters)(Type *, uint8_t *picture);            // LETW by LETH
     void (*ui)(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
     Order (*pilot)(Pilot *, const State *);               // what a sensible player would do now
+    void (*globe)(GlobeMesh *, const Mesh *);             // the Earth's shape, made once
+    uint32_t (*globe_see)(const State *, const Mesh *, const View3 *, float time, GlobeToy *, GlobeDraw *, uint32_t *draws); // what stands on it
 } GameApi;
 #define LAYOUT (sizeof(State) + 3 * sizeof(Mesh) + 5 * sizeof(Type) + 7 * sizeof(Input) + 11 * sizeof(Did) + 13 * sizeof(Face) + 17 * sizeof(Quad) + 19 * sizeof(View3) + 23 * sizeof(GameApi)) // changes when memory shared by the host and the game does: then a reload is not enough
 const GameApi *game_api(void);
@@ -189,14 +207,14 @@ void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay
 enum { SITE_OK, SITE_WET, SITE_STEEP, SITE_TAKEN, SITE_ROAD, SITE_FAR };
 int lay_spots(const State *, Pt spot[8], float road[8]);
 int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);
-int play_room(const Works *), play_hands(const Play *); float play_wheat_days(const State *);
+int play_room(const Works *), play_hands(const Play *); float play_wheat_days(const State *), play_gdp(const State *);
 void quay_at(const State *, float along, float back, float *x, float *z);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 extern const char *const LAND_NAME[LANDS], *const LAND_SAYS[LANDS];
 void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very island is called
 // letters.c, ui.c
 void letters_make(Type *, uint8_t *picture);
-void desk(void *pen, int part, float y);
+void desk(void *pen, int part, float y), atlas(void *pen);
 const char *desk_port(const State *, char out[80]);
 void ui_draw(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 // game.c, dig.c, camera.c
@@ -212,6 +230,12 @@ int cam_tick(State *, const Input *, uint32_t hit);
 int cam_pick(const State *, float cx, float cy, float hit[3]);
 void cam_view(State *, float alpha, float look_x, float look_y, View3 *);
 int cam_point(const View3 *, float x, float y, float z, float at[2]); // where a place appears on the screen, like Input.cx and cy. 0: behind you
+float cam_farthest(const State *);
+struct Earth_; const struct Earth_ *globe_map(void); int globe_ground(const float p[3], Ground *); void globe_plant(const Mesh *);
+uint32_t globe_see(const State *, const Mesh *, const View3 *, float time, GlobeToy *, GlobeDraw *, uint32_t *draws);
+void globe_build(GlobeMesh *, const Mesh *), globe_ready(State *), globe_view(State *, float alpha, View3 *);
+int globe_tick(State *, const Input *, uint32_t hit), globe_point(const View3 *, const float p[3], float at[2]);
+void globe_bent(float lon, float lat, float bend, float p[3], float east[3], float north[3], float up[3]), globe_show(State *, int view), globe_flat(State *, int flat);
 extern const uint32_t MAT_COL[NMAT];
 static inline uint32_t fx_first(int slot) { return VCAP - FX_SLOT * (3 - slot); }
 static inline uint32_t dyn_first(int half) { return VCAP - FX_SLOT * 3 - DYN_HALF * (2 - half); }

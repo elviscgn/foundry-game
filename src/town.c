@@ -67,10 +67,10 @@ static void streets(Plan *p) {
     for (p->rows = 0; p->rows < ROWS; p->rows++) { int k = p->rows; if (k && land_for(p, MID, ROW[k]) != GOOD) break; p->lo[k] = run(p, k, -1); p->hi[k] = run(p, k, 1); if (k && p->hi[k] - p->lo[k] < 2 * SIDE - 4) break; }
     for (int k = 0; k < p->rows; k++) { Way *a = way(p, STREET, k ? 3.7f : 4.5f); for (int i = p->lo[k]; i <= p->hi[k]; i++) go(a, spot(p, i, ROW[k])); }
     for (int j = -4; j <= 4; j++) { // side streets; the avenue in the middle stops at the president's house
-        int i = MID + j * SIDE, last = 0; while (last + 1 < p->rows && i > p->lo[last + 1] - 2 && i < p->hi[last + 1] + 2 && (j || !last)) { int ok = 1; for (float v = ROW[last]; v <= ROW[last + 1]; v += 6) ok &= land_for(p, i, v) == GOOD; if (!ok) break; last++; }
-        if (p->kind == LAND_ZANZIBAR && (!j || j & 1)) continue; // the palace stands where the avenue would be
+        int i = MID + j * (p->kind == LAND_ZANZIBAR ? 12 : SIDE), last = 0; while (last + 1 < p->rows && i > p->lo[last + 1] - 2 && i < p->hi[last + 1] + 2 && (j || !last)) { int ok = 1; for (float v = ROW[last]; v <= ROW[last + 1]; v += 6) ok &= land_for(p, i, v) == GOOD; if (!ok) break; last++; }
+        if (p->kind == LAND_ZANZIBAR && j != p->side) continue; // the palace and the fort stand where the others would be. This one ties the whole island to the port
         if (!last || i < p->lo[0] || i > p->hi[0]) continue;
-        Way *a = way(p, STREET, j ? 3.5f : 5.4f); if (!a) break; for (float v = ROW[0]; v < ROW[last] + 1; v += (ROW[1] - ROW[0]) / 13) go(a, spot(p, i, v)); for (int k = 0; k <= last; k++) meet(p, spot(p, i, ROW[k]), j ? 5.2f : 6.6f);
+        Way *a = way(p, STREET, j ? 3.5f : 5.4f); if (!a) break; for (float v = ROW[0]; v < ROW[last] + 1; v += (ROW[1] - ROW[0]) / 13) go(a, spot(p, i, v)); if (p->kind == LAND_ZANZIBAR) go(a, spot(p, i, ROW[last])); for (int k = 0; k <= last; k++) meet(p, spot(p, i, ROW[k]), j ? 5.2f : 6.6f);
     }
 }
 
@@ -247,23 +247,28 @@ static void fill_street(Plan *p, const Way *a, int side, float from, float to, u
         if (ok) last = m; else at += 3;
     }
 }
-static void home_buildings(Plan *p) { // Stone Town, then the houses that are really there, all over the island
+static float port_out(const Plan *p, float x, float z) { return p->t->port.half > 0 ? yard_out(&p->t->port, x, z) : 1e9f; }
+static float old_town(const Plan *p, float x, float z) { // metres to the edge of the old stone quarter, below 0 inside: a small knot of alleys behind the palace. All the rest of the town is poor
+    const Pt c = spot(p, MID, 78); const float a = atan2f(z - c.z, x - c.x); return fmaxf(hyp(x - c.x, z - c.z) - 84 - 12 * noise(2 + 1.6f * cosf(a), 2 + 1.6f * sinf(a), p->sd + 93), fmaxf(home_town(x, z) + 14, PORT_ROOM - port_out(p, x, z)));
+}
+static void home_buildings(Plan *p) { // the old quarter, the poor houses round it, then the houses that are really there, all over the island
     uint32_t a, b, n = 0; const uint32_t sd = p->sd; Pt q;
     #define FACE(i) turn_to(-p->in[i].x, -p->in[i].z)
     q = p->t->hall = spot(p, MID, ROW[0] + 4.5f + PAVED + 16); build_one(p, M_WONDERS, q.x, q.z, FACE(MID), 0xf6f0e2, 0xa4513a, 1);
     q = spot(p, MID + 14, ROW[0] + 4.5f + PAVED + 23); build_one(p, M_FORT, q.x, q.z, FACE(MID + 14), 0xd8c39c, 0xa4513a, 1);
-    for (int k = 0, left = 4; k < 400 && left; k++) { float x = HOME_X + (rnd(k, 1, sd + 80) - .4f) * 1.5f * HOME_HX, z = HOME_Z + (rnd(k, 2, sd + 80) - .5f) * 1.8f * HOME_HZ; int far = 1; for (uint32_t i = 0; i < p->w->n; i++) far &= p->w->what[i] != M_MOSQUE || hyp(p->w->inst[i].p[0] - x, p->w->inst[i].p[2] - z) > 110; if (far) left -= build_one(p, M_MOSQUE, x, z, .35f, 0xf6f0e2, 0x3f8f86, 0); }
+    for (int k = 0, left = 2; k < 400 && left; k++) { float x = HOME_X + (rnd(k, 1, sd + 80) - .4f) * 1.5f * HOME_HX, z = HOME_Z + (rnd(k, 2, sd + 80) - .5f) * 1.8f * HOME_HZ; int far = port_out(p, x, z) > PORT_ROOM; for (uint32_t i = 0; i < p->w->n; i++) far &= p->w->what[i] != M_MOSQUE || hyp(p->w->inst[i].p[0] - x, p->w->inst[i].p[2] - z) > 110; if (far) left -= build_one(p, M_MOSQUE, x, z, .35f, 0xf6f0e2, 0x3f8f86, 0); }
     static const uint8_t GRAND[6] = {6, 5, 8, 3, 1, 1}, SMALL[4] = {0, 9, 2, 0}; for (float gz = -HOME_HZ; gz < HOME_HZ; gz += 21) for (float gx = -HOME_HX; gx < HOME_HX; gx += 21) { // the big houses first, or the small ones would take every place
-        const uint32_t h = hash2((int)gx, (int)gz, sd + 83); int ok = (h & 15) > 9; for (int k = 0; k < 24 && !ok; k++) { const float x = HOME_X + gx + 18 * rnd(k, (int)h, sd + 82), z = HOME_Z + gz + 18 * rnd(k, (int)h, sd + 81); if (home_town(x, z) > -14 || field(p->w->road, x, z) < 7) continue;
+        const uint32_t h = hash2((int)gx, (int)gz, sd + 83); int ok = (h & 15) > 9; for (int k = 0; k < 24 && !ok; k++) { const float x = HOME_X + gx + 18 * rnd(k, (int)h, sd + 82), z = HOME_Z + gz + 18 * rnd(k, (int)h, sd + 81); if (old_town(p, x, z) > 0 || field(p->w->road, x, z) < 7) continue;
             colours(p, n, &a, &b); ok = build_one(p, M_STONE + GRAND[(h >> 12) % 6], x, z, 1.1f * fbm(x / 190, z / 190, sd + 85, 1) + 1.5708f * (h >> 8 & 3), a, b, 0); n += (uint32_t)ok; } }
     const int I = (int)(2 * HOME_HX / 1.4f), J = (int)(2 * HOME_HZ / 1.4f); for (int j = 0; j < J; j++) for (int i = 0; i < I; i++) { // as close as they fit: what is left between them is the alleys
-        float x = HOME_X - HOME_HX + i * 1.4f, z = HOME_Z - HOME_HZ + j * 1.4f; if (home_town(x, z) > -14 || field(p->w->built, x, z) > .62f || field(p->w->road, x, z) < 7) continue;
+        float x = HOME_X - HOME_HX + i * 1.4f, z = HOME_Z - HOME_HZ + j * 1.4f; if (old_town(p, x, z) > 0 || field(p->w->built, x, z) > .62f || field(p->w->road, x, z) < 7) continue;
         const uint32_t h = hash2(i, j, sd + 84); const float turn = 1.1f * fbm(x / 190, z / 190, sd + 85, 1) + 1.5708f * (h & 3); colours(p, n, &a, &b); n += (uint32_t)build_one(p, M_STONE + (int)(h >> 8) % 10, x, z, turn, a, b, 0) || build_one(p, M_STONE + SMALL[h >> 16 & 3], x, z, turn, a, b, 0) || ((h >> 20 & 7) > 5 && build_one(p, M_STONE + 4, x, z, turn, a, b, 0)); }
     const float S = 15; const int N = (int)(WORLD / S); for (int j = 2; j < N - 2; j++) for (int i = 2; i < N - 2; i++) {
-        float x = (i + .2f + .6f * rnd(i, j, sd + 86)) * S - WORLD / 2, z = (j + .2f + .6f * rnd(i, j, sd + 87)) * S - WORLD / 2; if (home_town(x, z) < 4 || high(p, x, z) < 1.6f) continue;
+        float x = (i + .2f + .6f * rnd(i, j, sd + 86)) * S - WORLD / 2, z = (j + .2f + .6f * rnd(i, j, sd + 87)) * S - WORLD / 2; if (high(p, x, z) < 1.6f || port_out(p, x, z) < PORT_ROOM || (home_town(x, z) < 4 && old_town(p, x, z) < 5)) continue; const float town = ramp(6, -10, home_town(x, z));
         float near = 1e9f; for (int k = 0; k < VILLAGES; k++) near = fminf(near, hyp(x - p->t->village[k].x, z - p->t->village[k].z) * (1 + .5f * noise(x / 40, z / 40, sd + 92)));
-        const float road = field(p->w->road, x, z), here = .62f * ramp(105, 45, near) + .75f * ramp(.22f, .75f, home_cover(x, z, HOUSES)) + (road < 34 ? .16f * ramp(-.05f, .1f, fbm(x / 130, z / 130, sd + 88, 2)) : 0); if (rnd(i, j, sd + 89) > here || p->s->nblocks > MAX_BLOCKS - 60) continue;
+        const float road = field(p->w->road, x, z), here = .62f * ramp(105, 45, near) + .75f * ramp(.22f, .75f, home_cover(x, z, HOUSES)) + (road < 34 ? .16f * ramp(-.05f, .1f, fbm(x / 130, z / 130, sd + 88, 2)) : 0) + town * (.10f + .75f * ramp(-.12f, .22f, fbm(x / 70, z / 70, sd + 94, 2))) * ramp(PORT_ROOM, PORT_ROOM + 60, port_out(p, x, z)); if (rnd(i, j, sd + 89) > here || p->s->nblocks > MAX_BLOCKS - 60) continue;
         const uint32_t h = hash2(i, j, sd + 90); static const uint8_t WHICH[8] = {0, 2, 1, 0, 3, 2, 1, 0}; colours(p, h >> 4, &a, &b); if (build_one(p, M_SWAHILI + WHICH[h & 7], x, z, 2.2f * fbm(x / 200, z / 200, sd + 91, 2) + 1.5708f * (h >> 8 & 3), a, b, 0)) NODES(x, z, 13) { int e = j * GRID + i; p->w->built[e] = fmaxf(p->w->built[e], .5f); } }
+    p->t->homes = HOME_PEOPLE; p->t->jobs = HOME_JOBS;
     #undef FACE
 }
 static void buildings(Plan *p) {
@@ -299,8 +304,8 @@ static void port_things(Plan *p) {
     if (p->kind != LAND_ZANZIBAR) { // at home the ship comes and goes, and what stands on the quay is really there: live.c
         q = yard_at(y, L * .04f, -9.4f); put(p->w, M_SHIP, q.x, 0, q.z, turn_to(y->ox, y->oz) + (p->side > 0 ? 0 : 3.1416f), 1, 1, 0xf4f1e8, 0); block(s, q.x, q.z, out, 45, 0, 7, 15); }
     static const uint32_t SHED[4] = {0xf4efe2, 0xe8702a, 0x1f8a8c, 0xf2b632}; const float back = y->deep - 12; // warehouses at the back, containers in rows, lorries between them
-    for (int k = 0; k < 3; k++) { if (k == 1 && L < 60) continue; float a = L * (-.70f + .56f * k); int m = M_SHED + (k == 1); q = yard_at(y, a, off_street(p, y, a, back + (k == 1 ? 1 : 2), k == 1 ? 12 : 16, 8)); put(p->w, m, q.x, y->y, q.z, out, 1, 1, SHED[(p->sd + (uint32_t)k) & 3], k == 1 ? 0x2f8a92 : 0xb9c0c6); block(s, q.x, q.z, out, k == 1 ? 12 : 16, 0, k == 1 ? 9 : 8, y->y + 8); }
-    for (int k = 0; k < 2; k++) { q = yard_at(y, L * .83f, off_street(p, y, L * .83f, back + 4.5f, 5.5f, 5.5f) - k * 12.7f); put(p->w, M_TANK, q.x, y->y, q.z, k * 2.f, .92f, 1, k ? 0xe0553d : 0x1f8a8c, 0); block(s, q.x, q.z, out, 5.5f, 0, 5.5f, y->y + 9); }
+    for (int k = 0; k < 3; k++) { if (L < 60 && k) continue; float a = L * (-.70f + .56f * k); int m = M_SHED + (k == 1); q = yard_at(y, a, off_street(p, y, a, back + (k == 1 ? 1 : 2), k == 1 ? 12 : 16, 8)); put(p->w, m, q.x, y->y, q.z, out, 1, 1, SHED[(p->sd + (uint32_t)k) & 3], k == 1 ? 0x2f8a92 : 0xb9c0c6); block(s, q.x, q.z, out, k == 1 ? 12 : 16, 0, k == 1 ? 9 : 8, y->y + 8); }
+    for (int k = 0; k < 2 && p->kind != LAND_ZANZIBAR; k++) { q = yard_at(y, L * .83f, off_street(p, y, L * .83f, back + 4.5f, 5.5f, 5.5f) - k * 12.7f); put(p->w, M_TANK, q.x, y->y, q.z, k * 2.f, .92f, 1, k ? 0xe0553d : 0x1f8a8c, 0); block(s, q.x, q.z, out, 5.5f, 0, 5.5f, y->y + 9); }
     for (int r = 0; r < 3; r++) for (int k = 0; k < 10; k++) { float a = -L * .82f + k * 13.2f; if (p->kind == LAND_ZANZIBAR || a > L * .86f || RND < (p->kind == LAND_ZANZIBAR ? .55f : .16f)) continue; int up = 1 + (int)(RND * RND * 3.6f); q = yard_at(y, a, 23.6f + r * 3.1f); if (taken(s, q, 6.1f, 1, y->ax, y->az)) continue; for (int e = 0; e < up; e++) put(p->w, M_BOX, q.x, y->y + e * 2.6f, q.z, out + (RND < .5f ? 0 : 3.1416f), 1, 1, (uint32_t)(RND * 1e6f), 0); block(s, q.x, q.z, out, 6.1f, 0, 1.3f, y->y + up * 2.6f); }
     for (int k = 0; k < 5; k++) { q = yard_at(y, L * (-.7f + .34f * k), 35); if (taken(s, q, 2, 5, y->ax, y->az)) continue; put(p->w, M_TRUCK, q.x, y->y, q.z, out + (k & 1 ? 0 : 3.1416f), 1, 1, k & 1 ? 0xf2b632 : 0xf4efe2, 0x5a6068); }
     for (int e = -1; e <= 1; e += 2) for (int k = 0; k < 26; k++) { float o = 2 + k * 1.9f + RND * 2, a = y->half + 6 + 5 * RND; q = yard_at(y, e * a, o); float h = high(p, q.x, q.z); if (h > 2.2f) continue; float big = .55f + .5f * RND; put(p->w, M_ROCK + (int)(RND * 4.99f), q.x, fmaxf(h, -1.3f) - .1f, q.z, RND * 6.28f, big, big, colour_of(p->kind, P_ROCK1), 0); } // loose rock against the waves
@@ -355,6 +360,6 @@ void town_make(State *s, Make *w) {
     for (int k = 0; k < 2; k++) { const Yard *y = k ? &p->t->mine : &p->t->port; if (y->half > 0) NODES(y->x, y->z, y->half + y->deep + 8) { float o = yard_out(y, i * CELL - WORLD / 2, j * CELL - WORLD / 2); if (o < 8) { int q = j * GRID + i; w->road[q] = fminf(w->road[q], fmaxf(o, 0)); if (o < 3) w->built[q] = 1; } } }
     for (int k = 0; k < p->t->nway; k++) { const Way *a = &p->t->way[k]; if (a->kind == STREET) for (int e = 0; e < a->n; e += 3) NODES(a->x[e], a->z[e], 30) { float d = hyp(i * CELL - WORLD / 2 - a->x[e], j * CELL - WORLD / 2 - a->z[e]); int q = j * GRID + i; if (w->sea[q] > 24 + p->beach) w->built[q] = fmaxf(w->built[q], .5f * ramp(30, 22, d)); } } // gardens
     buildings(p); port_things(p); mine_things(p); street_things(p); beach_things(p); landmarks(p);
-    if (p->kind == LAND_ZANZIBAR) NODES(HOME_X, HOME_Z, 260) if (home_town(i * CELL - WORLD / 2, j * CELL - WORLD / 2) < -10) w->built[j * GRID + i] = fmaxf(w->built[j * GRID + i], .95f); // nothing grows in the alleys
+    if (p->kind == LAND_ZANZIBAR) NODES(HOME_X, HOME_Z, 260) { const float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2; w->built[j * GRID + i] = fmaxf(w->built[j * GRID + i], old_town(p, x, z) < 4 ? .95f : home_town(x, z) < -10 ? .42f : 0); } // nothing grows in the alleys, and little between the huts
     free(p);
 }

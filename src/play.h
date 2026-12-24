@@ -1,11 +1,11 @@
-// The country you run: money, fish, bread, the cannery, its lorries and the ship. Plain numbers only, because all of this is saved.
+// The country you run: money, fish, bread, the fish factory, its lorries and the ship. Plain numbers only, because all of this is saved.
 #pragma once
 #include <stdint.h>
 #define DAY 3600     // ticks in a day: 30 seconds
 #define HOUR 150
 #define BOATS 6      // as many as there are berths
 #define SHOALS 4
-#define WORKS 6      // canneries
+#define WORKS 6      // fish factories
 #define LORRIES 24
 #define ROADS 24     // roads you drew
 #define ROADP 240    // points along one, 4 m apart
@@ -34,15 +34,16 @@ typedef struct {
     uint32_t made, tick, speed; int64_t cash, pocket, abroad; // yours, the people's, the rest of the world's. Together they never change
     int32_t raw, cans, wheat; // what lies at the harbour
     double fish_price, bread_price, can_price; float hunger; uint8_t strike, cannery_first, asked, aim; int32_t storm; // storm: above zero, ticks until one; below zero, ticks it still lasts
-    int32_t boom; float boom_by; uint32_t news, news_n; int64_t news_what; uint32_t news_at;
-    Boat boat[BOATS]; Shoal shoal[SHOALS]; Works works[WORKS]; Lorry lorry[LORRIES]; Ship ship; uint32_t nroad, nlaid; uint8_t laid[ROADS + WORKS]; // the order things were built in: canneries, then 100 + the number of a road
+    int32_t boom; float boom_by; uint32_t news, news_n; float makes; // makes: what your boats and factories add in a day, in cents, over the last days. It sits where version 7 had a hole, so old saves still fit
+    int64_t news_what; uint32_t news_at;
+    Boat boat[BOATS]; Shoal shoal[SHOALS]; Works works[WORKS]; Lorry lorry[LORRIES]; Ship ship; uint32_t nroad, nlaid; uint8_t laid[ROADS + WORKS]; // the order things were built in: fish factories, then 100 + the number of a road
     // Counted for ever, for the tests and the aims. Fish and wheat never appear or vanish without a line here.
     int64_t landed, eaten, rotted, canned, tinned, shipped, bought, baked, caught_small, sold;
     int64_t today[2], day[2]; // money in and out: today so far, and the last whole day
     Road road[ROADS];
 } Play;
 
-// Worked out again after loading: the way every lorry drives, from the cannery to the harbour and back, as one closed line.
+// Worked out again after loading: the way every lorry drives, from the fish factory to the harbour and back, as one closed line.
 typedef struct { int n; float len, port; float x[LOOPP], z[LOOPP], y[LOOPP], v[LOOPP]; } Loop; // port: where along it the fish is loaded. v: how fast a lorry may go there
 typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you can see
 
@@ -55,4 +56,5 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define WHEAT_LOAD 20000
 #define HOLD 8000 // what a boat brings home
 #define LOAD 8000 // what a lorry carries: one boat full
+#define CLOVES 16500 // an hour: what cloves and visitors bring the people
 #define PEOPLE_EAT 0.42f // kilograms a day

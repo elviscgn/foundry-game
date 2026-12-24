@@ -22,6 +22,7 @@ build/country: $(SIM) src/sim.h tests/country.c tests/pretend.h Makefile
 	@mkdir -p build
 	@$(CC) $(CFLAGS) $(CHECK) -o $@ $(SIM) tests/country.c
 build/home.o: assets/zanzibar.bin
+build/globe.o: assets/earth.bin
 build/foundry: src/host.m $(HEAD)
 	@mkdir -p build
 	@$(CC) $(CFLAGS) -fobjc-arc -o $@ src/host.m -framework Cocoa -framework Metal -framework QuartzCore

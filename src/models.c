@@ -175,6 +175,19 @@ static void rock(Mesh *m, int id, float sx, float sy, float sz, int blocky, uint
     b.o->r = fmaxf(sx, sz); b.o->top = sy; end(&b);
 }
 
+static void peak(Mesh *m, int id, uint32_t seed) { // a mountain on the globe: ridges and gullies, and a cap in the second colour
+    B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); uint32_t s = seed; enum { K = 14 }; V3 ring[4][K]; static const float H[4] = {-.10f, .34f, .66f, 1.0f}, R[4] = {.95f, .60f, .30f, 0};
+    for (int i = 0; i < 4; i++) for (int k = 0; k < K; k++) { const float a = 6.2832f * k / K + (i & 1) * .12f, ridge = k & 1 ? 1.12f : .80f, r = R[i] * mixf(1, ridge, i == 0 ? .6f : 1) * rr(&s, .90f, 1.10f); ring[i][k] = v3(cosf(a) * r, H[i] + (i == 1 || i == 2 ? (k & 1 ? .07f : -.05f) + rr(&s, -.03f, .03f) : 0), sinf(a) * r); if (i == 3) ring[i][k] = v3(.03f, 1, .02f); }
+    for (int i = 0; i < 3; i++) for (int k = 0; k < K; k++) { const int n = (k + 1) % K; const V3 q[4] = {ring[i][k], ring[i + 1][k], ring[i + 1][n], ring[i][n]}; for (int t = 0; t < (i == 2 ? 1 : 2); t++) { const V3 A = q[0], C = q[t + 1], D = i == 2 ? q[3] : q[t + 2]; V3 N = norm(cross(sub(C, A), sub(D, A))); if (N.y < 0) N = mul(N, -1); const int cap = i == 2; const uint32_t g = gray((cap ? 1.04f : .92f) * rr(&s, .90f, 1.10f)); pt(&b, A, N, g, cap ? MAT_TRIM : MAT_ROCK, 0); pt(&b, C, N, g, cap ? MAT_TRIM : MAT_ROCK, 0); pt(&b, D, N, g, cap ? MAT_TRIM : MAT_ROCK, 0); } }
+    b.o->r = 1.1f; b.o->top = 1; end(&b);
+}
+static void crystal(Mesh *m, int id, uint32_t seed) { // a heap of six-sided crystals that lean outwards
+    B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); uint32_t s = seed;
+    for (int i = 0; i < 7; i++) { const float a = i * 2.39996f + rr(&s, -.3f, .3f), out = i ? rr(&s, .22f, .42f) : 0, tall = i ? rr(&s, .36f, .70f) : 1, r = i ? rr(&s, .10f, .15f) : .19f, lean = i ? .55f : .06f; const V3 foot = v3(cosf(a) * out, -.12f, sinf(a) * out), up = norm(v3(cosf(a) * lean, 1, sinf(a) * lean)), U = norm(cross(up, v3(.3f, 0, 1))), W = cross(U, up), tip = mad(foot, up, tall + .12f);
+        for (int k = 0; k < 6; k++) { const float a0 = 1.0472f * k, a1 = 1.0472f * (k + 1), am = (a0 + a1) / 2; const V3 d0 = add(mul(U, cosf(a0)), mul(W, sinf(a0))), d1 = add(mul(U, cosf(a1)), mul(W, sinf(a1))), n = add(mul(U, cosf(am)), mul(W, sinf(am))), A = mad(foot, d0, r * .8f), C = mad(foot, d1, r * .8f), top = mad(foot, up, (tall + .12f) * .74f), D = mad(top, d0, r), F = mad(top, d1, r), nt = norm(add(n, mul(up, .7f))); const uint32_t lo = gray(.40f + .10f * (k & 1)), hi = gray(.78f + .14f * (k & 1)), end_ = gray(1.05f + .16f * (k & 1));
+            pt(&b, A, n, lo, MAT_GLOW, 0); pt(&b, D, n, hi, MAT_GLOW, 0); pt(&b, F, n, hi, MAT_GLOW, 0); pt(&b, A, n, lo, MAT_GLOW, 0); pt(&b, F, n, hi, MAT_GLOW, 0); pt(&b, C, n, lo, MAT_GLOW, 0); pt(&b, D, nt, end_, MAT_GLOW, 0); pt(&b, tip, nt, end_, MAT_GLOW, 0); pt(&b, F, nt, end_, MAT_GLOW, 0); } }
+    b.o->r = 1; b.o->top = 1; end(&b);
+}
 static void cloud(Mesh *m, int id, uint32_t seed) { // flat underneath, piled up on top. Seen from kilometres away.
     B b; begin(&b, m, id, 1e9f, 0, 0, 0); level(&b); uint32_t s = seed; const int n = 26;
     for (int i = 0; i < n; i++) { const int small = i >= 11; float t = small ? rr(&s, -.92f, .92f) : (i + .5f) / 11 * 2 - 1, big = 1 - t * t * .80f, r = big * (small ? rr(&s, .10f, .19f) : rr(&s, .24f, .38f)); V3 c = v3(t * 1.02f, small ? big * rr(&s, .12f, .52f) : r * .42f + big * rr(&s, 0, .16f), rr(&s, -.26f, .26f));
@@ -211,6 +224,7 @@ void models_build(Mesh *m) {
     fern(m, M_FERN, 11, 1.6f, .85f, .34f, 141, 0); fern(m, M_FERN + 1, 9, 2.7f, 1.0f, .36f, 142, 1);
     rock(m, M_ROCK, 1.5f, 1.05f, 1.2f, 0, 151); rock(m, M_ROCK + 1, 1.2f, 1.25f, 1.35f, 1, 152); rock(m, M_ROCK + 2, 1.9f, .8f, 1.3f, 1, 153); rock(m, M_ROCK + 3, 1.0f, 1.8f, 1.1f, 1, 154); rock(m, M_ROCK + 4, 1.3f, .9f, 1.5f, 0, 155);
     cloud(m, M_CLOUD, 161); cloud(m, M_CLOUD + 1, 172); cloud(m, M_CLOUD + 2, 183);
+    peak(m, M_PEAK, 301); peak(m, M_PEAK + 1, 302); crystal(m, M_CRYSTAL, 311); crystal(m, M_CRYSTAL + 1, 312);
     isle(m, M_ISLE, 191, 1); isle(m, M_ISLE + 1, 192, 0); isle(m, M_ISLE + 2, 193, 0);
     pickaxe(m); m->hand = M_HAND; built_build(m); noise_build(m->noise); detail_build(m->detail);
 }

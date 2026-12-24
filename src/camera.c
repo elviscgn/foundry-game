@@ -5,6 +5,7 @@
 
 #define NEAREST 9.0f
 #define FARTHEST (s->world.kind == LAND_ZANZIBAR ? 3600.0f : 1700.0f)
+float cam_farthest(const State *s) { return FARTHEST; }
 #define EDGE (land_size(s->world.kind) / 2 - 40) // how far from the middle you can look
 #define SWAP_TIME 0.8f    // seconds to fly down to your feet or back up
 #define EYE 1.68f
@@ -96,13 +97,13 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     n->foot = clampf(n->foot + (c->mode == CAM_FOOT ? dt : -dt) / SWAP_TIME, 0, 1);
     if (c->mode == CAM_FOOT) { c->grab = 0; return 1; }
 
-    // Turn and tilt: right mouse drag, or Q and E.
+    // Turn and tilt: two fingers twisting, a swipe with Option held, a right mouse drag, or Q and E.
     g->yaw += -in->yaw * 1.6f + (!!(k & K_TURNR) - !!(k & K_TURNL)) * 1.7f * dt;
     g->tilt = clampf(g->tilt - in->pitch * 1.6f, 0.12f, 1.52f);
     // Slide along the ground, faster the higher you are.
     float f = !!(k & K_FWD) - !!(k & K_BACK), r = !!(k & K_RIGHT) - !!(k & K_LEFT), len = hyp(f, r);
-    float *know = s->ui.known; know[KNOW_MOVE] += (len > 0 || (k & K_GRAB)) * dt; know[KNOW_ZOOM] += (in->zoom != 0) * .06f; know[KNOW_TURN] += (in->yaw != 0 || in->pitch != 0 || (k & (K_TURNL | K_TURNR))) * dt;
-    if (c->trip > 0 && (len > 0 || in->zoom != 0 || (k & K_GRAB))) { c->trip = 0; *g = (Pose){.at = {n->at[0], n->at[1], n->at[2]}, .yaw = g->yaw, .tilt = n->tilt, .dist = n->dist}; } // you take over
+    const int slid = in->slide[0] != 0 || in->slide[1] != 0; float *know = s->ui.known; know[KNOW_MOVE] += (len > 0 || (k & K_GRAB)) * dt + slid * .012f; know[KNOW_ZOOM] += (in->zoom != 0) * .06f; know[KNOW_TURN] += (in->yaw != 0 || in->pitch != 0 || (k & (K_TURNL | K_TURNR))) * dt;
+    if (c->trip > 0 && (len > 0 || slid || in->zoom != 0 || (k & K_GRAB))) { c->trip = 0; *g = (Pose){.at = {n->at[0], n->at[1], n->at[2]}, .yaw = g->yaw, .tilt = n->tilt, .dist = n->dist}; } // you take over
     if (len > 0) {
         float v = (8 + 0.75f * n->dist) * ((k & (K_DOWN | K_RUN)) ? 2.5f : 1) * dt / len, sy = sinf(n->yaw), cy = cosf(n->yaw);
         g->at[0] += (sy * f + cy * r) * v; g->at[2] += (-cy * f + sy * r) * v;
@@ -115,7 +116,7 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
         if (q > 0 && cam_pick(s, in->cx, in->cy, at)) { const float dx = at[0] - g->at[0], dz = at[2] - g->at[2]; q *= fminf(1, 2.5f * g->dist / (hyp(dx, dz) + 1)); g->at[0] += dx * q; g->at[2] += dz * q; } // no rushing off to the horizon
     }
     // Everything eases to where you asked.
-    float e = 1 - expf(-11 * dt); n->yaw += (g->yaw - n->yaw) * e;
+    float e = 1 - expf(-16 * dt); n->yaw += (g->yaw - n->yaw) * e;
     if (c->trip > 0) { c->trip = fminf(c->trip + dt / c->takes, 1); path(&c->from, g, ramp(0, 1, c->trip), n); if (c->trip >= 1) c->trip = 0; }
     else { n->tilt += (g->tilt - n->tilt) * e; n->dist *= powf(g->dist / n->dist, e); }
     // Drag the land: the spot you grabbed stays under the cursor.
@@ -128,6 +129,9 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
             g->at[0] = n->at[0] += dx; g->at[2] = n->at[2] += dz;
         }
     } else c->grab = 0;
+    // Two fingers: the land goes where they go. Above the horizon, or far off, it moves as it does nearer by.
+    if (slid) { const float y = n->at[1], most = n->dist * 6 * dt; float eye[3], d0[3], d1[3], cy = in->cy; for (int i = 0; i < 30; i++, cy -= .1f) { ray(n, in->cx, cy, eye, d0); if (d0[1] < -.05f && (y - eye[1]) / d0[1] < 1.6f * n->dist) break; }
+        ray(n, in->cx + in->slide[0], cy + in->slide[1], eye, d1); if (d0[1] < -.02f && d1[1] < -.02f) { const float a = (y - eye[1]) / d0[1], b = (y - eye[1]) / d1[1]; float dx = d0[0] * a - d1[0] * b, dz = d0[2] * a - d1[2] * b, l = hyp(dx, dz); if (l > most) { dx *= most / l; dz *= most / l; } g->at[0] += dx; g->at[2] += dz; n->at[0] += dx; n->at[2] += dz; } }
     for (int a = 0; a < 3; a += 2) { g->at[a] = clampf(g->at[a], -EDGE, EDGE); n->at[a] = clampf(n->at[a] + (c->trip > 0 ? 0 : (g->at[a] - n->at[a]) * e), -EDGE, EDGE); }
     n->at[1] += (dry(s, n->at[0], n->at[2]) - n->at[1]) * (1 - expf(-5 * dt)); g->at[1] = n->at[1];
 
@@ -144,7 +148,7 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
 void cam_view(State *s, float a, float look_x, float look_y, View3 *v) {
     cam_ready(s); const Cam *c = &s->world.cam; const Player *p = &s->player; Pose q; const float *A = (const float *)&c->prev, *B = (const float *)&c->now; float *Q = (float *)&q;
     for (unsigned i = 0; i < sizeof q / sizeof(float); i++) Q[i] = A[i] + (B[i] - A[i]) * a;
-    float w = ramp(0, 1, q.foot), pitch; orbit(&q, v->eye, &pitch); v->yaw = q.yaw; v->pitch = pitch; v->fov = CAM_FOV; v->foot = w; v->dist = q.dist; memcpy(v->at, q.at, sizeof v->at);
+    float w = ramp(0, 1, q.foot), pitch; orbit(&q, v->eye, &pitch); v->globe = 0; v->cloud = v->away = 0; v->yaw = q.yaw; v->pitch = pitch; v->fov = CAM_FOV; v->foot = w; v->dist = q.dist; memcpy(v->at, q.at, sizeof v->at);
     if (w <= 0) return;
     float going = hyp(p->pos[0] - p->prev[0], p->pos[2] - p->prev[2]) * TICK_HZ, fy = p->yaw + look_x, fp = clampf(p->pitch + look_y, -1.5f, 1.5f), ff = 1.08f + 0.13f * clampf((going - 8) / 7, 0, 1);
     for (int i = 0; i < 3; i++) { float at = p->prev[i] + (p->pos[i] - p->prev[i]) * a + (i == 1 ? EYE : 0); v->eye[i] += (at - v->eye[i]) * w; }

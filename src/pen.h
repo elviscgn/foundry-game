@@ -8,7 +8,7 @@
 
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
 enum { LEFT, MIDDLE, RIGHT };
-enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128 }; // who uses which number in Ui.warm
+enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
 typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain; Quad *glow; } Pen; // glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
 
@@ -57,7 +57,7 @@ static int behind_house(const State *s, const float eye[3], float x, float y, fl
 static int in_sight(const State *s, const float eye[3], float x, float y, float z) { if (behind_house(s, eye, x, y, z)) return 0; for (float t = .03f; t < .97f; t += .01f) if (mixf(eye[1], y, t) < ground_at(s, mixf(eye[0], x, t), mixf(eye[2], z, t))) return 0; return 1; }
 static void keep_clear(Pen *p, float x0, float y0, float x1, float y1, int words) { if (p->ntaken < 64) { float *r = p->taken[p->ntaken++]; r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1; r[4] = (float)words; } }
 #define NAME_WAIT .6f
-static float label(Pen *p, int id, float x, float y, float z, float dist, uint32_t dot, int art, const char *name, const char *more, int through, int ready) { // a name on a thin line above a place. Click it to fly there. through: also when something is in front of it. Returns how lit it is
+__attribute__((unused)) static float label(Pen *p, int id, float x, float y, float z, float dist, uint32_t dot, int art, const char *name, const char *more, int through, int ready) { // a name on a thin line above a place. Click it to fly there. through: also when something is in front of it. Returns how lit it is
     // A name that shows is not so quick to go: a hill has to hide more of it, and it may come closer to the edge.
     const float k = p->k, W = p->f->w, H = p->f->h; float *const was = &p->u->warm[id]; const float edge = *was > .3f && *was < 1.5f ? 10 * k : 24 * k; float at[2], sx = 0, sy = 0; int ok = p->a > .02f && cam_point(p->v, x, y, z, at), clear = 1; if (ok) { sx = W / 2 + at[0] * H / 2; sy = H / 2 - at[1] * H / 2; clear = in_sight(p->s, p->v->eye, x, y + (*was > .3f && *was < 1.5f ? 7 : 2), z); ok = ready && sx > edge && sx < W - edge && sy > 66 * k + edge && sy < H - 16 * k - edge; }
     const float size = more ? 18 : art >= 0 ? 17 : 15, w = (fmaxf(wide(p, F_BIG, size, name), more ? wide(p, F_TEXT, 14, more) : 0) + (art >= 0 ? more ? 40 * k : 34 * k : 0)) / 2 + 8 * k, tall = (more ? 42 : art >= 0 ? 28 : 21) * k; float up = 0, mx = 0, side = 0; int fits = 0; // mx: the middle of the words, kept on the screen

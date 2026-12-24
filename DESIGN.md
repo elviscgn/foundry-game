@@ -5,10 +5,10 @@ You are the president of Zanzibar, in a world where it stayed independent. It is
 ## The main rule
 **Find it, link it, watch it come alive.** The fun is finding materials and connecting them so a factory runs. You never operate the factory yourself.
 
-**Before anything bigger gets built, the first 20 minutes must be fun:** land your first fish, draw a road from the harbour to a cannery, watch the first truck go, sell the cans, get paid, grow.
+**Before anything bigger gets built, the first 20 minutes must be fun:** land your first fish, draw a road from the harbour to a fish factory, watch the first truck go, sell the cans, get paid, grow.
 
 ## Decided
-- **Where.** The real world. Home is Zanzibar: real coastline and hills, shrunk to fit, with Stone Town, the port and the hills where they really are. There is one map: zoom out from the island and you are looking at the real Earth, where trade, rivals and war happen. A place is only built in 3D when you go there.
+- **Where.** The real world. Home is Zanzibar: real coastline and hills, shrunk to fit, with Stone Town, the port and the hills where they really are. It starts poor and it looks poor: a small knot of old stone houses behind your house, thatched and tin-roofed huts round it, and open grass by the port where you will build. There is one map: zoom out from the island and you are looking at the real Earth, where trade, rivals and war happen. A place is only built in 3D when you go there.
 - **No ore at home. No cheating.** Zanzibar has no iron, copper or oil. It has the sea, a little farmland and limestone. Materials are found abroad and bought, dealt for or fought for. Your edge is what you do with them: a better port, better factories, better-trained people, better deals. Every shortage must have a smart way out, not only a rich one.
 - **View.** From above, like Cities: Skylines: a tilted camera that turns and zooms down to street level. Not locked isometric. First person is for dropping in: walking your streets, flying a jet.
 - **Factories.** Whole buildings that run themselves. You choose where they go, what feeds them and when to upgrade. No belts or machines to lay out. Roads, rails and ships are the links.
@@ -26,7 +26,7 @@ You are the president of Zanzibar, in a world where it stayed independent. It is
 
 ## The climb
 0. Broke: the sea, a little farmland, limestone and foreign ships.
-1. Survive: fish and bread for everyone, fuel for power, cement. The cannery is the first factory and sells the extra fish abroad.
+1. Survive: fish and bread for everyone, fuel for power, cement. The fish factory is the first factory and sells the extra fish abroad.
 2. Export money: clothes, which need many workers and little skill. Build a school. First patrol boats.
 3. Heavy industry: buy ore and copper, make steel, machines and ammunition. Warships and tanks.
 4. Rich country: skilled workers make cars, trucks and electronics. Drones, missiles, air defence, solar farms.
@@ -39,7 +39,7 @@ Agreed on 24 December 2026, after looking at Offworld Trading Company, Victoria 
 
 | Item | Made from | Who keeps using it up | When it runs out |
 |---|---|---|---|
-| Raw fish | Boats at sea | People, the cannery. Rots fast | People eat bread instead |
+| Raw fish | Boats at sea | People, the fish factory. Rots fast | People eat bread instead |
 | Canned fish | Raw fish | People, the army, abroad. Keeps for years | Soldiers go hungry |
 | Wheat | Farmland, or abroad | Bakeries. Keeps for months | No bread |
 | Bread | Wheat | Everyone, every day. Eaten fresh | Hunger, strikes |
@@ -63,63 +63,7 @@ Agreed on 24 December 2026, after looking at Offworld Trading Company, Victoria 
 ## The 48 countries
 Agreed on 24 December 2026: StateCraft's 34, with some giants split and more neighbours for Zanzibar. Size, skills, farmland, what is in the ground and the number of provinces are in `src/countries.h`, the only place that says them.
 
-**Africa**
-- Zanzibar: you.
-- Mombasa: the rival port next door, after your ships.
-- Swahilia: the mainland across the water: wheat, cotton, workers.
-- Punt: the Horn. Home of the pirates.
-- Abyssinia: highland farms and a tough army.
-- Nubia: cotton on the Nile, often at war.
-- Misr: owns the canal to Europe.
-- Maghreb: fuel and iron close to Europe.
-- Sahelia: huge, dry and unstable. Cotton.
-- Guinea: West Africa's oil coast, and a lot of people.
-- Congo: copper giant everyone fights over.
-- Angola: oil on the Atlantic.
-- Zambezia: copper and gas, your closest big source.
-- Kalaharia: quiet and empty, some copper.
-- Azania: Africa's industrial power: steel and guns.
-- Madagascar: your big island neighbour: cotton and fish.
-
-**Asia**
-- Oman: once ruled Zanzibar and wants it back.
-- Arabia: the fuel king.
-- Persiara: fuel, drones and grudges.
-- Anatolia: sells arms to both sides.
-- Indus: cotton and wheat. Hindustan's rival.
-- Hindustan: giant market, cheap clothes, iron.
-- Lanka: a small poor island like you, after the same clothes buyers.
-- Turkestan: fuel, copper and cotton, far from any ocean.
-- Siberia: endless raw materials and a big army.
-- Eastasia: the world's factory.
-- Goryeo: steel, ships and electronics, with almost nothing in the ground.
-- Nippon: rich, few resources, best cars.
-- Mekong: cheap workers, your clothes rival.
-- Malacca: what you want to become: a port living off trade.
-- Nusantara: islands with copper and some fuel.
-- Luzonia: your fishing rival.
-
-**Europe**
-- Albiora: old sea power.
-- Iberonne: big buyer of food and clothes.
-- Rhenmark: best machines. Copper.
-- Etruria: cars and clothes.
-- Nordmark: fuel, iron, copper and fish.
-- Danubria: wheat and iron.
-
-**Americas**
-- Laurentia: the superpower. Sells jets.
-- Cascadia: electronics.
-- Borealia: cold and empty, full of oil.
-- Meso-Cariba: copper, cars and cheap labour.
-- Cariba: small islands, smugglers.
-- Andesia: the copper king.
-- Amazonia: oil, iron and farmland.
-- Pampasia: wheat.
-
-**Oceania**
-- Australis: the iron king, and wheat for everyone.
-- Moanara: far islands living off fish.
+Who each of them is to you is in that list too, and on every country's page on the map.
 
 - **Few provinces: 150 in all.** 1 for a tiny country, 2 or 3 for most, 6 for a giant. StateCraft had 1,418, about 42 a country, and that made everything slow and fiddly.
 - **What is in the ground follows the real world** (U.S. Geological Survey; oil and gas from StateCraft's rough estimates). 30 countries have fuel, 31 iron, 29 copper. The order is real, but the gaps are softened: the game uses the square root of the real share.
@@ -250,18 +194,21 @@ Fuel rose by a third when 40% of its supply was bombed, and was back to normal t
 - The hottest loops get handwritten NEON or assembly wherever that measures faster than C. The C version stays as the check that the answer is the same.
 
 ## Order of work
-One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test (done), then fishing boats, a cannery and roads, lorries and money (done: the first 20 minutes, below), then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with the six items of the first step. Prices must settle in a long automatic test before more are added.
+One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test (done), then fishing boats, a fish factory and roads, lorries and money (done: the first 20 minutes, below), then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with the six items of the first step. Prices must settle in a long automatic test before more are added.
 
 ## The first 20 minutes
 Your country starts with $46,000, one fishing boat, 11 tonnes of wheat and 7,330 people. `src/play.c` holds the rules and `src/play.h` every price.
 
-- **The round.** The boat finds fish and brings it to the quay. Lorries take it to the cannery on the road you drew and bring cans back. The crane loads the ship, and the ship pays. A day lasts 30 seconds; you can stop the days or make them go 2 or 4 times faster.
+- **The round.** The boat finds fish and brings it to the quay. Lorries take it to the fish factory on the road you drew and bring cans back. The crane loads the ship, and the ship pays. A day lasts 30 seconds; you can stop the days or make them go 2 or 4 times faster.
 - **Every fish, can, grain and coin is in one place.** People pay you for fish and bread out of the wages they earned; ships pay from abroad; the country itself costs $1,400 a day. The test counts everything each minute.
-- **Prices are never held.** Fish gets cheap when it piles up and dear when the shelves are empty. In the test it stays between 35 and 75 cents, and moves at most a third in a day.
+- **Prices are never held.** Fish gets cheap when it piles up and dear when the shelves are empty. Shopkeepers go by the last ten days, so one boat is no crash. In the test it stays between 51 and 85 cents, and moves at most 16% in a day.
 - **Choices, not chores.** Fish can feed your people or fill your cans. Wheat costs money now and saves fish later. More lorries help only if there is fish to carry; more boats only if the lorries keep up; fish too much in one place and the boats come home half empty. Storms keep boats in the harbour, and shops abroad pay more or less when other countries sell less or more.
 - **Neglect costs.** With nobody in charge people go hungry after 3.5 minutes and in the end they strike.
-- **Measured with a pretend player** (`src/pilot.c`): the first pay comes after 4.6 minutes. In 20 minutes a good player sells for about $150,000 and owns 5 boats and 6 lorries; a slow one gets there too; doing nothing sells nothing.
-- **Not there yet:** other countries to see and deal with, more than one item to sell, jobs that change with what you build beyond the cannery, and people walking to work.
+- **Measured with a pretend player** (`src/pilot.c`): the first pay comes after 2.8 minutes. In 20 minutes a good player sells for about $290,000, owns 6 boats and 6 lorries, and GDP per person goes from $307 to $887; a slow one gets there too; doing nothing sells nothing.
+- **GDP per person is the score**, always in the corner: what everyone makes in a year, divided by the people. Cloves, visitors, small boats and public services give $300. Fish you land and cans you make come on top, less what went into them. It decides your place in the world later.
+- **Every road leads to the port.** A test walks them all, because a road that joins a cut-off street gets no lorry.
+- **Made for the touchpad.** Two fingers slide the land under your fingers, pinch zooms where you point, twist turns, Option and swipe tilts, double-tap jumps in and out. A mouse works too, but nothing may need one.
+- **Not there yet:** other countries to deal with, more than one item to sell, jobs that change with what you build beyond the fish factory, and people walking to work.
 
 ## Built so AI can debug it
 Everything must be checkable without a person: runs without a window, takes its own pictures, replays a real session exactly, swaps code while running. Every new system gets the same, plus a test that nothing is created or lost.

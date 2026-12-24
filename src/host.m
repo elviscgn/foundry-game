@@ -11,6 +11,7 @@
 #include <pthread/qos.h>
 #include "game.h"
 #include "models.h"
+#include "earth.h"
 static int lone; // the showroom: one model at a time, never hidden for being close
 
 #define SCALE 1.5 // the 3D picture, in pixels per point. The screen has 2, and text is drawn at 2. Lower is cooler.
@@ -28,26 +29,27 @@ static int newer(struct timespec a, struct timespec b) { return a.tv_sec != b.tv
 @interface View : NSView @end
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate> @end
 
-enum { PP_MODELS, PP_LAND, PP_CELLS, PP_DUG, PP_GRASS, PP_WATER, PP_SKY, PP_S_MODELS, PP_S_LAND, PP_S_CELLS, PP_S_DUG, PP_POST, PP_SOFT, PP_UI, NPIPE };
-static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "land_f"}, {"cells_v", "land_f"}, {"dug_v", "land_f"}, {"grass_v", "grass_f"}, {"water_v", "water_f"}, {"sky_v", "sky_f"}, {"scene_s", 0}, {"land_s", 0}, {"cells_s", 0}, {"dug_s", 0}, {"post_v", "post_f"}, {"post_v", "soft_f"}, {"ui_v", "ui_f"}};
+enum { PP_MODELS, PP_LAND, PP_CELLS, PP_DUG, PP_GRASS, PP_WATER, PP_SKY, PP_BALL, PP_DEEP, PP_TOY, PP_S_BALL, PP_S_TOY, PP_S_MODELS, PP_S_LAND, PP_S_CELLS, PP_S_DUG, PP_POST, PP_SOFT, PP_UI, NPIPE };
+static const char *const PIPE[NPIPE][2] = {{"scene_v", "scene_f"}, {"land_v", "land_f"}, {"cells_v", "land_f"}, {"dug_v", "land_f"}, {"grass_v", "grass_f"}, {"water_v", "water_f"}, {"sky_v", "sky_f"}, {"ball_v", "ball_f"}, {"sky_v", "deep_f"}, {"toy_v", "toy_f"}, {"ball_s", 0}, {"toy_s", 0}, {"scene_s", 0}, {"land_s", 0}, {"cells_s", 0}, {"dug_s", 0}, {"post_v", "post_f"}, {"post_v", "soft_f"}, {"ui_v", "ui_f"}};
 #define LIST (MAX_INST * 2u + 4096u) // numbers of the copies and patches seen by the camera and by both shadows
 
 static App *app; static View *view; static NSWindow *win; static CAMetalLayer *layer;
-static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts, ixs, statebuf, lists[3], quads[3], landix; static Span land_lod[NLOD];
-static id<MTLRenderPipelineState> stages[2][NPIPE], __strong *stage = stages[0]; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow;
-static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads, t_ore, t_letters, t_sketch, soft, fog; static dispatch_semaphore_t inflight;
-static void *lib; static const GameApi *game; static State *st; static size_t st_cap = sizeof(State); static Mesh mesh;
+static id<MTLDevice> dev; static id<MTLCommandQueue> queue; static id<MTLBuffer> verts, ixs, ballv, balli, statebuf, lists[3], quads[3], toybuf[3], landix; static Span land_lod[NLOD];
+static id<MTLRenderPipelineState> stages[2][NPIPE], __strong *stage = stages[0]; static id<MTLDepthStencilState> ds_on, ds_sky, ds_shadow, ds_all;
+static id<MTLTexture> msaa, depth, pic, sm_near, sm_far, t_land, t_soil, t_height, t_noise, t_detail, t_roads, t_ore, t_letters, t_sketch, t_shore, soft, fog; static dispatch_semaphore_t inflight;
+static void *lib; static const GameApi *game; static State *st; static size_t st_cap = sizeof(State); static Mesh mesh; static GlobeMesh ball;
 static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
-static uint32_t keys; static float look_x, look_y, zoom_in, cur_x, cur_y; static View3 eye3; static int captured; static FILE *rec; static char status[160];
+static uint32_t keys; static float look_x, look_y, zoom_in, slide[2], cur_x, cur_y; static View3 eye3; static int captured; static FILE *rec; static char status[160];
 static simd_float3 near_c = {1e9f, 0, 0}; static int far_ready; static uint32_t tris; static int far_old, saving; static double saved_t;
 static Type *type; static Face face = {.w = 1280, .h = 800}; static Did did; static uint32_t tap; static Order order; static float fly_to[3], down_x, down_y; static int pressed, numbers, bare; static char debug[400]; // tap: keys held for one tick by the menus. numbers: show the speed. bare: leave out the letters
 static double acc, last_t, stat_t, worst, cpu_sum; static int frames, late; static _Atomic(double) gpu_ms; static double run_for, bench_t0; static int driving, step, failed; static double step_at;
 static float *samples; static int nsamples;
 
+static struct timespec shader_time(void) { const struct timespec a = mtime("shaders/scene.metal"), b = mtime("shaders/globe.metal"); return newer(a, b) ? a : b; }
 static int load_shaders(void) {
-    NSError *err = nil; NSString *shared = [NSString stringWithContentsOfFile:@"src/shared.h" encoding:NSUTF8StringEncoding error:&err], *src = [NSString stringWithContentsOfFile:@"shaders/scene.metal" encoding:NSUTF8StringEncoding error:&err];
+    NSError *err = nil; NSString *shared = [NSString stringWithContentsOfFile:@"src/shared.h" encoding:NSUTF8StringEncoding error:&err], *src = [NSString stringWithContentsOfFile:@"shaders/scene.metal" encoding:NSUTF8StringEncoding error:&err], *ballsrc = [NSString stringWithContentsOfFile:@"shaders/globe.metal" encoding:NSUTF8StringEncoding error:&err];
     if (!src || !shared) return 0;
-    t_shader = mtime("shaders/scene.metal"); src = [[shared stringByReplacingOccurrencesOfString:@"#pragma once" withString:@""] stringByAppendingFormat:@"\n#line 1\n%@", src];
+    t_shader = shader_time(); src = [[shared stringByReplacingOccurrencesOfString:@"#pragma once" withString:@""] stringByAppendingFormat:@"\n#line 1\n%@\n#line 1 \"globe.metal\"\n%@", src, ballsrc];
     id<MTLLibrary> l = [dev newLibraryWithSource:src options:nil error:&err];
     if (!l) { fprintf(stderr, "shader: %s\n", err.localizedDescription.UTF8String); return 0; }
     static id<MTLRenderPipelineState> out[2][NPIPE]; static _Atomic int bad; bad = 0;
@@ -94,15 +96,17 @@ static struct timespec newest(const char *dir, const char *const *ends, char *na
 }
 
 // ---- pictures the shaders read ----
-static id<MTLTexture> picture(MTLPixelFormat f, NSUInteger size, const void *bytes, NSUInteger px, BOOL mips) {
-    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:size height:size mipmapped:mips]; d.usage = MTLTextureUsageShaderRead; d.storageMode = MTLStorageModePrivate;
-    id<MTLTexture> t = [dev newTextureWithDescriptor:d]; id<MTLBuffer> b = [dev newBufferWithBytes:bytes length:size * size * px options:MTLResourceStorageModeShared]; id<MTLCommandBuffer> cb = [queue commandBuffer]; id<MTLBlitCommandEncoder> e = [cb blitCommandEncoder];
-    [e copyFromBuffer:b sourceOffset:0 sourceBytesPerRow:size * px sourceBytesPerImage:size * size * px sourceSize:MTLSizeMake(size, size, 1) toTexture:t destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
+static id<MTLTexture> picture2(MTLPixelFormat f, NSUInteger w, NSUInteger h, const void *bytes, NSUInteger px, BOOL mips) {
+    MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:f width:w height:h mipmapped:mips]; d.usage = MTLTextureUsageShaderRead; d.storageMode = MTLStorageModePrivate;
+    id<MTLTexture> t = [dev newTextureWithDescriptor:d]; id<MTLBuffer> b = [dev newBufferWithBytes:bytes length:w * h * px options:MTLResourceStorageModeShared]; id<MTLCommandBuffer> cb = [queue commandBuffer]; id<MTLBlitCommandEncoder> e = [cb blitCommandEncoder];
+    [e copyFromBuffer:b sourceOffset:0 sourceBytesPerRow:w * px sourceBytesPerImage:w * h * px sourceSize:MTLSizeMake(w, h, 1) toTexture:t destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0, 0, 0)];
     if (mips) [e generateMipmapsForTexture:t]; [e optimizeContentsForGPUAccess:t]; [e endEncoding]; [cb commit]; return t;
 }
+static id<MTLTexture> picture(MTLPixelFormat f, NSUInteger size, const void *bytes, NSUInteger px, BOOL mips) { return picture2(f, size, size, bytes, px, mips); }
+static void write_globe(void) { game->globe(&ball, &mesh); t_shore = picture2(MTLPixelFormatRG8Unorm, SHORE_W, SHORE_H, ball.shore, 2, NO); }
 static void upload(void) { // after the world was rebuilt
     static _Float16 half[GRID * GRID]; for (int i = 0; i < GRID * GRID; i++) half[i] = (_Float16)st->h[0][i];
-    if (game->build(st, &mesh)) fprintf(stderr, "game: ran out of vertices, scene is incomplete\n");
+    if (game->build(st, &mesh)) fprintf(stderr, "game: ran out of vertices, scene is incomplete\n"); write_globe();
     t_land = picture(MTLPixelFormatRGBA8Unorm, GRID, st->land, 4, YES); t_soil = picture(MTLPixelFormatRGBA8Unorm, GRID, st->soil, 4, YES); t_height = picture(MTLPixelFormatR16Float, GRID, half, 2, NO); t_noise = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.noise, 4, YES); t_detail = picture(MTLPixelFormatRGBA8Unorm, NOISE, mesh.detail, 4, YES); t_roads = picture(MTLPixelFormatRGBA8Unorm, RMAP, st->roads, 4, YES); t_ore = picture(MTLPixelFormatRGBA8Unorm, OMAP, st->ore, 4, NO);
     far_ready = 0; near_c.x = 1e9f;
 }
@@ -131,7 +135,7 @@ static void last_save(char *name, size_t cap) { // the world you played last. Ol
 }
 static struct timespec newest_src(void) { static const char *const E[] = {".c", ".h", 0}; return newest("src", E, NULL, 0); }
 static void hot_reload(void) { // called twice a second
-    if (newer(mtime("shaders/scene.metal"), t_shader)) { double t = now(); t_shader = mtime("shaders/scene.metal"); snprintf(status, sizeof status, load_shaders() ? "shaders reloaded in %.0f ms" : "SHADER ERROR, see terminal", (now() - t) * 1e3); printf("%s\n", status); }
+    if (newer(shader_time(), t_shader)) { double t = now(); t_shader = shader_time(); snprintf(status, sizeof status, load_shaders() ? "shaders reloaded in %.0f ms" : "SHADER ERROR, see terminal", (now() - t) * 1e3); printf("%s\n", status); }
     struct timespec s = newest_src();
     if (newer(s, t_src) && !building) { t_src = s; building = 1; double t = now();
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ int r = system("make -s -j8 build/game.dylib"); double ms = (now() - t) * 1e3;
@@ -177,6 +181,27 @@ static void draw_shadow(id<MTLCommandBuffer> cb, id<MTLTexture> t, simd_float4x4
     Eye k = look_from(m, eye, zoom, which); draw_world(e, &k, NULL); [e endEncoding];
 }
 
+static void soften(id<MTLCommandBuffer> cb) {
+    for (int i = 0; i < 2; i++) { // twice smaller and softer: for the menus
+        MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = i ? fog : soft; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionStore;
+        id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stage[PP_SOFT]]; [e setFragmentTexture:i ? soft : pic atIndex:0]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding]; }
+}
+static void draw_toys(id<MTLRenderCommandEncoder> e, int pipe, const GlobeDraw *q, uint32_t n) {
+    [e setRenderPipelineState:stage[pipe]]; [e setVertexBuffer:verts offset:0 atIndex:0]; [e setVertexBuffer:toybuf[slot] offset:0 atIndex:3];
+    for (uint32_t i = 0; i < n; i++) if (pipe == PP_TOY || q[i].shade) { [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:q[i].mesh.count indexType:MTLIndexTypeUInt32 indexBuffer:ixs indexBufferOffset:q[i].mesh.first * 4 instanceCount:q[i].count baseVertex:0 baseInstance:q[i].first]; if (pipe == PP_TOY) tris += q[i].mesh.count / 3 * q[i].count; }
+}
+static void draw_globe(id<MTLCommandBuffer> cb, Frame *F, simd_float3 sun, float px) { // the whole Earth instead of the island
+    GlobeLook u = st->globe.u; u.px = px; u.hover = st->globe.hover; u.bend = eye3.bend > .9999f ? 1 : eye3.bend; const simd_float3 at = {eye3.at[0], eye3.at[1], eye3.at[2]}; const float r = eye3.bend < 1 ? eye3.dist * GLOBE_R * .85f : fminf(eye3.dist * GLOBE_R * .85f, GLOBE_R * 1.06f), in = eye3.bend < 1 ? 1 : r / (GLOBE_R * 1.06f); F->shadow[0] = light(sun, at * (1 - in), r, GLOBE_R * 1.3f); F->fog.x = r / NEAR_R; tris = 0; static GlobeDraw toys[MODELS]; uint32_t ntoys = 0; game->globe_see(st, &mesh, &eye3, F->eye.w, toybuf[slot].contents, toys, &ntoys); // the shadows cover what you look at
+    MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new]; d.depthAttachment.texture = sm_near; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.storeAction = MTLStoreActionStore; d.depthAttachment.clearDepth = 1;
+    id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setDepthStencilState:ds_shadow]; [e setDepthClipMode:MTLDepthClipModeClamp]; [e setRenderPipelineState:stage[PP_S_BALL]]; [e setVertexBuffer:ballv offset:0 atIndex:0]; [e setVertexBytes:&F->shadow[0] length:sizeof F->shadow[0] atIndex:1]; [e setVertexBytes:&u length:sizeof u atIndex:2];
+    const int halves = eye3.bend < 1 ? 1 : 2; for (int i = 0; i < 2 * halves; i++) { const Span *q = &ball.part[i / halves][i % halves]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:q->count indexType:MTLIndexTypeUInt32 indexBuffer:balli indexBufferOffset:q->first * 4]; } draw_toys(e, PP_S_TOY, toys, ntoys); [e endEncoding];
+    d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = msaa; d.colorAttachments[0].resolveTexture = pic; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionMultisampleResolve; d.depthAttachment.texture = depth; d.depthAttachment.loadAction = MTLLoadActionClear; d.depthAttachment.clearDepth = 0; d.depthAttachment.storeAction = MTLStoreActionDontCare;
+    e = [cb renderCommandEncoderWithDescriptor:d]; id<MTLTexture> tex[6] = {sm_near, sm_far, t_shore, t_soil, t_height, t_noise}; [e setFragmentTextures:tex withRange:NSMakeRange(0, 6)]; [e setVertexBytes:F length:sizeof *F atIndex:1]; [e setFragmentBytes:F length:sizeof *F atIndex:1]; [e setVertexBytes:&u length:sizeof u atIndex:2]; [e setFragmentBytes:&u length:sizeof u atIndex:2];
+    [e setDepthStencilState:ds_all]; [e setRenderPipelineState:stage[PP_DEEP]]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [e setDepthStencilState:ds_on]; [e setRenderPipelineState:stage[PP_BALL]]; [e setVertexBuffer:ballv offset:0 atIndex:0]; for (int i = 0; i < 3 * halves; i++) { const Span *q = &ball.part[i / halves][i % halves]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:q->count indexType:MTLIndexTypeUInt32 indexBuffer:balli indexBufferOffset:q->first * 4]; tris += q->count / 3; }
+    draw_toys(e, PP_TOY, toys, ntoys); [e endEncoding]; soften(cb);
+}
+
 static void refresh(void) { // you built something: send the changed piece of land to the graphics card
     float *f = st->fresh; if (f[2] <= f[0] || f[3] <= f[1]) return;
     static _Float16 half[GRID * GRID]; const int gx0 = (int)fmaxf((f[0] + WORLD / 2) / CELL - 2, 0), gz0 = (int)fmaxf((f[1] + WORLD / 2) / CELL - 2, 0), gx1 = (int)fminf((f[2] + WORLD / 2) / CELL + 3, GRID), gz1 = (int)fminf((f[3] + WORLD / 2) / CELL + 3, GRID), S = RMAP / WORLD, rx0 = gx0 * CELL * S, rz0 = gz0 * CELL * S, rx1 = (int)fminf(gx1 * CELL * S, RMAP), rz1 = (int)fminf(gz1 * CELL * S, RMAP);
@@ -199,11 +224,13 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     simd_float4x4 V = {{{r.x, u.x, -fwd.x, 0}, {r.y, u.y, -fwd.y, 0}, {r.z, u.z, -fwd.z, 0}, {-simd_dot(r, eye), -simd_dot(u, eye), simd_dot(fwd, eye), 1}}};
     simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
     static Frame F; simd_float3 sun = simd_normalize((simd_float3){st->world.kind == LAND_ZANZIBAR ? -.62f : .62f, .66f, .42f}); memcpy(F.pal, mesh.pal, sizeof F.pal);
+    if (eye3.globe) { const simd_float3 R = {eye3.right[0], eye3.right[1], eye3.right[2]}, U = {eye3.up[0], eye3.up[1], eye3.up[2]}, W = {eye3.fwd[0], eye3.fwd[1], eye3.fwd[2]}; V = (simd_float4x4){{{R.x, U.x, -W.x, 0}, {R.y, U.y, -W.y, 0}, {R.z, U.z, -W.z, 0}, {-simd_dot(R, eye), -simd_dot(U, eye), simd_dot(W, eye), 1}}}; sun = (simd_float3){eye3.sun[0], eye3.sun[1], eye3.sun[2]}; }
     F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, st->town.port.ax); F.fog.y = st->town.port.az; F.fog.z = eye3.foot; F.fog.w = .00019f - .00014f * fminf(fmaxf(eye.y - 60, 0) / 900, 1); // thinner air when you look down
     game->ui(st, type, &face, &eye3, quads[slot].contents, &did); memcpy(&F.scan, did.scan, sizeof did.scan); memcpy(&F.mark, did.mark, sizeof did.mark); stage = stages[did.scan[3] > 0 || did.mark[3] > 0];
     if (did.map || !t_sketch) { static _Float16 half[SKETCH * SKETCH]; for (int i = 0; i < SKETCH * SKETCH; i++) half[i] = (_Float16)st->sketch[0][i]; t_sketch = picture(MTLPixelFormatR16Float, SKETCH, half, 2, NO); }
     id<MTLCommandBuffer> cb = [queue commandBuffer]; uint32_t *list = lists[slot].contents; list[0] = st->cell[NPATCH * NPATCH]; listed = 1; // number 0: a copy that is not moved or turned
-    if (!(did.hot & HOT_STILL) || !drawn) { drawn = 1; // behind a page that covers everything, the last picture will do
+    if (eye3.globe) { draw_globe(cb, &F, sun, 2 * tanf(.5f * fov) / h); drawn = 0; near_c.x = 1e9f; far_old = 1; }
+    else if (!(did.hot & HOT_STILL) || !drawn) { drawn = 1; // behind a page that covers everything, the last picture will do
     // Shadows are only redrawn when you walk far enough or dig. Digging is always close, so the far one can wait.
     // On foot the sharp shadows sit around you; from above, around what you look at, wider as you climb.
     static float near_r = NEAR_R; float dist = eye3.dist * (1 - eye3.foot), want = dist < 45 ? NEAR_R : dist < 95 ? 100 : dist < 200 ? 190 : 330;
@@ -227,15 +254,11 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     if (!p->fly && eye3.foot > .98f && p->axe > 0) { const Span *o = &mesh.model[mesh.hand].lod[0]; [e drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:o->count indexType:MTLIndexTypeUInt32 indexBuffer:ixs indexBufferOffset:o->first * 4 instanceCount:1 baseVertex:0 baseInstance:0]; }
     if (eye3.foot > .5f || dist < 70) { [e setRenderPipelineState:stage[PP_GRASS]]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:45 instanceCount:TUFTS * TUFTS]; tris += TUFTS * TUFTS * 15; }
     [e setRenderPipelineState:stage[PP_WATER]]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
-    [e setRenderPipelineState:stage[PP_SKY]]; [e setDepthStencilState:ds_sky]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding];
-    for (int i = 0; i < 2; i++) { // twice smaller and softer: for the menus
-        d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = i ? fog : soft; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionStore;
-        e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stage[PP_SOFT]]; [e setFragmentTexture:i ? soft : pic atIndex:0]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding];
-    } }
+    [e setRenderPipelineState:stage[PP_SKY]]; [e setDepthStencilState:ds_sky]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3]; [e endEncoding]; soften(cb); }
     // Up to the screen's own resolution, and the menus on top.
     MTLRenderPassDescriptor *d = [MTLRenderPassDescriptor new]; d.colorAttachments[0].texture = dst; d.colorAttachments[0].loadAction = MTLLoadActionDontCare; d.colorAttachments[0].storeAction = MTLStoreActionStore;
     id<MTLRenderCommandEncoder> e = [cb renderCommandEncoderWithDescriptor:d]; [e setRenderPipelineState:stage[PP_POST]]; [e setFragmentTexture:pic atIndex:0]; [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-    if (did.n) { simd_float4 screen = {face.w, face.h, dst.width / face.w, bare}; id<MTLTexture> t[5] = {pic, soft, t_letters, t_sketch, fog}; [e setRenderPipelineState:stage[PP_UI]]; [e setFragmentTextures:t withRange:NSMakeRange(0, 5)]; [e setVertexBuffer:quads[slot] offset:0 atIndex:0]; [e setVertexBytes:&screen length:sizeof screen atIndex:1]; [e setFragmentBytes:&screen length:sizeof screen atIndex:1]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:did.n]; }
+    if (did.n) { simd_float4 screen = {face.w, face.h, dst.width / face.w, bare}; id<MTLTexture> t[6] = {pic, soft, t_letters, t_sketch, fog, t_noise}; [e setRenderPipelineState:stage[PP_UI]]; [e setFragmentTextures:t withRange:NSMakeRange(0, 6)]; [e setVertexBuffer:quads[slot] offset:0 atIndex:0]; [e setVertexBytes:&screen length:sizeof screen atIndex:1]; [e setFragmentBytes:&screen length:sizeof screen atIndex:1]; [e drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4 instanceCount:did.n]; }
     [e endEncoding];
     if (present) [cb presentDrawable:present]; return cb;
 }
@@ -264,16 +287,23 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (void)mouseUp:(NSEvent *)e { [self at:e]; if (above() && pressed && hypotf(cur_x - down_x, cur_y - down_y) < .014f) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB); } // a click is a press that did not become a drag
 - (void)rightMouseDragged:(NSEvent *)e { [self at:e]; if (above()) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
 - (void)otherMouseDragged:(NSEvent *)e { [self rightMouseDragged:e]; }
-- (void)scrollWheel:(NSEvent *)e { if (above()) zoom_in += e.scrollingDeltaY * (e.hasPreciseScrollingDeltas ? .006f : .12f); }
-- (void)magnifyWithEvent:(NSEvent *)e { if (above()) zoom_in += e.magnification * 1.6f; }
-- (void)rotateWithEvent:(NSEvent *)e { if (above()) look_x += e.rotation * .011f; }
+- (void)scrollWheel:(NSEvent *)e { // two fingers move the land, with Option they tilt and turn. A mouse wheel zooms
+    if (!above()) return; if (!e.hasPreciseScrollingDeltas) { zoom_in += e.scrollingDeltaY * .12f; return; }
+    static int tilting; const int gliding = e.momentumPhase != NSEventPhaseNone; if (!gliding && (e.phase == NSEventPhaseBegan || e.phase == NSEventPhaseMayBegin || e.phase == NSEventPhaseNone)) tilting = (e.modifierFlags & NSEventModifierFlagOption) != 0;
+    const float way = e.directionInvertedFromDevice || driving ? 1 : -1, x = e.scrollingDeltaX * way, y = e.scrollingDeltaY * way, unit = 2 / view.bounds.size.height;
+    if (tilting) { if (!gliding) look_x += x * .0030f, look_y -= y * .0030f; }
+    else if (!gliding || (st->world.cam.trip <= 0 && st->globe.trip <= 0)) slide[0] += x * unit, slide[1] -= y * unit; // what still glides doesn't stop a flight you asked for
+}
+- (void)magnifyWithEvent:(NSEvent *)e { if (above()) zoom_in += log1pf(fmaxf(e.magnification, -.6f)) * 1.5f; }
+- (void)rotateWithEvent:(NSEvent *)e { static float sum; if (e.phase == NSEventPhaseBegan) sum = 0; const float was = sum; sum += e.rotation; if (above() && fabsf(was) > 6) look_x -= e.rotation * .0109f; } // the first few degrees don't count: fingers twist a little in every pinch
+- (void)smartMagnifyWithEvent:(NSEvent *)e { if (above()) { [self at:e]; const float d = st->globe.on ? st->globe.goal.dist * 130 : st->world.cam.goal.dist; zoom_in += d > 90 ? fminf(fmaxf(logf(d / 60), .7f), 1.6f) : -1.6f; } } // a double tap with two fingers: closer, or back out
 - (void)at:(NSEvent *)e { NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize z = self.bounds.size; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
 - (void)mouseMoved:(NSEvent *)e { if (above()) [self at:e]; else if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
 - (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
 static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 5: return K_ADMIN; case 12: return K_TURNL; case 14: return K_TURNR; case 48: return K_SWAP; } return 0; }
 - (void)keyDown:(NSEvent *)e {
     const int page = did.hot & HOT_COVER; int k = 0;
-    switch (e.keyCode) { case 53: if (captured) { [self capture:0]; return; } k = KEY_ESC; break; case 18: k = KEY_SURVEY; break; case 19: k = KEY_WALK; break; case 20: k = KEY_WORLDS; break; case 36: case 76: k = KEY_ENTER; break; case 4: k = KEY_HIDE; break; case 11: k = KEY_BUILD; break; case 35: k = KEY_PAUSE; break; case 3: k = KEY_FASTER; break;
+    switch (e.keyCode) { case 53: if (captured) { [self capture:0]; return; } k = KEY_ESC; break; case 18: k = KEY_SURVEY; break; case 19: k = KEY_WALK; break; case 20: k = KEY_WORLDS; break; case 36: case 76: k = KEY_ENTER; break; case 4: k = KEY_HIDE; break; case 11: k = KEY_BUILD; break; case 35: k = KEY_PAUSE; break; case 3: k = KEY_FASTER; break; case 46: k = KEY_GLOBE; break; case 21: k = KEY_4; break; case 23: k = KEY_5; break;
         case 50: case 10: if (!e.ARepeat) numbers ^= 1; return; case 126: case 13: k = page ? KEY_UP : 0; break; case 125: case 1: k = page ? KEY_DOWN : 0; break; case 123: case 0: k = page ? KEY_LEFT : 0; break; case 124: case 2: k = page ? KEY_RIGHT : 0; break; }
     if ((k >= KEY_UP && k <= KEY_RIGHT) || !e.ARepeat) face.key = k ? k : KEY_OTHER;
     if (!page && !k) { keys |= bit(e.keyCode); if (!e.ARepeat) tap |= bit(e.keyCode); } // tap: a quick one still counts when it is over before the next frame
@@ -282,6 +312,7 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
 - (void)flagsChanged:(NSEvent *)e { keys &= ~(K_RUN | K_DOWN); if (e.modifierFlags & NSEventModifierFlagShift) keys |= K_DOWN; if (e.modifierFlags & NSEventModifierFlagControl) keys |= K_RUN; }
 @end
 
+static id awake; // keeps macOS from slowing down the hidden test
 @implementation App
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     NSRect f = NSMakeRect(0, 0, 1280, 800);
@@ -289,6 +320,10 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     win.title = @"Foundry"; win.delegate = self; win.releasedWhenClosed = NO; win.acceptsMouseMovedEvents = YES; win.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
     layer = [CAMetalLayer layer]; layer.device = dev; layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB; layer.framebufferOnly = YES; layer.maximumDrawableCount = 3;
     view = [[View alloc] initWithFrame:f]; view.wantsLayer = YES; win.contentView = view; [view setFrameSize:f.size];
+    if (driving) { // the test never shows its window: you may be working, and your own pointer must not reach it
+        [win makeFirstResponder:view]; last_t = stat_t = bench_t0 = now(); awake = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical reason:@"test"];
+        [NSTimer scheduledTimerWithTimeInterval:1 / 60. repeats:YES block:^(NSTimer *x) { [self frame:nil]; if (now() - bench_t0 > run_for) [self finish]; }]; return;
+    }
     if (run_for > 0) { win.level = NSFloatingWindowLevel; win.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary; } // measuring: stay on top, a covered window draws nothing
     [win center]; [win makeKeyAndOrderFront:nil]; if (run_for > 0) [win orderFrontRegardless]; [win makeFirstResponder:view]; [NSApp activateIgnoringOtherApps:YES];
     CADisplayLink *dl = [view displayLinkWithTarget:self selector:@selector(frame:)]; dl.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60); [dl addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
@@ -306,9 +341,9 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     if (driving) [self drive:t];
     if (!captured && win.isKeyWindow && !driving) { NSPoint p = [view convertPoint:win.mouseLocationOutsideOfEventStream fromView:nil]; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
     if (run_for > 0 && !driving) keys = ((int)((t - bench_t0) / 6) & 1) ? K_FWD | K_RUN : K_FWD, look_x += .004f, zoom_in = .02f * sinf((t - bench_t0) * 1.5f), cur_x = cur_y = 0; // hands-free tour
-    int was = above(); const int page = did.hot & HOT_COVER; if (page) look_x = look_y = zoom_in = 0;
-    while (acc >= 1.0 / TICK_HZ) { Input in = {(page ? 0 : keys) | tap, look_x, look_y, zoom_in, cur_x, cur_y, {fly_to[0], fly_to[1], fly_to[2]}, order}; order = (Order){0}; look_x = look_y = zoom_in = fly_to[2] = 0; tap = 0; game->tick(st, &in); if (rec) fwrite(&in, sizeof in, 1, rec); acc -= 1.0 / TICK_HZ; }
-    if (above() != was) { [view capture:was]; look_x = look_y = zoom_in = 0; }
+    int was = above(); const int page = did.hot & HOT_COVER; if (page) look_x = look_y = zoom_in = slide[0] = slide[1] = 0;
+    while (acc >= 1.0 / TICK_HZ) { Input in = {(page ? 0 : keys) | tap, look_x, look_y, zoom_in, cur_x, cur_y, {fly_to[0], fly_to[1], fly_to[2]}, order, {slide[0] * .35f, slide[1] * .35f}}; order = (Order){0}; for (int q = 0; q < 2; q++) slide[q] = fabsf(slide[q]) < 1e-4f ? 0 : slide[q] * .65f; /* spread over a few ticks, as fingers and frames don't keep the same time */ look_x = look_y = zoom_in = fly_to[2] = 0; tap = 0; game->tick(st, &in); if (rec) fwrite(&in, sizeof in, 1, rec); acc -= 1.0 / TICK_HZ; }
+    if (above() != was) { [view capture:was]; look_x = look_y = zoom_in = slide[0] = slide[1] = 0; }
     face.w = z.width; face.h = z.height; face.x = (cur_x * z.height / z.width + 1) / 2 * z.width; face.y = (1 - cur_y) / 2 * z.height; face.dt = fmin(dt, .1); face.away = !captured;
     const int bad = building || strstr(status, "ERROR") || strstr(status, "NEEDED") || strstr(status, "COULD NOT"); face.debug = numbers ? debug : bad ? status : "";
     dispatch_semaphore_wait(inflight, DISPATCH_TIME_FOREVER); sync_world((float)(acc * TICK_HZ));
@@ -319,8 +354,8 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
         double c0 = now(); id<MTLCommandBuffer> cb = render(d ? d.texture : spare, acc * TICK_HZ, fmod(t, 3600), d);
         [cb addCompletedHandler:^(id<MTLCommandBuffer> b) { gpu_ms = gpu_ms * .9 + (b.GPUEndTime - b.GPUStartTime) * 1e2; dispatch_semaphore_signal(inflight); }]; [cb commit]; cpu_sum += now() - c0;
     }
-    face.click = face.key = 0; if (did.order.what) order = did.order; if (did.drop) tap |= K_SWAP; if (did.go[2] > 0) memcpy(fly_to, did.go, sizeof fly_to);
-    if (!captured) { static int shape = -1; int s = did.hot & HOT_HAND ? 1 : did.hot & HOT_AIM ? 2 : keys & K_GRAB ? 3 : 0; if (s != shape) { shape = s; [s == 1 ? NSCursor.pointingHandCursor : s == 2 ? NSCursor.crosshairCursor : s == 3 ? NSCursor.closedHandCursor : NSCursor.arrowCursor set]; } }
+    face.click = face.key = 0; if (did.order.what) order = did.order; if (did.drop) tap |= K_SWAP; if (did.globe) tap |= K_GLOBE; if (did.show) tap |= K_SHOW << (did.show - 1); if (did.go[2] > 0) memcpy(fly_to, did.go, sizeof fly_to);
+    if (!captured) { static int shape = -1; int s = did.hot & (HOT_HAND | HOT_POINT) && !(keys & K_GRAB) ? 1 : did.hot & HOT_AIM ? 2 : keys & K_GRAB ? 3 : 0; if (s != shape) { shape = s; [s == 1 ? NSCursor.pointingHandCursor : s == 2 ? NSCursor.crosshairCursor : s == 3 ? NSCursor.closedHandCursor : NSCursor.arrowCursor set]; } }
     if (did.start) { go_to(did.kind, did.seed); last_t = stat_t = now(); acc = 0; return; }
     frames++; worst = fmax(worst, dt); late += dt > .025; if (samples && nsamples < 1 << 20) samples[nsamples++] = dt * 1e3;
     if (t - stat_t >= .5) {
@@ -331,16 +366,19 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
         stat_t = t; frames = late = 0; worst = cpu_sum = 0;
     }
 }
-// --drive: the game plays itself with real clicks and keys through its own window, and checks what they did.
-- (void)mouse:(NSEventType)what x:(float)x y:(float)y { [win sendEvent:[NSEvent mouseEventWithType:what location:NSMakePoint(x, view.bounds.size.height - y) modifierFlags:0 timestamp:now() windowNumber:win.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]]; }
+// --drive: the game plays itself with real clicks and keys in a window that never shows, and checks what they did.
+- (void)mouse:(NSEventType)what x:(float)x y:(float)y {
+    NSEvent *e = [NSEvent mouseEventWithType:what location:NSMakePoint(x, view.bounds.size.height - y) modifierFlags:0 timestamp:now() windowNumber:win.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]; // straight to the view: a hidden window passes nothing on
+    if (what == NSEventTypeLeftMouseDown) [view mouseDown:e]; else if (what == NSEventTypeLeftMouseUp) [view mouseUp:e]; else if (what == NSEventTypeLeftMouseDragged) [view mouseDragged:e]; else [view mouseMoved:e];
+}
 - (void)click:(float)x y:(float)y { [self mouse:NSEventTypeMouseMoved x:x y:y]; [self mouse:NSEventTypeLeftMouseDown x:x y:y]; [self mouse:NSEventTypeLeftMouseUp x:x y:y]; }
-- (void)key:(unsigned short)code down:(BOOL)d { [win sendEvent:[NSEvent keyEventWithType:d ? NSEventTypeKeyDown : NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0 timestamp:now() windowNumber:win.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code]]; }
+- (void)key:(unsigned short)code down:(BOOL)d { NSEvent *e = [NSEvent keyEventWithType:d ? NSEventTypeKeyDown : NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0 timestamp:now() windowNumber:win.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code]; if (d) [view keyDown:e]; else [view keyUp:e]; }
 - (void)press:(unsigned short)code { [self key:code down:YES]; [self key:code down:NO]; }
 - (void)drive:(double)t {
     static Pose a; static float x, y, tool_x, tool_y; static int tries, part; static uint32_t kind; static uint64_t dug; Ui *u = &st->ui; const Pose *c = &st->world.cam.now; const float W = view.bounds.size.width, H = view.bounds.size.height, k = fminf(H / 800, W / 1180);
     #define EXPECT(ok, what) do { int o_ = (ok); printf("%s %s\n", o_ ? "ok  " : "FAIL", what); failed += !o_; } while (0)
     #define DUG (st->world.dug[0] + st->world.dug[1] + st->world.dug[2] + st->world.dug[3] + st->world.dug[4])
-    if (!step_at) step_at = t + 4; if (t < step_at) return; step_at = t + .9; tool_x = W / 2 + (st->world.play.made ? 52 * k : 0); tool_y = H - 78 * k;
+    if (!step_at) step_at = t + 4; if (t < step_at) return; step_at = t + .9; tool_x = W / 2 - (st->world.play.made ? 0 : 52 * k); tool_y = H - 78 * k;
     if (step == 11 && st->world.play.made && part < 11) { // the country: a first round of your money, with real clicks
         const Play *p = &st->world.play; const float tray = tool_y - 138 * k;
         switch (part++) {
@@ -349,10 +387,10 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
             case 2: EXPECT(p->speed == 2, "F makes the days go faster"); [self press:3]; break;
             case 3: EXPECT(p->speed == 4, "F again: faster still"); [self press:11]; break;
             case 4: EXPECT(u->tool == TOOL_BUILD, "B opens Build"); [self click:W / 2 - 384 * k y:tray]; step_at = t + 2.5; break;
-            case 5: EXPECT(u->plan == PLAN_CANNERY && u->spots > 0, "Cannery shows good places"); tries = 0; break;
+            case 5: EXPECT(u->plan == PLAN_CANNERY && u->spots > 0, "Fish factory shows good places"); tries = 0; break;
             case 6: if (tries && u->reach && !u->ghost_why) { [self click:x y:y]; step_at = t + 1.2; tries = 0; break; } // look for a free place under the pointer
-                if (tries >= 60) { EXPECT(0, "a place for a cannery"); step = 99; break; } x = W * (.2f + .12f * (tries % 6)); y = H * (.25f + .045f * (tries / 6)); tries++; [self mouse:NSEventTypeMouseMoved x:x y:y]; part--; step_at = t + .1; break;
-            case 7: EXPECT(p->works[0].on && u->plan == PLAN_ROAD, "a click places the cannery and goes on with its road"); break;
+                if (tries >= 60) { EXPECT(0, "a place for a fish factory"); step = 99; break; } x = W * (.2f + .12f * (tries % 6)); y = H * (.25f + .045f * (tries / 6)); tries++; [self mouse:NSEventTypeMouseMoved x:x y:y]; part--; step_at = t + .1; break;
+            case 7: EXPECT(p->works[0].on && u->plan == PLAN_ROAD, "a click places the fish factory and goes on with its road"); break;
             case 8: if (p->works[0].linked) { EXPECT(1, "a click draws the road and the lorry can go"); break; }
                 if (tries >= 90) { EXPECT(0, "a click draws the road and the lorry can go"); step = 99; break; } if (tries && u->way.n && !u->way_why && u->way.joined) { [self click:x y:y]; step_at = t + .5; tries++; x = -1; part--; break; }
                 x = W * (.2f + .12f * (tries % 6)); y = H * (.25f + .045f * (tries / 6 % 10)); tries++; [self mouse:NSEventTypeMouseMoved x:x y:y]; part--; step_at = t + .1; break;
@@ -369,8 +407,8 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
         case 4: EXPECT(fabsf(c->yaw - a.yaw) > .1f, "right-dragging turns"); a = *c; [self key:13 down:YES]; break;
         case 5: [self key:13 down:NO]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "W moves over the island"); [self press:18]; break;
         case 6: EXPECT(u->tool == TOOL_SURVEY, "1 opens the survey"); [self press:53]; break;
-        case 7: EXPECT(u->tool == TOOL_NONE, "Esc closes it"); [self click:tool_x - 104 * k y:tool_y]; break;
-        case 8: EXPECT(u->tool == TOOL_SURVEY, "clicking Survey opens it"); [self click:tool_x - 104 * k y:tool_y]; break;
+        case 7: EXPECT(u->tool == TOOL_NONE, "Esc closes it"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, 40, 90); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } [self click:tool_x - 104 * k y:tool_y]; break;
+        case 8: EXPECT(u->tool == TOOL_SURVEY, "clicking Survey opens it"); EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "two fingers move the island"); [self click:tool_x - 104 * k y:tool_y]; break;
         case 9: EXPECT(u->tool == TOOL_NONE, "clicking it again closes it"); [self press:4]; break;
         case 10: EXPECT(u->hidden == 1, "H hides the menus"); [self press:4]; break;
         case 11: EXPECT(u->hidden == 0 && (!st->world.play.made || st->world.play.speed == 1), "back at normal speed"); [self click:tool_x + 104 * k y:tool_y]; step_at = t + 1.5; break;
@@ -385,6 +423,7 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
         case 19: [self mouse:NSEventTypeLeftMouseUp x:W / 2 y:H / 2]; EXPECT(DUG > dug || st->note, "holding click digs, or says why not"); [self press:48]; step_at = t + 3; break;
         case 20: EXPECT(above() && c->foot < .05f && !captured, "Tab goes back up"); [self press:50]; break;
         case 21: EXPECT(numbers == 1, "the key above Tab shows the speed"); break;
+        case 22: EXPECT(!win.isVisible && !NSApp.isActive, "the test stayed off your screen"); break;
         default: printf("drive: %d failed\n", failed); if (rec) fclose(rec); rec = NULL; exit(failed != 0);
     }
 }
@@ -404,7 +443,7 @@ static void save_png(id<MTLTexture> t, NSString *path) {
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
 }
 // Pictures for checking the look. Places are metres forward and to the right of something every world has.
-enum { SHOW_TITLE = TOOL_BUILD + 1, SHOW_SONAR, SHOW_PLACE, SHOW_DRAW, SHOW_ASK };
+enum { SHOW_TITLE = TOOL_BUILD + 1, SHOW_SONAR, SHOW_PLACE, SHOW_DRAW, SHOW_ASK, SHOW_GLOBE = 32 }; // SHOW_GLOBE: the Earth. Then side and in are where, dist is how far, tilt which look
 enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP, BY_ORE, BY_HALL, BY_VILLAGE, BY_WORKS, BY_BOAT, BY_DOOR };
 static const struct { const char *name; int foot, by; float in, side, yaw, tilt, dist; int show, dig; } SHOTS[] = {
     {"above", 0, BY_HARBOUR, 0, 0, 0, 0, 0}, {"town", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 150}, {"bay", 0, BY_HARBOUR, 40, 0, .5f, .20f, 420}, {"port", 0, BY_PORT, 10, 0, -.6f, .42f, 190}, {"quay", 1, BY_PORT, 4.5f, -60, 1.35f, .06f, 0}, {"mine", 0, BY_MINE, 18, 0, .5f, .48f, 120},
@@ -415,7 +454,7 @@ static const struct { const char *name; int foot, by; float in, side, yaw, tilt,
     {"alley", 0, BY_HALL, 62, 6, .4f, .22f, 26}, {"house", 0, BY_HALL, 45, -40, 2.4f, .25f, 30}, {"mosque", 0, BY_HALL, 120, -40, 1.0f, .35f, 45}, {"village", 0, BY_VILLAGE, 0, 0, .6f, .42f, 48}, {"lane", 0, BY_VILLAGE, 8, 6, 2.6f, .25f, 24},
     {"works", 0, BY_WORKS, 0, 0, .5f, .42f, 85}, {"yard", 0, BY_WORKS, -8, 0, -.4f, .24f, 48}, {"boat", 0, BY_BOAT, 0, 0, 2.3f, .22f, 34}, {"berth", 0, BY_PORT, 14, 26, -.5f, .34f, 80}, {"dock", 0, BY_PORT, 10, 6, .7f, .40f, 95}, {"trade", 0, BY_PORT, 150, 60, .35f, .62f, 460},
     {"home", 0, BY_PORT, 20, 0, .5f, .46f, 260}, {"build", 0, BY_PORT, 20, 0, .5f, .46f, 260, TOOL_BUILD}, {"place", 0, BY_PORT, 188, -199, .5f, .72f, 230, SHOW_PLACE}, {"draw", 0, BY_WORKS, -20, 0, .5f, .80f, 230, SHOW_DRAW}, {"ask", 0, BY_PORT, 20, 0, .5f, .46f, 260, SHOW_ASK},
-    {"title", 0, 0, 0, 0, 0, 0, 0, SHOW_TITLE}, {"sonar", 0, 0, 0, 0, 0, 0, 0, SHOW_SONAR}, {"survey", 0, 0, 0, 0, 0, 0, 0, TOOL_SURVEY}, {"chart", 0, BY_MIDDLE, 0, 0, .2f, .9f, 1500, TOOL_SURVEY}, {"land", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 220, TOOL_WALK}, {"islands", 0, 0, 0, 0, 0, 0, 0, TOOL_WORLDS}, {"tunnel", 1, BY_ORE, 0, 0, 0, -.42f, 0, 0, 24}};
+    {"title", 0, 0, 0, 0, 0, 0, 0, SHOW_TITLE}, {"sonar", 0, 0, 0, 0, 0, 0, 0, SHOW_SONAR}, {"survey", 0, 0, 0, 0, 0, 0, 0, TOOL_SURVEY}, {"chart", 0, BY_MIDDLE, 0, 0, .2f, .9f, 1500, TOOL_SURVEY}, {"land", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 220, TOOL_WALK}, {"islands", 0, 0, 0, 0, 0, 0, 0, TOOL_WORLDS}, {"globe", 0, 0, -4, 38, 0, 0, 2.2f, SHOW_GLOBE}, {"gcountries", 0, 0, -4, 38, 0, 1, 2.2f, SHOW_GLOBE}, {"gores", 0, 0, 8, 38, 0, 2, 2.2f, SHOW_GLOBE}, {"gchart", 0, 0, -4, 38, 0, 3, 2.2f, SHOW_GLOBE}, {"gflat", 0, 0, 11.5f, 11, 0, 0, 4.35f, SHOW_GLOBE + 1}, {"gflat1", 0, 0, 11.5f, 11, 0, 1, 4.35f, SHOW_GLOBE + 1}, {"gflat2", 0, 0, 11.5f, 11, 0, 2, 4.35f, SHOW_GLOBE + 1}, {"gflat3", 0, 0, 11.5f, 11, 0, 3, 4.35f, SHOW_GLOBE + 1}, {"gopening", 0, 0, 5, 24, 0, 0, 3.0f, SHOW_GLOBE + 2}, {"gnear", 0, 0, -5, 42, 0, 0, .8f, SHOW_GLOBE}, {"ghome", 0, 0, -6, 42.3f, 0, 0, .2f, SHOW_GLOBE}, {"geurope", 0, 0, 47, 12, 0, 0, .55f, SHOW_GLOBE}, {"gasia", 0, 0, 25, 100, 0, 0, 1.3f, SHOW_GLOBE}, {"tunnel", 1, BY_ORE, 0, 0, 0, -.42f, 0, 0, 24}};
 static void by(int what, float *x, float *z, float *fx, float *fz) { // the place, and which way is forward
     const Site *q = &st->site; const Town *t = &st->town; const Yard *y = what == BY_PORT ? &t->port : &t->mine; *x = q->harbour[0]; *z = q->harbour[1]; *fx = q->inland[0]; *fz = q->inland[1];
     #define UP(x, z) st->h[(int)(((z) + WORLD / 2) / CELL)][(int)(((x) + WORLD / 2) / CELL)]
@@ -458,6 +497,7 @@ static void shots(NSString *dir, const char *only, id<MTLTexture> t, const char 
         else { Cam *c = &st->world.cam; c->mode = CAM_ABOVE; c->goal = (Pose){.at = {x, 0, z}, .yaw = yaw, .tilt = SHOTS[i].tilt, .dist = SHOTS[i].dist}; c->now = c->prev = c->goal; Input none = {0}; for (int k = 0; k < 240; k++) game->tick(st, &none); }
         st->ui = (Ui){.open = show == SHOW_TITLE ? 1.4f : 99, .survey = show == TOOL_SURVEY, .tool = show == SHOW_SONAR ? TOOL_SURVEY : show == SHOW_PLACE || show == SHOW_DRAW ? TOOL_BUILD : show <= TOOL_BUILD ? show : 0, .plan = show == SHOW_PLACE ? PLAN_CANNERY : show == SHOW_DRAW ? PLAN_ROAD : 0, .works = WORKS + 1, .build = show == TOOL_BUILD || show == SHOW_PLACE || show == SHOW_DRAW, .shown_cash = st->world.play.cash / 100.f, .kind = (st->world.kind + 2) % LANDS, .seed = 7}; memcpy(st->ui.from, (float[2]){st->world.cam.now.at[0], st->world.cam.now.at[2]}, sizeof st->ui.from); st->ui.reach = show == TOOL_SURVEY ? 4000 : show == SHOW_SONAR ? 60 : 0;
         const int asked = st->world.play.asked; if (show == SHOW_ASK) st->world.play.asked = 1; if (show == SHOW_DRAW) { const Works *w_ = &st->world.play.works[0]; st->ui.ghost[0] = w_->x + sinf(w_->turn) * 42; st->ui.ghost[1] = w_->z - cosf(w_->turn) * 42; }
+        if (show >= SHOW_GLOBE) { Globe *g = &st->globe; g->now = g->prev = g->goal = (GlobePose){SHOTS[i].side * .0174533f, SHOTS[i].in * .0174533f, SHOTS[i].dist}; g->mix = g->mix_prev = 1; g->on = 1; g->hover = 255; g->u.look = g->u.was = SHOTS[i].tilt; g->view = (uint32_t)SHOTS[i].tilt; g->u.wave = 4; g->flat = show > SHOW_GLOBE; g->opened = g->opened_prev = show == SHOW_GLOBE ? 0 : show == SHOW_GLOBE + 1 ? 1 : .5f; } else st->globe.mix = st->globe.mix_prev = st->globe.on = 0;
         face = (Face){.w = t.width / 2.f, .h = t.height / 2.f, .x = show == TOOL_WALK ? t.width * .3f : show == SHOW_PLACE ? t.width * .25f : show == SHOW_DRAW ? t.width * .46f : -99, .y = t.height * (show == SHOW_DRAW ? .40f : .24f), .dt = show == TOOL_WORLDS ? .1f : 1 / 60.f}; double w, g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (best %.2f), %uk triangles", prefix, SHOTS[i].name, g, w, tris / 1000); float low[2], where[2][2]; readable(t, low, where); for (int b = 0; b < 2; b++) if (low[b] < 99) printf(", %s letters %.1f:1 at %.0f,%.0f", b ? "big" : "small", low[b], where[b][0], where[b][1]); putchar(10); st->world.play.asked = (uint8_t)asked; }
 }
 
@@ -479,6 +519,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     const char *mode = argc > 1 ? argv[1] : "", *arg = argc > 2 ? argv[2] : ""; setvbuf(stdout, NULL, _IOLBF, 0);
     dev = MTLCreateSystemDefaultDevice(); queue = [dev newCommandQueue]; inflight = dispatch_semaphore_create(2);
     verts = [dev newBufferWithLength:(NSUInteger)VCAP * sizeof(Vtx) options:MTLResourceStorageModeShared]; ixs = [dev newBufferWithLength:(NSUInteger)ICAP * 4 options:MTLResourceStorageModeShared]; mesh.v = verts.contents; mesh.ix = ixs.contents;
+    ballv = [dev newBufferWithLength:(NSUInteger)GLOBE_VCAP * sizeof(GlobeVtx) options:MTLResourceStorageModeShared]; balli = [dev newBufferWithLength:(NSUInteger)GLOBE_ICAP * 4 options:MTLResourceStorageModeShared]; ball.v = ballv.contents; ball.ix = balli.contents; for (int i = 0; i < 3; i++) toybuf[i] = [dev newBufferWithLength:GLOBE_TOYS * sizeof(GlobeToy) options:MTLResourceStorageModeShared];
     statebuf = [dev newBufferWithLength:st_cap options:MTLResourceStorageModeShared]; st = statebuf.contents; // the graphics chip reads the land and the copies straight from the game's memory
     for (int i = 0; i < 3; i++) lists[i] = [dev newBufferWithLength:(NSUInteger)LIST * 4 options:MTLResourceStorageModeShared], quads[i] = [dev newBufferWithLength:QUADS * sizeof(Quad) options:MTLResourceStorageModeShared]; type = malloc(sizeof *type);
     { // The land's triangles at each level of detail, with a flap around the edge that hides cracks between levels.
@@ -490,7 +531,7 @@ int main(int argc, char **argv) { @autoreleasepool {
             land_lod[l].count = n - land_lod[l].first; }
         landix = [dev newBufferWithBytes:ix length:n * 2 options:MTLResourceStorageModeShared]; }
     MTLDepthStencilDescriptor *dd = [MTLDepthStencilDescriptor new]; dd.depthCompareFunction = MTLCompareFunctionGreater; dd.depthWriteEnabled = YES; ds_on = [dev newDepthStencilStateWithDescriptor:dd];
-    dd.depthWriteEnabled = NO; dd.depthCompareFunction = MTLCompareFunctionGreaterEqual; ds_sky = [dev newDepthStencilStateWithDescriptor:dd]; dd.depthWriteEnabled = YES; dd.depthCompareFunction = MTLCompareFunctionLess; ds_shadow = [dev newDepthStencilStateWithDescriptor:dd];
+    dd.depthWriteEnabled = NO; dd.depthCompareFunction = MTLCompareFunctionGreaterEqual; ds_sky = [dev newDepthStencilStateWithDescriptor:dd]; dd.depthWriteEnabled = YES; dd.depthCompareFunction = MTLCompareFunctionLess; ds_shadow = [dev newDepthStencilStateWithDescriptor:dd]; dd.depthCompareFunction = MTLCompareFunctionAlways; ds_all = [dev newDepthStencilStateWithDescriptor:dd];
     sm_near = target(MTLPixelFormatDepth16Unorm, 2048, 2048, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); sm_far = target(MTLPixelFormatDepth16Unorm, 4096, 4096, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
     if (!load_shaders() || !load_game()) return 1;
     t_src = newest_src();
@@ -528,7 +569,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     if (!strcmp(mode, "--bench")) { run_for = *arg ? atof(arg) : 30; samples = malloc(4 << 20); }
     else record();
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
-    NSApplication *a = NSApplication.sharedApplication; a.activationPolicy = NSApplicationActivationPolicyRegular; app = [App new]; a.delegate = app;
+    NSApplication *a = NSApplication.sharedApplication; a.activationPolicy = driving ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular; app = [App new]; a.delegate = app;
     NSMenu *bar = [NSMenu new], *sub = [NSMenu new]; NSMenuItem *it = [NSMenuItem new]; [bar addItem:it]; it.submenu = sub; [sub addItemWithTitle:@"Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"]; [sub addItemWithTitle:@"Quit Foundry" action:@selector(terminate:) keyEquivalent:@"q"]; a.mainMenu = bar;
     [a run];
 } return 0; }
