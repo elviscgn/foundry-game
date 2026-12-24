@@ -1,8 +1,59 @@
-# Foundry
+<p align="center"><img src="docs/banner.jpg" alt="Foundry: take the poorest country on Earth to number 1" width="100%"></p>
 
-Start poor on Zanzibar, end up running the world. C and Metal, built for one M1 Mac.
+You run **Zanzibar**, the poorest of 48 countries. You have $46,000, one fishing boat and 7,330 people to feed. Build a fishery, sell canned fish to the world, and climb the ranking one country at a time.
 
-Run it: `./play` (an Apple silicon Mac with Xcode's command line tools). The first start fetches the two fonts from Fontshare, because their licence does not allow sharing the files here.
+The other 47 don't wait for you. They trade, get rich, go broke and fight wars over what's in the ground.
+
+## How you make money
+
+<img src="docs/money.svg" alt="Boats catch fish, your people eat first, the fishery cans the rest, trucks carry the cans to the port, and ships buy them" width="100%">
+
+You build it, and it runs itself. If something is holding you up, that step turns red and says why.
+
+<img src="docs/trade.gif" alt="The port at work: trucks carry cans while a ship comes in" width="100%">
+
+## Zoom out from your port to the whole Earth
+
+<img src="docs/earth.gif" alt="Zooming out from the port of Zanzibar until the whole Earth is in view" width="100%">
+
+It's one map. No loading, no separate world screen.
+
+| Countries | Minerals |
+|---|---|
+| <img src="docs/countries.jpg" alt="The Earth coloured by country"> | <img src="docs/minerals.jpg" alt="Iron, copper and fuel as crystals on a dark Earth"> |
+| **Blueprint** | **Flat map** |
+| <img src="docs/blueprint.jpg" alt="The Earth drawn as a blueprint"> | <img src="docs/flat.jpg" alt="The whole world as a flat map"> |
+
+## Climb from 48th
+
+<img src="docs/ranking.jpg" alt="The ranking: GDP per person of all 48 countries, with a graph" width="100%">
+
+## Play it
+
+You need a Mac with Apple silicon and Xcode's command line tools.
+
+```sh
+git clone https://github.com/elviscgn/foundry-game.git
+cd foundry-game
+make app
+```
+
+That puts **Foundry** in the Applications folder of your home folder. Click it like any other app. To start it from the terminal instead, use `./play`.
+
+| Touchpad and keys | |
+|---|---|
+| Two fingers, or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> | Move (<kbd>Shift</kbd> is faster) |
+| Pinch | Zoom, all the way out to the Earth |
+| Twist, or <kbd>Q</kbd> <kbd>E</kbd> | Turn |
+| <kbd>Option</kbd> and two fingers | Tilt |
+| <kbd>B</kbd> | Build |
+| <kbd>R</kbd> | Ranking |
+| <kbd>M</kbd> | Earth, and back home |
+| <kbd>P</kbd> and <kbd>F</kbd> | Pause, and make the days go faster |
+| <kbd>Tab</kbd> | Drop down and walk around your island |
+| <kbd>Esc</kbd> | Menu |
+
+<details><summary><b>All the controls</b></summary>
 
 **From above**
 
@@ -16,7 +67,7 @@ Run it: `./play` (an Apple silicon Mac with Xcode's command line tools). The fir
 | With a mouse: wheel, right-drag | Zoom, turn and tilt |
 | Tab | Drop in where the cursor points, and back up again |
 | M | The Earth: 1 Earth, 2 Countries, 3 Minerals, 4 Blueprint, 5 Flat map. M again goes home |
-| B | Build: fish factories, roads, lorries, boats, wheat (Zanzibar) |
+| B | Build: fisheries, roads, fishing boats, a crane (Zanzibar) |
 | P, F | Stop the days, or make them go 2 or 4 times faster |
 | 1 | Survey: see the ore underground |
 | 2 | Walk: click where you want to land |
@@ -40,18 +91,12 @@ Run it: `./play` (an Apple silicon Mac with Xcode's command line tools). The fir
 
 Cmd-F is full screen, Cmd-Q quits.
 
-- Edit anything in `src/` except `host.m`, or anything in `shaders/`, while it runs and it changes live.
-- Every island saves itself to `saves/` every 20 seconds and when you quit, and the last one you played opens next time. `./build/foundry --world 2 7` opens Volcano number 7.
-- `make test`: tests with memory checkers on, four parts at a time. One part: `./build/test menus FROM TO` (or `play`, `build`, `foot`, `dig`, `camera`, `worlds KIND HOW_MANY`). The simulation has its own: `./build/country books` (or `loops`, `routes`, `siren`, `bombs`, `same STEPS`).
-- `tools/market.c`: a pretend economy for trying out price rules; how to run it is at the top of the file.
-- `tools/world.c`: ten pretend countries that trade and fight over the 15 items, to test price rules and judge every item; run it the same way. Add `-DREAL` for the game's own 48 countries.
-- `src/countries.h`: the 48 countries: size, skills, what is in the ground, provinces.
-- `make speed`: the simulation speed test, with a race between C, NEON and assembly. `./build/speed race` for only the race. Keep the Mac quiet while it runs, and compare only runs in the same power mode.
-- `./build/foundry --drive`: the game plays itself with real clicks and checks what they did, in a window that never shows, so you can keep working. Only `--bench` needs a window on top of everything: run it only when nobody is using the Mac.
-- `./build/foundry --shots`: pictures into `build/shots`, with drawing time and how readable the letters are. `--shots folder kind seed above,port 1280x800` for some of them; a number after that lets a pretend player (`src/pilot.c`) play so many minutes first. `--bench 30`: smoothness. `--drive`: the game plays itself with real clicks and keys and checks what they did (opens a window for about 80 seconds, and works behind other windows). `--replay build/previous.rec`: re-run a past session.
+</details>
 
-**Map data.** `assets/zanzibar.bin` is made by `tools/zanzibar.c` from two free maps:
-- Heights: Copernicus DEM GLO-30. © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.
-- Land cover: ESA WorldCover 2021 v200, CC BY 4.0. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
+## Under the hood
 
-`assets/earth.bin` is made by `tools/earth.c`: borders and sea routes descend from Natural Earth (public domain), heights are NOAA's ETOPO1 (Amante and Eakins, 2009), and mineral shares come from the U.S. Geological Survey's Mineral Commodity Summaries 2025 (fuel and uranium are estimates). The coast of home is cut from the same ESA WorldCover map as above.
+Written from scratch in C, with Metal for the graphics and no game engine. The code reloads while you play, and the same game played twice gives exactly the same result.
+
+- [How to work on it](docs/DEVELOPING.md)
+- [How the game is meant to work](DESIGN.md)
+- [Where the map data comes from](docs/CREDITS.md)
