@@ -60,6 +60,71 @@ Agreed on 24 December 2026, after looking at Offworld Trading Company, Victoria 
 - What people want changes as they get richer: food first, then clothes, then electronics and cars.
 - Left out because another item does the job or nobody would keep buying it: medicine, furniture, plastics, wood, coal. Oil refining is the first one to add later.
 
+## The 48 countries
+Agreed on 24 December 2026: StateCraft's 34, with some giants split and more neighbours for Zanzibar. Size, skills, farmland, what is in the ground and the number of provinces are in `src/countries.h`, the only place that says them.
+
+**Africa**
+- Zanzibar: you.
+- Mombasa: the rival port next door, after your ships.
+- Swahilia: the mainland across the water: wheat, cotton, workers.
+- Punt: the Horn. Home of the pirates.
+- Abyssinia: highland farms and a tough army.
+- Nubia: cotton on the Nile, often at war.
+- Misr: owns the canal to Europe.
+- Maghreb: fuel and iron close to Europe.
+- Sahelia: huge, dry and unstable. Cotton.
+- Guinea: West Africa's oil coast, and a lot of people.
+- Congo: copper giant everyone fights over.
+- Angola: oil on the Atlantic.
+- Zambezia: copper and gas, your closest big source.
+- Kalaharia: quiet and empty, some copper.
+- Azania: Africa's industrial power: steel and guns.
+- Madagascar: your big island neighbour: cotton and fish.
+
+**Asia**
+- Oman: once ruled Zanzibar and wants it back.
+- Arabia: the fuel king.
+- Persiara: fuel, drones and grudges.
+- Anatolia: sells arms to both sides.
+- Indus: cotton and wheat. Hindustan's rival.
+- Hindustan: giant market, cheap clothes, iron.
+- Lanka: a small poor island like you, after the same clothes buyers.
+- Turkestan: fuel, copper and cotton, far from any ocean.
+- Siberia: endless raw materials and a big army.
+- Eastasia: the world's factory.
+- Goryeo: steel, ships and electronics, with almost nothing in the ground.
+- Nippon: rich, few resources, best cars.
+- Mekong: cheap workers, your clothes rival.
+- Malacca: what you want to become: a port living off trade.
+- Nusantara: islands with copper and some fuel.
+- Luzonia: your fishing rival.
+
+**Europe**
+- Albiora: old sea power.
+- Iberonne: big buyer of food and clothes.
+- Rhenmark: best machines. Copper.
+- Etruria: cars and clothes.
+- Nordmark: fuel, iron, copper and fish.
+- Danubria: wheat and iron.
+
+**Americas**
+- Laurentia: the superpower. Sells jets.
+- Cascadia: electronics.
+- Borealia: cold and empty, full of oil.
+- Meso-Cariba: copper, cars and cheap labour.
+- Cariba: small islands, smugglers.
+- Andesia: the copper king.
+- Amazonia: oil, iron and farmland.
+- Pampasia: wheat.
+
+**Oceania**
+- Australis: the iron king, and wheat for everyone.
+- Moanara: far islands living off fish.
+
+- **Few provinces: 150 in all.** 1 for a tiny country, 2 or 3 for most, 6 for a giant. StateCraft had 1,418, about 42 a country, and that made everything slow and fiddly.
+- **What is in the ground follows the real world** (U.S. Geological Survey; oil and gas from StateCraft's rough estimates). 30 countries have fuel, 31 iron, 29 copper. The order is real, but the gaps are softened: the game uses the square root of the real share.
+- **Tested with exactly these 48** (`tools/world.c` with `-DREAL`, 12 random futures, 22 years counted, four wars at a time, nobody playing): 93% have work, 0.7% hungry days (worst future 0.9%), prices +2.7% a year. Zanzibar: 94% have work, 3.4% hungry days, 5.8% growth, and it climbs from 48th to 45th by itself. With the exact real gaps there are twice as many hungry days (1.6%, Zanzibar 8.4%) and fuel jumps by 12% in its worst month instead of 2%, because Arabia has a third of all fuel and Australis a third of all iron.
+
 ## War
 - **Always a war somewhere,** two to four at a time and mostly small, not always yours. Pirates, blockades and border fights never stop. You can stay out, sell to one side, sell to both, or join.
 - **Wars have reasons:** a country short of something its neighbour has, a pile of weapons next to someone weak, an old grudge. They end when a side is beaten, runs out or is worn out.
