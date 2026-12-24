@@ -1,0 +1,42 @@
+// Your place in the world: how rich each person is, in all 48 countries, and how that changed. You are the red line.
+#include "pen.h"
+#include "countries.h"
+
+const char *nth(char out[16], int n) { snprintf(out, 16, "%d%s", n, n % 100 / 10 == 1 ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th"); return out; }
+static void line(Pen *p, float x0, float y0, float x1, float y1, float thick, uint32_t rgb, float alpha) { Quad *q = quad(p, Q_LINE, fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1), rgb, alpha); q->p = thick / 2; q->q = (x1 - x0) * (y1 - y0) < 0 ? -1 : 1; }
+static float nice(float x) { const float ten = powf(10, floorf(log10f(fmaxf(x, 1e-3f)))), r = x / ten; return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5f ? 2.5f : r <= 5 ? 5 : 10) * ten; } // the next round number up
+enum { SHOWN = 8 };
+typedef struct { int who; float x, y, to; } End; // where a line ends, and where its name goes
+
+static void chart(Pen *p, float x0, float y0, float x1, float y1, const int *who, int n, int hot) { // who: the countries to draw, you last so that nobody covers you
+    const State *s = p->s; const Past *q = &s->world.earth.past; Ui *u = p->u; const float k = p->k, now = (float)s->world.play.tick / DAY, from = q->day[0]; char m[24], t[24]; if (q->n < 2) return;
+    float most = 0; for (int i = 0; i < n; i++) { for (uint32_t j = 0; j < q->n; j++) most = fmaxf(most, q->of[who[i]][j]); most = fmaxf(most, world_gdp(s, who[i])); }
+    if (u->most <= 0 || u->worlds > 9) u->most = most * 1.08f; ease(&u->most, most * 1.08f, 9, p->f->dt); const float top = u->most, step = nice(top / 4.2f), sx = (x1 - x0) / fmaxf(now - from, 1), sy = (y1 - y0) / top;
+    for (float v = 0; v <= top; v += step) { const float y = y1 - v * sy; if (y < y0 - 1) break; round_box(p, x0, y - .5f * k, x1, y + .5f * k, 0, 0, WHITE, v > 0 ? .16f : .45f); say(p, F_TEXT, 14, x0 - 10 * k, y + 5 * k, RIGHT, WHITE, .85f, "$%s", commas(m, v)); }
+    const float mine = x0 - from * sx; round_box(p, mine - .5f * k, y0, mine + .5f * k, y1, 0, 0, WHITE, .4f); { const float w = wide(p, F_TEXT, 14, "You take over"); say(p, F_TEXT, 14, clampf(mine - w / 2, x0, x1 - w), y1 + 23 * k, LEFT, WHITE, .95f, "You take over"); } if (now * sx > 130 * k) say(p, F_TEXT, 14, x1, y1 + 23 * k, RIGHT, WHITE, .95f, "Today, day %d", (int)now + 1);
+    const Face *f = p->f; int at = -1; if (p->a > .5f && f->x > x0 && f->x < x1 + 8 * k && f->y > y0 && f->y < y1) { float near = 1e9f; for (uint32_t j = 0; j < q->n; j++) { const float d = fabsf(x0 + (q->day[j] - from) * sx - f->x); if (d < near) near = d, at = (int)j; } if (fabsf(x1 - f->x) < near) at = -1; }
+    if (at >= 0) { const float x = x0 + (q->day[at] - from) * sx; round_box(p, x - .5f * k, y0, x + .5f * k, y1, 0, 0, WHITE, .7f); const int d = (int)lroundf(q->day[at]); if (d < 0) snprintf(t, sizeof t, "%d days before", -d); else snprintf(t, sizeof t, "Day %d", d + 1); say(p, F_BOLD, 15, clampf(x, x0 + 60 * k, x1 - 60 * k), y0 - 12 * k, MIDDLE, WHITE, 1, "%s", t); }
+    End e[SHOWN]; for (int i = 0; i < n; i++) { const int c = who[i]; const uint32_t rgb = !c ? RED : c == hot ? WHITE : hot > 0 ? 0x7f9cb0 : 0xc9d8e2; const float thick = (c == hot || !c ? 3.4f : 2) * k; float px = 0, py = 0; int on = 0; const float *v = q->of[c]; // solid: where two pieces of a see-through line meet, you would see a dot
+        for (uint32_t j = 0; j <= q->n; j++) { const int last = j == q->n; const float x = last ? x1 : x0 + (q->day[j] - from) * sx, y = y1 - (last ? world_gdp(s, c) : v[j]) * sy; if (on && x - px < .5f && !last) continue; if (on) line(p, px, py, x, y, thick, rgb, 1); px = x; py = y; on = 1; }
+        const float dx = at >= 0 ? x0 + (q->day[at] - from) * sx : x1, dy = y1 - (at >= 0 ? v[at] : world_gdp(s, c)) * sy; disc(p, dx, dy, 6.5f * k, 0, NAVY, 1); disc(p, dx, dy, 4.5f * k, 0, rgb, 1); e[i] = (End){c, x1, y1 - world_gdp(s, c) * sy, 0}; e[i].to = e[i].y; }
+    for (int i = 1; i < n; i++) for (int j = i; j > 0 && e[j].y < e[j - 1].y; j--) { const End o = e[j]; e[j] = e[j - 1]; e[j - 1] = o; } // names from top to bottom, never on top of each other
+    const float gap = 38 * k; for (int r = 0; r < 60; r++) for (int i = 0; i < n; i++) { if (i + 1 < n && e[i + 1].to - e[i].to < gap) { const float o = (gap - e[i + 1].to + e[i].to) / 2; e[i].to -= o; e[i + 1].to += o; } e[i].to = clampf(e[i].to, y0 + 6 * k + gap * (float)i, y1 - 4 * k - gap * (float)(n - 1 - i)); }
+    for (int i = 0; i < n; i++) { const int c = e[i].who; if (fabsf(e[i].to - e[i].y) > 3 * k) line(p, x1 + 7 * k, e[i].y, x1 + 17 * k, e[i].to, 1.2f * k, WHITE, .5f); const float x = x1 + 22 * k; say(p, F_BOLD, 15, x, e[i].to, LEFT, WHITE, 1, "%s", COUNTRY[c].name); say(p, F_TEXT, 14, x, e[i].to + 17 * k, LEFT, WHITE, .95f, "$%s", commas(m, at >= 0 ? q->of[c][at] : world_gdp(s, c))); if (!c) disc(p, x + wide(p, F_BOLD, 15, COUNTRY[c].name) + 11 * k, e[i].to - 5 * k, 4 * k, 0, RED, 1); }
+}
+void rank(void *pen, float in) {
+    Pen *p = pen; const State *s = p->s; Ui *u = p->u; const Face *f = p->f; const float k = p->k, W = f->w, H = f->h, was = p->a; if (in < .01f || !s->world.play.made) { u->most = 0; return; }
+    p->a = 1; { Quad *q = quad(p, Q_BLUR, 0, 0, W, H, NAVY, in); q->p = 1; q->q = .35f; } p->a = in; const int live = u->tool == TOOL_RANK; if (live) p->d->hot |= HOT_COVER; if (in > .995f) p->d->hot |= HOT_STILL;
+    // Everybody, the richest first.
+    int by[NATIONS]; float has[NATIONS]; for (int i = 0; i < NATIONS; i++) { has[i] = world_gdp(s, i); int j = i; for (; j > 0 && has[by[j - 1]] < has[i]; j--) by[j] = by[j - 1]; by[j] = i; } int place = 0; while (by[place]) place++;
+    char m[24], o[16]; const float x = 62 * k; say(p, F_BIG, 56, x, 92 * k, LEFT, WHITE, 1, "%s of %d", nth(o, place + 1), NATIONS); char sub[160]; char m2[24]; if (place) snprintf(sub, sizeof sub, "Each of your people makes $%s a year. Next to pass: %s, $%s", commas(m, has[0]), COUNTRY[by[place - 1]].name, commas(m2, has[by[place - 1]])); else snprintf(sub, sizeof sub, "Each of your people makes $%s a year. Nobody on Earth is richer", commas(m, has[0])); say(p, F_TEXT, 16, x + 2 * k, 122 * k, LEFT, WHITE, .95f, "%s", sub);
+    // The list, in two columns. A click keeps a country in the graph.
+    const float lx = W - 500 * k, top = 178 * k, row = (H - top - 34 * k) / 24, wide_ = 214 * k; int hot = -1; for (int i = 0; i < NATIONS; i++) { const int c = by[i], col = i / 24; const float cx = lx + (float)col * (wide_ + 32 * k), y = top + ((float)(i % 24) + .5f) * row; const int over_ = live && over(p, cx - 6 * k, y - row / 2, cx + wide_ + 6 * k, y + row / 2 - .5f); if (over_) hot = c; const float g = warm(p, W_RANK + 3 + c, over_);
+        if (g > .01f || !c) round_box(p, cx - 8 * k, y - row / 2 + .5f * k, cx + wide_ + 8 * k, y + row / 2 - .5f * k, row / 2 - k, 0, c ? WHITE : RED, c ? .16f * g : 1); if (over_ && f->click && c) u->pick[c] ^= 1;
+        const float base = y + 5.2f * k; p->plain = !c; say(p, F_TEXT, 14, cx + 18 * k, base, RIGHT, WHITE, c ? .8f : 1, "%d", i + 1); say(p, c ? F_TEXT : F_BOLD, 15, cx + 30 * k, base, LEFT, WHITE, 1, "%s", COUNTRY[c].name); say(p, F_BOLD, 15, cx + wide_, base, RIGHT, WHITE, 1, "$%s", commas(m, has[c])); p->plain = 0; }
+    say(p, F_TEXT, 14, lx + 2 * wide_ + 32 * k, top - 14 * k, RIGHT, WHITE, .9f, "Click a country to keep it in the graph");
+    // The graph: the three just ahead of you, whoever you picked or point at, and you.
+    int who[SHOWN], n = 0; for (int i = 1; i < NATIONS && n < SHOWN - 2; i++) if (u->pick[i]) who[n++] = i; const int picked = n; for (int j = 1; j <= 3 && place - j >= 0 && n < SHOWN - 2; j++) { const int c = by[place - j]; if (!u->pick[c] && (picked < 3 || j == 1)) who[n++] = c; } if (!place) for (int j = 1; j <= 3 && n < SHOWN - 2; j++) if (!u->pick[by[j]]) who[n++] = by[j];
+    { int seen = hot <= 0; for (int i = 0; i < n; i++) seen |= who[i] == hot; if (!seen) who[n++] = hot; } who[n++] = 0; say(p, F_BIG, 22, x + 2 * k, top - 4 * k, LEFT, WHITE, 1, "GDP per person"); chart(p, x + 58 * k, top + 38 * k, lx - 158 * k, H - 74 * k, who, n, hot);
+    { const float bx = W - 58 * k, y = 62 * k; const int c = live && over(p, bx - 34 * k, y - 34 * k, bx + 34 * k, y + 52 * k); knob(p, bx, y, 23, I_CLOSE, 20, warm(p, W_RANK + 2, c), 0); say(p, F_BOLD, 15, bx, y + 45 * k, MIDDLE, WHITE, 1, "Close"); if (live && ((c && f->click) || f->key == KEY_ESC || f->key == KEY_RANK)) u->tool = TOOL_NONE; }
+    p->a = was;
+}

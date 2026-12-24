@@ -1,5 +1,6 @@
 // Your country's part of the menus: money, the day, what to do next, the news, what lies where, and building.
 #include "pen.h"
+#include "countries.h"
 
 enum { D_TRAY = W_DESK, D_GOAL = W_DESK + 10, D_PAUSE, D_FAST, D_ASK, D_WORKS = W_DESK + 18, D_BOAT = D_WORKS + 3 * WORKS, D_SHIP = D_BOAT + 3, D_SPOT = D_SHIP + 3 };
 enum { T_CANNERY, T_ROAD, T_LORRY, T_BOAT, T_BIGGER, T_CRANE, T_WHEAT, T_FISH, TRAY };
@@ -61,6 +62,7 @@ static int said(const Play *c, char s[120]) { // the last thing that happened, i
     case NEWS_ROAD: snprintf(s, 120, "%.0f metres of road built", how); return 0;
     case NEWS_POOR: snprintf(s, 120, "You need %s more for that", dollars(m, how)); return 1;
     case NEWS_FULL: snprintf(s, 120, how > 0 ? "That fishery has all the lorries it can use" : "Every berth in the harbour is taken"); return 1;
+    case NEWS_PASSED: { char o[16]; snprintf(s, 120, "You are richer than %s now: %s of %d", COUNTRY[(int)how % 100].name, nth(o, (int)how / 100), NATIONS); return 0; }
     case NEWS_CRANE: snprintf(s, 120, "The crane is ready. Ships load three times as fast"); return 0;
     }
     return 0;

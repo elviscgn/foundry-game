@@ -355,7 +355,7 @@ fragment float4 soft_f(S i [[stage_in]], texture2d<float> pic [[texture(0)]]) { 
 struct Quad { float4 box, tex; uint col, kind; float p, q; };
 struct U { float4 pos [[position]]; float2 at, uv; float2 half_ [[flat]]; float4 col [[flat]]; float p [[flat]], q [[flat]]; uint kind [[flat]]; };
 vertex U ui_v(uint id [[vertex_id]], uint n [[instance_id]], const device Quad *quad [[buffer(0)]], constant float4 &view [[buffer(1)]]) { // view: width and height in points, pixels in a point, 1 to leave out the letters
-    const device Quad &k = quad[n]; float2 c = float2(id & 1, id >> 1), grow = k.kind == Q_ROUND ? 1 : 0, p = mix(k.box.xy - grow, k.box.zw + grow, c); U o;
+    const device Quad &k = quad[n]; float2 c = float2(id & 1, id >> 1), grow = k.kind == Q_ROUND ? 1 : k.kind == Q_LINE ? k.p + 1 : 0, p = mix(k.box.xy - grow, k.box.zw + grow, c); U o;
     o.pos = float4(p.x / view.x * 2 - 1, 1 - p.y / view.y * 2, 0, 1); o.half_ = (k.box.zw - k.box.xy) / 2; o.at = p - (k.box.xy + k.box.zw) / 2; o.uv = mix(k.tex.xy, k.tex.zw, c) / (k.kind <= Q_GLOW ? float2(LETW, LETH) : float2(1));
     o.col = float4(hex(k.col), float(k.col >> 24) / 255); o.p = k.p; o.q = k.q; o.kind = k.kind; return o;
 }
@@ -375,6 +375,7 @@ fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float
         float m = 1 - (1 - min(1.0, i.q / max(mix(dot(mean, Y), most, 0.6) * now, 1e-3))) * e * e * (3 - 2 * e) * a; return float4(under.rgb * m + c * (1 - m), 1);
     }
     else if (i.kind == Q_ROUND) { float2 d = abs(i.at) - i.half_ + i.p; float s = (length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - i.p) * view.z; a *= i.q > 0 ? saturate(0.5 - max(s, -s - i.q * view.z)) : saturate(0.5 - s); }
+    else if (i.kind == Q_LINE) { const float2 e = i.half_ * float2(1, i.q), d = i.at + e; a *= saturate(0.5 - (length(d - 2 * e * saturate(dot(d, e) / max(2 * dot(e, e), 1e-6))) - i.p) * view.z); }
     else if (i.kind == Q_SHADE) { float t = saturate(0.5 - 0.5 * i.at.y / i.half_.y * i.p); return float4(under.rgb * mix(float3(1), c, a * t * t * (3 - 2 * t)), 1); } // like the sky higher up: deeper, not greyer
     else if (i.kind == Q_BLUR) { // the world out of focus, behind a page
         float2 n = float2(fog.get_width(), fog.get_height()), s0 = i.pos.xy / (view.xy * view.z) * n - 0.5, t = fract(s0), g = 1 - t, w0 = g * g * g / 6, w1 = 2.0 / 3 - t * t * (2 - t) / 2, w2 = 2.0 / 3 - g * g * (2 - g) / 2, w3 = t * t * t / 6, A = w0 + w1, B = w2 + w3, p = (floor(s0) - 0.5 + w1 / A) / n, q = (floor(s0) + 1.5 + w3 / B) / n;

@@ -83,17 +83,18 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     Ui *u = &s->ui; memset(did, 0, sizeof *did); Pen pen = {.s = s, .u = u, .t = t, .f = f, .v = v, .q = out, .d = did, .k = clampf(fminf(f->h / 800, f->w / 1180), .72f, 2), .a = 1, .slow = -1}, *p = &pen; const float k = p->k, W = f->w, H = f->h, dt = f->dt, foot = v->foot; char n[24];
     u->open += f->fade > 0 ? 0 : dt; if ((f->click || f->key) && u->open < 2.4f) u->open = 2.4f;
     if (f->front) { u->open = 0; front(p, 1); p->a = 1; quad(p, Q_ROUND, 0, 0, W, H, NAVY, 1 - ramp(.05f, .9f, f->since)); return; }
-    const int menu = u->tool >= TOOL_MENU; const float paused = ease(&u->warm[W_MENU], menu, 11, dt); const Face *const real = f; Face still = *f; if (menu) still.key = still.click = 0, still.x = still.y = -99, f = pen.f = &still; // behind the menu nothing hears you
+    const int menu = u->tool >= TOOL_MENU; const float paused = ease(&u->warm[W_MENU], menu, 11, dt), ranked = ease(&u->warm[W_RANK], u->tool == TOOL_RANK, 11, dt); const Face *const real = f; Face still = *f; const int page = menu || u->tool == TOOL_RANK; if (page) still.key = still.click = 0, still.x = still.y = -99, f = pen.f = &still; // behind the menu nothing hears you
     // Keys and what they switch.
     const uint32_t asked = f->key >= KEY_SURVEY && f->key <= KEY_WORLDS ? (uint32_t)(TOOL_SURVEY + f->key - KEY_SURVEY) : TOOL_NONE, before = u->tool;
     if (f->key == KEY_HIDE) u->hidden ^= 1;
     const int yours = s->world.play.made; // a country of your own, with money
     if (f->key == KEY_ESC && !v->globe) { if (u->tool == TOOL_BUILD && u->plan) u->plan = PLAN_NONE; else u->tool = u->tool == TOOL_NONE && u->open > 2.4f && !u->leave ? TOOL_MENU : TOOL_NONE; }
+    if (yours && f->key == KEY_RANK) u->tool = TOOL_RANK;
     if (yours && f->key == KEY_BUILD) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
     if (asked) u->tool = u->tool == asked ? TOOL_NONE : asked;
     if (foot > .3f && u->tool < TOOL_MENU) u->tool = TOOL_NONE;
     if (f->key == KEY_GLOBE) did->globe = 1; if (v->globe) { atlas(p); clouds(p); return; }
-    const float base = (u->hidden ? 0 : 1) * (1 - v->away) * (1 - paused), settle = ramp(2.4f, 3.3f, u->open), shown = base * ramp(2.9f, 3.6f, u->open) * (1 - ramp(0, .6f, u->worlds)), above = shown * (1 - ramp(0, .5f, foot)), below = base * ramp(.6f, 1, foot);
+    const float base = (u->hidden ? 0 : 1) * (1 - v->away) * (1 - paused) * (1 - ranked), settle = ramp(2.4f, 3.3f, u->open), shown = base * ramp(2.9f, 3.6f, u->open) * (1 - ramp(0, .6f, u->worlds)), above = shown * (1 - ramp(0, .5f, foot)), below = base * ramp(.6f, 1, foot);
     char name[40]; land_name(s->world.kind, s->world.seed, name);
 
     p->a = above; quad(p, Q_SHADE, 0, H - 190 * k, W, H, DEEP, .6f)->p = -1; quad(p, Q_SHADE, 0, 0, W, 150 * k, DEEP, .5f)->p = 1; // a little deeper where the words are
@@ -101,7 +102,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     // Who lives here.
     if (!yours) { float x = W - 30 * k; count(p, &x, I_JOBS, s->town.jobs, "jobs"); count(p, &x, I_PEOPLE, s->town.homes, "people"); }
     // The tools.
-    const float ty = H - 78 * k; const Play *c = &s->world.play; const int started = !yours || c->nroad > 0, paid = !yours || c->sold > 0; float tx = W / 2 - 52 * k * (float)((yours && started) + 2 * paid + !yours); // a new country has little to press: Build comes with your first road, Survey and Walk once you are paid. The keys always work
+    const float ty = H - 78 * k; const Play *c = &s->world.play; const int started = !yours || c->nroad > 0, paid = !yours || c->sold > 0; float tx = W / 2 - 52 * k * (float)((yours && started) + 2 * paid + 1); // a new country has little to press: Build comes with your first road, Survey and Walk once you are paid. The keys always work
     if (yours && started && tool(p, 3, tx, ty, I_BUILD, "Build", "B", u->tool == TOOL_BUILD)) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
     if (yours && started) tx += 104 * k;
     if (paid && tool(p, 0, tx, ty, I_SURVEY, "Survey", "1", u->tool == TOOL_SURVEY)) u->tool = u->tool == TOOL_SURVEY ? TOOL_NONE : TOOL_SURVEY;
@@ -110,6 +111,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     if (paid) tx += 104 * k;
     if (!yours && tool(p, 2, tx, ty, I_WORLDS, "Islands", "3", u->tool == TOOL_WORLDS)) u->tool = TOOL_WORLDS;
     if (!yours) tx += 104 * k;
+    if (yours) { if (tool(p, 2, tx, ty, I_RANK, "Ranking", "R", 0)) u->tool = TOOL_RANK; tx += 104 * k; }
     if (earth_button(p, tx, ty)) did->globe = 1;
     { const float x = W - 58 * k; const int in = over(p, x - 34 * k, ty - 34 * k, x + 34 * k, ty + 57 * k); keep_clear(p, x - 42 * k, ty - 42 * k, W, H, 1); knob(p, x, ty, 27, I_MENU, 28, warm(p, W_MENU + 1, in), 0); say(p, F_BOLD, 15, x, ty + 51 * k, MIDDLE, WHITE, 1, "Menu"); if (in && f->click) u->tool = TOOL_MENU; }
     if (u->tool == TOOL_WORLDS && before != TOOL_WORLDS) { u->kind = s->world.kind; u->seed = s->world.seed; u->drawn = 0; }
@@ -140,7 +142,8 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     // The name of the island: first across the whole view, then in its corner.
     p->a = base * (1 - ramp(0, .6f, u->worlds)) * (1 - ramp(0, .5f, foot)) * (1 - u->leave); { const float big = fminf(112, W * .82f / fmaxf(wide(p, F_BIG, 1, name) * 1, 1e-3f)), size = mixf(big, 34, settle), w = wide(p, F_BIG, size, name); p->slow = u->open < 2.4f ? fmaxf(u->open - .35f, 0) : -1; say(p, F_BIG, size, mixf(W / 2 - w / 2, 92 * k, settle), mixf(H * .50f, 50 * k, settle), LEFT, WHITE, 1, "%s", name); p->slow = -1;
         const float in = ramp(.7f, 1, settle), x0 = 30 * k, x1 = 80 * k, y0 = 26 * k, t = 11 * k; dim(p, x0 + 6 * k, y0 + 6 * k, x1 - 6 * k, y0 + 3 * t, 12 * k, .2f, in); round_box(p, x0, y0, x1, y0 + t * 2, 3 * k, 0, FLAG[0], in); round_box(p, x0, y0 + t, x1, y0 + t * 3, 3 * k, 0, FLAG[2], in); round_box(p, x0, y0 + t, x1, y0 + t * 2, 0, 0, FLAG[1], in); // your flag
-        char lives[64]; const char *what = settle > .5f && yours ? lives : s->world.kind == LAND_ZANZIBAR ? "Your country" : LAND_NAME[s->world.kind]; { char a[24], b[24]; snprintf(lives, sizeof lives, "%s people · GDP $%s per person", commas(a, s->town.homes), commas(b, (int64_t)play_gdp(s))); }
-        say(p, F_TEXT, mixf(24, 15, settle), mixf(W / 2 - wide(p, F_TEXT, 24, what) / 2, 93 * k, settle), mixf(H * .50f + 46 * k, 72 * k, settle), LEFT, WHITE, .95f * ramp(.9f, 1.5f, u->open), "%s", what); }
-    clouds(p); dims_first(p, &layer); pen.f = real; front(p, fmaxf(paused, f->fade)); dims_first(p, &layer); p->a = 1; if (f->debug && *f->debug) say(p, F_TEXT, 13, W / 2, 20 * k, MIDDLE, WHITE, 1, "%s", f->debug);
+        char lives[96]; const char *what = settle > .5f && yours ? lives : s->world.kind == LAND_ZANZIBAR ? "Your country" : LAND_NAME[s->world.kind]; { char a[24], b[24], c1[16]; if (yours) snprintf(lives, sizeof lives, "%s people · GDP $%s each · %s of %d", commas(a, s->town.homes), commas(b, (int64_t)play_gdp(s)), nth(c1, (int)s->world.earth.n.place), NATIONS); }
+        say(p, F_TEXT, mixf(24, 15, settle), mixf(W / 2 - wide(p, F_TEXT, 24, what) / 2, 93 * k, settle), mixf(H * .50f + 46 * k, 72 * k, settle), LEFT, WHITE, .95f * ramp(.9f, 1.5f, u->open), "%s", what);
+        if (yours && settle > .9f) { const float x9 = 92 * k + wide(p, F_TEXT, 15, what); const int in9 = over(p, 24 * k, 18 * k, x9, 80 * k); const float g = warm(p, W_RANK + 1, in9); round_box(p, 92 * k, 78 * k, 92 * k + (x9 - 92 * k) * g, 79.4f * k, .7f * k, 0, WHITE, g); if (in9 && f->click) u->tool = TOOL_RANK; } }
+    clouds(p); dims_first(p, &layer); pen.f = real; rank(p, ranked); dims_first(p, &layer); front(p, fmaxf(paused, f->fade)); dims_first(p, &layer); p->a = 1; if (f->debug && *f->debug) say(p, F_TEXT, 13, W / 2, 20 * k, MIDDLE, WHITE, 1, "%s", f->debug);
 }
