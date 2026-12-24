@@ -1,0 +1,60 @@
+// Everything that moves, placed anew for every picture: boats, lorries, the ship, what lies on the quay, gulls, and what you are about to build.
+// It only reads the country, so nothing here can change how a game goes.
+#include "game.h"
+#include "models.h"
+#include "noise.h"
+
+typedef struct { State *s; uint32_t at, end; } Out;
+static void show(Out *o, int model, float x, float y, float z, float turn, float wide, float tall, uint32_t a, uint32_t b) {
+    if (o->at >= o->end) return; const uint32_t i = o->at++; o->s->what[i] = (uint16_t)model; o->s->inst[i] = (Inst){{x, y, z}, tall, cosf(turn) * wide, sinf(turn) * wide, a, b};
+}
+static float ease(float t) { t = clampf(t, 0, 1); return t * t * (3 - 2 * t); }
+static float near_turn(float a, float b, float t) { float d = b - a; while (d > 3.14159265f) d -= 6.2831853f; while (d < -3.14159265f) d += 6.2831853f; return a + d * t; }
+static const uint32_t PAINT[BOATS] = {0x2f86b0, 0xe0553d, 0x3f9b6c, 0xe8a13a, 0x6a5aa8, 0x23938c}, BOXES[6] = {0xe0553d, 0x2f86b0, 0xe8a13a, 0x3f9b6c, 0xdfe3e2, 0x14406b};
+
+static void on_loop(const Loop *l, float at, float *x, float *y, float *z, float *turn) {
+    #define AT(A, V) ({ const float q = clampf((A) / 2, 0, (float)l->n - 1.001f); const int i = (int)q; mixf(l->V[i], l->V[i + 1], q - (float)i); })
+    *x = AT(at, x); *y = AT(at, y); *z = AT(at, z); const float a = fmaxf(at - 2.2f, 0), b = fminf(at + 2.6f, l->len - .1f); *turn = atan2f(AT(b, z) - AT(a, z), AT(b, x) - AT(a, x));
+}
+// The ship comes round in a wide bend, stops beside the quay and is pushed in sideways. It leaves the way it was going.
+static void ship_at(const State *s, float left, int out, float *x, float *z, float *turn) { // left: 1 far away, 0 at the quay
+    const Yard *y = &s->town.port; const float slide = ease(left / .22f), far = clampf((left - .16f) / .84f, 0, 1), f = far * far * .55f + far * .45f, sign = out ? -1.f : 1.f; Pt lane = s->lane[out]; float ax, az, bx, bz, px[2], pz[2];
+    quay_at(s, 2.3f, -7.2f - 24 * slide, &ax, &az); quay_at(s, 2.3f + sign * 150, -7.2f - 40, &bx, &bz);
+    for (int i = 0; i < 2; i++) { const float t = clampf(f + i * .004f, 0, 1.01f), u = 1 - t; px[i] = u * u * ax + 2 * u * t * bx + t * t * lane.x; pz[i] = u * u * az + 2 * u * t * bz + t * t * lane.z; }
+    *x = px[0]; *z = pz[0]; *turn = atan2f((pz[0] - pz[1]) * sign, (px[0] - px[1]) * sign); *turn = near_turn(atan2f(-y->az, -y->ax), *turn, ease(left / .3f));
+}
+void live_ready(State *s) { // the deepest way out to sea on either side of the harbour
+    for (int e = 0; e < 2; e++) { float best = -1e9f, bx, bz; quay_at(s, 2.3f + (e ? -150 : 150), -47, &bx, &bz); quay_at(s, 0, -900, &s->lane[e].x, &s->lane[e].z);
+        for (int k = -14; k <= 14; k++) { const float t = k * .1f + (e ? -.5f : .5f); float x, z, worst = -99; quay_at(s, sinf(t) * 1000, -cosf(t) * 1000, &x, &z); for (int i = 0; i <= 60; i++) { const float px = mixf(bx, x, i / 60.f), pz = mixf(bz, z, i / 60.f); if (fabsf(px) < WORLD / 2 - 20 && fabsf(pz) < WORLD / 2 - 20) worst = fmaxf(worst, ground_at(s, px, pz)); }
+            const float v = fminf(-worst, 5) * 4 - fabsf(t - (e ? -.7f : .7f)); if (v > best) { best = v; s->lane[e] = (Pt){x, z}; } } }
+}
+static void gulls(Out *o, float x, float z, float y, float r, int n, float t, uint32_t salt) {
+    for (int i = 0; i < n; i++) { const float q = rnd(i, (int)salt, 11), w = .35f + .3f * rnd(i, (int)salt, 12), a = q * 6.2832f + t * w * (i & 1 ? 1 : -1), R = r * (.45f + .75f * rnd(i, (int)salt, 13)); show(o, M_GULL, x + cosf(a) * R, y + 5 * rnd(i, (int)salt, 14) + 1.4f * sinf(t * 1.3f + q * 20), z + sinf(a) * R, a + (i & 1 ? 1.5708f : -1.5708f), .85f, .85f + .55f * sinf(t * 7 * (.7f + q) + q * 9), 0, 0); }
+}
+
+void live(State *s, Mesh *m, int slot, float ahead) {
+    Out o = {s, MOVER_0(slot), MOVER_0(slot) + MOVERS}; m->mover_0 = o.at; m->movers = 0; Play *p = &s->world.play; if (!p->made) { s->nbuilt = 0; return; }
+    const Yard *y = &s->town.port; const float more = ahead * (float)p->speed / 120, t = ((float)(p->tick % (DAY * 40)) + ahead * (float)p->speed) / 120, along = atan2f(y->az, y->ax); float x, z, turn, h;
+
+    Out b = {s, BUILT_0, BUILT_0 + BUILT}; for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on) continue; const float up = ease(1 - (float)w->rise / 960); show(&b, w->size > 1 ? M_BIGGER : M_CANNERY, w->x, w->y, w->z, w->turn, 1, w->size > 1 ? .62f + .38f * up : .04f + .96f * up, PAINT[(k + 1) % BOATS], PAINT[(k + 1) % BOATS]); } s->nbuilt = b.at - BUILT_0;
+
+    for (int k = 0; k < BOATS; k++) { const Boat *q = &p->boat[k]; if (!q->on) continue; x = q->x + cosf(q->turn) * q->speed * more; z = q->z + sinf(q->turn) * q->speed * more; show(&o, M_TRAWLER, x, 0, z, q->turn, 1, 1, PAINT[k], PAINT[k]);
+        if (q->speed > 3) show(&o, M_WAKE, x - cosf(q->turn) * 5, .12f, z - sinf(q->turn) * 5, q->turn, fminf(q->speed, 21) * .75f, 1, 0, 0); if (q->doing == UNLOADING || q->doing == FISHING) gulls(&o, x, z, 8, 13, 5, t, (uint32_t)k + 40); }
+    for (int k = 0; k < SHOALS; k++) { const Shoal *q = &p->shoal[k]; show(&o, M_BUOY, q->x, 0, q->z, 0, 1, 1, 0, 0); gulls(&o, q->x, q->z, 9, 26, 2 + (int)(7.f * (float)q->fish / (float)q->most), t, (uint32_t)k); }
+
+    for (int i = 0; i < LORRIES; i++) { const Lorry *l = &p->lorry[i]; const Loop *r = &s->loop[l->works]; const Works *w = &p->works[l->works]; if (!l->on || !w->on) continue; const uint32_t c = PAINT[(l->works + 1) % BOATS];
+        if (l->doing != AT_WORKS && r->n) { on_loop(r, l->at + l->speed * more, &x, &h, &z, &turn); show(&o, M_LORRY, x, h + .06f, z, turn, 1, 1, c, c); continue; }
+        int slot_ = 0; for (int q = 0; q < i; q++) slot_ += p->lorry[q].on && p->lorry[q].works == l->works; const float side = slot_ & 1 ? -1 : 1, f = ease(l->spare / 240.f), px = side * (13 + 3.6f * (float)(slot_ / 2)), lx = mixf(0, px, f), lz = mixf(4, 9.5f, f * f), a = f * 1.5708f * (side > 0 ? 1 : -1) + (side > 0 ? 0 : 0), c1 = cosf(w->turn), s1 = sinf(w->turn);
+        show(&o, M_LORRY, w->x + lx * c1 - lz * s1, w->y + .06f, w->z + lx * s1 + lz * c1, w->turn + a, 1, 1, c, c); }
+
+    const Ship *sh = &p->ship; if (sh->doing != AWAY) { const float u = ((float)sh->t + ahead * (float)p->speed) / 2400, left = sh->doing == ARRIVING ? 1 - u : sh->doing == DEPARTING ? u : 0, grow = ease((1 - left) * 25); ship_at(s, clampf(left, 0, 1), sh->doing == DEPARTING, &x, &z, &turn); show(&o, M_COASTER, x, 0, z, turn, fmaxf(grow, .02f), fmaxf(grow, .02f), 0xf4f1e8, 0); if (left > .25f) show(&o, M_WAKE, x - cosf(turn) * 14, .12f, z - sinf(turn) * 14, turn, 38 * grow, 1, 0, 0);
+        if (sh->box && sh->hold > 0) { const float v = 1 - ((float)sh->hold - ahead) / 200, u2 = sh->box > 0 ? v : 1 - v, up = sinf(clampf(u2, 0, 1) * 3.1416f); quay_at(s, -12.8f + 3.5f * u2, mixf(17, -7.2f, ease(u2)), &x, &z); show(&o, M_BOX, x, mixf(y->y, 4.4f, u2) + 9 * powf(up, .6f), z, along, 1, 1, BOXES[sh->box > 0 ? 0 : 2], 0); } }
+    // What lies on the quay is what is really there: a box for every two tonnes of cans, a crate for every half tonne of fish, a stack of sacks for every tonne of wheat.
+    for (int i = 0, n = (p->cans + 1999) / 2000; i < n && i < 18; i++) { quay_at(s, 16 + 12.8f * (float)(i % 3), 22.5f + 2.9f * (float)(i / 3 % 3), &x, &z); show(&o, M_BOX, x, y->y + 2.6f * (float)(i / 9), z, along, 1, 1, BOXES[(i * 5 + i / 3) % 6], 0); }
+    for (int i = 0, n = (p->raw + 499) / 500; i < n && i < 60; i++) { quay_at(s, 21 + 2.5f * (float)(i % 12), 6.5f + 1.5f * (float)(i / 12 % 3), &x, &z); show(&o, M_BOX, x, y->y + .5f * (float)(i / 36), z, along, .19f, .19f, i % 3 ? 0x3f97c4 : 0xf0b04a, 0); }
+    // A plan: the building where the mouse is, or the dashes of a road.
+    const Ui *u = &s->ui; if (u->tool == TOOL_BUILD && u->plan == PLAN_CANNERY && u->reach > 0) { const uint32_t c = u->ghost_why ? 0xe0452e : 0xffffff; const float c1 = cosf(u->ghost[2]), s1 = sinf(u->ghost[2]), gy = fmaxf(ground_at(s, u->ghost[0], u->ghost[1]), 1.9f) + .1f; show(&o, M_CANNERY, u->ghost[0], gy, u->ghost[1], u->ghost[2], 1, 1, c, c);
+        for (int i = 0; i < 28; i++) { const float e = (float)(i % 14) / 13 * 2 - 1, lx = i < 14 ? e * 23 : (i & 1 ? 23.5f : -23.5f), lz = i < 14 ? 18.5f : e * 18; show(&o, M_MARK, u->ghost[0] + lx * c1 - lz * s1, gy, u->ghost[1] + lx * s1 + lz * c1, u->ghost[2] + (i < 14 ? 0 : 1.5708f), .8f, 1, c, c); } }
+    if (u->tool == TOOL_BUILD && u->plan == PLAN_ROAD) for (int i = 0; i + 1 < u->way.n; i++) { const float *X = u->way.x, *Z = u->way.z; const uint32_t c = u->way_why ? 0xe0452e : 0xffffff; show(&o, M_MARK, (X[i] + X[i + 1]) / 2, fmaxf(ground_at(s, (X[i] + X[i + 1]) / 2, (Z[i] + Z[i + 1]) / 2), .5f) + .25f, (Z[i] + Z[i + 1]) / 2, atan2f(Z[i + 1] - Z[i], X[i + 1] - X[i]), 1, 1, c, c); }
+    m->movers = o.at - m->mover_0;
+}

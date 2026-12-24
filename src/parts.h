@@ -93,6 +93,6 @@ static inline void hip(B *b, float x0, float z0, float x1, float z1, float y, fl
 }
 #define LEVELS(n) for (int d = 0; d < (n); d++)
 #define DONE(R, T) b.o->r = (R); b.o->top = (T); end(&b)
-static inline void flag(B *b, float x, float y, float z, float w, float h) { // yours: coral, white and deep teal
-    static const uint32_t C[3] = {RED, WHITE, 0x14606b}; b->extra = X_FLAG; for (int k = 0; k < 3; k++) for (int i = 0; i < 6; i++) { float x0 = x + w * i / 6, x1 = x + w * (i + 1) / 6, y1 = y - h * k / 3, y0 = y - h * (k + 1) / 3; quad(b, v3(x0, y0, z), v3(x1, y0, z), v3(x1, y1, z), v3(x0, y1, z), C[k], MAT_SOLID); } b->extra = 0;
+static inline void flag(B *b, float x, float y, float z, float w, float h) { // yours
+    b->extra = X_FLAG; for (int k = 0; k < 3; k++) for (int i = 0; i < 6; i++) { float x0 = x + w * i / 6, x1 = x + w * (i + 1) / 6, y1 = y - h * k / 3, y0 = y - h * (k + 1) / 3; quad(b, v3(x0, y0, z), v3(x1, y0, z), v3(x1, y1, z), v3(x0, y1, z), FLAG[k], MAT_SOLID); } b->extra = 0;
 }

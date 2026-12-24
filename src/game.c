@@ -50,7 +50,7 @@ void player_place(State *s, float x, float z, float yaw, float pitch) {
 static void wake(State *s) {
     memset((char *)s + offsetof(State, version), 0, sizeof *s - offsetof(State, version)); s->version = STATE_VERSION; s->size = sizeof *s;
     if (s->world.kind >= LANDS) s->world.kind = 0;
-    world_make(s); dig_wake(s); cam_ready(s);
+    world_make(s); play_ready(s); dig_wake(s); cam_ready(s);
 }
 static void start(State *s, uint32_t kind, uint32_t seed) {
     float known[KNOWS]; memcpy(known, s->ui.known, sizeof known); memset(s, 0, offsetof(State, version)); memcpy(s->ui.known, known, sizeof known); s->world.kind = kind % LANDS; s->world.seed = seed; wake(s);
@@ -157,11 +157,12 @@ static void tick(State *s, const Input *in) {
     Player *p = &s->player; const float dt = 1.0f / TICK_HZ;
     uint32_t hit = in->keys & ~p->held; p->held = in->keys; p->tick++;
     if (cam_tick(s, in, hit)) walk(s, in, hit); else memcpy(p->prev, p->pos, sizeof p->pos);
+    play_tick(s, &in->order);
     for (int i = 0; i < 48; i++) { Chip *c = &s->chips[i]; if (!c->life) continue; c->life--; c->v[1] -= 14 * dt; for (int a = 0; a < 3; a++) c->p[a] += c->v[a] * dt; if (solid_at(s, c->p[0], c->p[1], c->p[2]) > 0) { c->v[0] *= .5f; c->v[2] *= .5f; c->v[1] = fabsf(c->v[1]) * .3f; } }
 }
 
-static int update(State *s, Mesh *m, int slot) {
-    int changed = dig_update(s, m); Vtx *v = m->v + fx_first(slot); uint32_t n = 0;
+static int update(State *s, Mesh *m, int slot, float ahead) { // ahead: how far the picture is past the last step, in steps
+    int changed = dig_update(s, m); live(s, m, slot, ahead); Vtx *v = m->v + fx_first(slot); uint32_t n = 0;
     for (int i = 0; i < 48; i++) { const Chip *c = &s->chips[i]; if (!c->life) continue;
         float r = .05f * fminf(c->life / 25.f, 1) * (.7f + (i % 5) * .2f), a = c->life * .13f + i; const float T[4][3] = {{cosf(a), .3f, sinf(a)}, {-sinf(a), .4f, cosf(a)}, {-.6f * cosf(a), -.9f, -.5f}, {.2f, .9f, -cosf(a)}};
         static const uint8_t F[12] = {0, 1, 2, 0, 1, 3, 1, 2, 3, 0, 2, 3};
@@ -170,6 +171,6 @@ static int update(State *s, Mesh *m, int slot) {
 }
 
 const GameApi *game_api(void) {
-    static const GameApi api = { LAYOUT, start, wake, build, tick, update, player_place, cam_view, scene_see, letters_make, ui_draw };
+    static const GameApi api = { LAYOUT, start, wake, build, tick, update, player_place, cam_view, scene_see, letters_make, ui_draw, pilot };
     return &api;
 }

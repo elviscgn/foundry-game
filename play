@@ -1,2 +1,2 @@
 #!/bin/sh
-cd "$(dirname "$0")" && make -s all && exec ./build/foundry
+cd "$(dirname "$0")" && make -s -j8 all && exec ./build/foundry

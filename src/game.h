@@ -3,12 +3,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "shared.h"
+#include "play.h"
 
 // ---- input ----
 enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096 };
 // yaw, pitch, zoom: change this tick. cx, cy: the cursor, 0 in the middle, cy 1 at the top, cx scaled to match.
 // go: fly to x, z and look from this far away, 0 for no.
-typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy, go[3]; } Input;
+typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy, go[3]; Order order; } Input;
 
 // ---- what is saved ----
 // Survives every reload, even when the rest of State changes shape. Only append to it.
@@ -18,7 +19,7 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch, axe; uint32_t fly, groun
 } Player;
 
 #define TICK_HZ 120
-#define STATE_VERSION 6
+#define STATE_VERSION 7
 #define SWING_HIT 15u // ticks
 #define SWING_LEN 42u
 
@@ -55,6 +56,7 @@ typedef struct {
     uint32_t bag[8]; uint64_t dug[8];          // carried now, dug ever
     uint8_t spare[4096 - sizeof(Cam)];         // take new saved fields from here, so old saves still load
     uint32_t nbricks, where[BRICKS];           // the place of each brick you touched
+    Play play; // where saved games of version 6 end
     int8_t dig[BRICKS][BRICK * BRICK * BRICK]; // distance to the dug surface, negative is air. Only the first nbricks are saved.
 } World;
 
@@ -67,6 +69,10 @@ typedef struct { Span lod[MLOD]; float far[MLOD], r, top; int cast; } Model; // 
 
 #define MODELS 128
 #define MAX_INST 170000u
+#define BUILT 1024u  // of those, for what you built
+#define MOVERS 1024u // and for what moves, once for each of the three pictures in the works
+#define BUILT_0 (MAX_INST - BUILT - 3 * MOVERS)
+#define MOVER_0(slot) (MAX_INST - (3 - (uint32_t)(slot)) * MOVERS)
 #define VCAP 1900000u
 #define ICAP 1400000u
 #define DYN_HALF 640000u // dug land is rebuilt into one half while the other may still be on screen
@@ -82,7 +88,10 @@ typedef struct {
     Model model[MODELS]; uint32_t nmodel, hand;                 // hand: the pickaxe
     uint32_t fx_count, half, used, ndug; uint32_t dug[BX * BX]; Span col[BX * BX]; // dug land, by 8 m column
     uint8_t noise[NOISE][NOISE][4], detail[NOISE][NOISE][4]; float pal[PALETTE][4];
+    uint32_t mover_0, movers;                                   // what moves in this picture
 } Mesh;
+
+static const uint32_t FLAG[3] = {0x1b8ad6, 0x15181c, 0x22a04c}; // blue, black and green, top to bottom: what Zanzibar flew while it was independent in 1964
 
 // ---- what is rebuilt from code ----
 typedef struct { float x, z; } Pt;
@@ -90,7 +99,7 @@ typedef struct { float harbour[2], inland[2], plain[2], crater[3], bay[2], port;
 typedef struct { float x, z, hw, hd, c, s, top; } Block;        // a building you can't walk through
 enum { DECK_QUAY, DECK_PIER, DECK_BRIDGE };
 typedef struct { float x0, z0, x1, z1, hw, y0, y1; int kind; } Deck; // something flat you can walk on
-#define WAYS 28
+#define WAYS 56
 #define VILLAGES 11 // on Zanzibar
 #define WAYP 260
 typedef struct { float x[WAYP], y[WAYP], z[WAYP], hw; uint8_t air[WAYP]; int n, kind; } Way; // the middle of a road, a point every few metres. air: a bridge starts here
@@ -106,19 +115,20 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SCROLL, I_TURN, ICONS };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SCROLL, I_TURN, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, ICONS };
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
 typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS]; float kern[FONTS][GLYPHS][GLYPHS]; } Type;
 typedef struct { float box[4], tex[4]; uint32_t col, kind; float p, q; } Quad; // one thing on the screen, in points from the top left. col: 0xAARRGGBB, kind: Q_...
 #define QUADS 6000
 typedef struct { float w, h, x, y, dt; int click, key, away; const char *debug; } Face; // the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
-enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_OTHER };
+enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_OTHER };
 enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still
-typedef struct { uint32_t n; int hot, drop, start, map; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
-enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS };
+typedef struct { Order order; uint32_t n; int hot, drop, start, map; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
+enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD };
+enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_LORRY, PLAN_BIGGER }; // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
-typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[128], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[200], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden, plan, works; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t news_n; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 typedef struct {
     Player player; World world;                // saved
@@ -137,21 +147,24 @@ typedef struct {
     uint16_t brick[BY][BX][BX];                // 0: untouched
     uint8_t dirty[BX][BX];                     // 8 m columns to redraw
     Chip chips[48]; uint32_t nextchip, note, note_at;
+    Loop loop[WORKS]; Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
 } State;
 #define SAVED offsetof(State, world.dig) // plus the bricks in use
 
+typedef struct { int lazy, spots; uint32_t next; Pt spot[8]; float road[8]; } Pilot; // a pretend player, for tests and pictures. lazy: seconds to think between orders
 typedef struct {
     size_t layout;
     void (*start)(State *, uint32_t kind, uint32_t seed); // a new world
     void (*wake)(State *);                                // same world, after a reload or a load: rebuild what isn't saved
     int (*build)(State *, Mesh *);                        // 0 on success
     void (*tick)(State *, const Input *);
-    int (*update)(State *, Mesh *, int slot);             // redraw what was dug, 1 if land changed
+    int (*update)(State *, Mesh *, int slot, float ahead);           // redraw what was dug, 1 if land changed
     void (*place)(State *, float x, float z, float yaw, float pitch); // on foot
     void (*view)(State *, float alpha, float look_x, float look_y, View3 *);
     void (*see)(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
     void (*letters)(Type *, uint8_t *picture);            // LETW by LETH
     void (*ui)(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
+    Order (*pilot)(Pilot *, const State *);               // what a sensible player would do now
 } GameApi;
 #define LAYOUT (sizeof(State) + 3 * sizeof(Mesh) + 5 * sizeof(Type) + 7 * sizeof(Input) + 11 * sizeof(Did) + 13 * sizeof(Face) + 17 * sizeof(Quad) + 19 * sizeof(View3) + 23 * sizeof(GameApi)) // changes when memory shared by the host and the game does: then a reload is not enough
 const GameApi *game_api(void);
@@ -169,11 +182,22 @@ void models_build(Mesh *);
 void works_build(Mesh *, const State *); // built.c: the parts that differ in every world
 void palette(uint32_t kind, float out[PALETTE][4]);
 void scene_ready(State *);
+void scene_patch(State *, int a, int b);
+Order pilot(Pilot *, const State *);
+void play_ready(State *), play_tick(State *, const Order *), live(State *, Mesh *, int slot, float ahead), live_ready(State *); // play.c, live.c
+void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay_loops(State *), roads_paint(State *, int j0, int j1);
+enum { SITE_OK, SITE_WET, SITE_STEEP, SITE_TAKEN, SITE_ROAD, SITE_FAR };
+int lay_spots(const State *, Pt spot[8], float road[8]);
+int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);
+int play_room(const Works *), play_hands(const Play *); float play_wheat_days(const State *);
+void quay_at(const State *, float along, float back, float *x, float *z);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 extern const char *const LAND_NAME[LANDS], *const LAND_SAYS[LANDS];
 void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very island is called
 // letters.c, ui.c
 void letters_make(Type *, uint8_t *picture);
+void desk(void *pen, int part, float y);
+const char *desk_port(const State *, char out[80]);
 void ui_draw(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 // game.c, dig.c, camera.c
 float ground_at(const State *, float x, float z);

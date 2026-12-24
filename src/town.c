@@ -183,6 +183,10 @@ static void paint_rows(const Plan *p, int J0, int J1) { // rows J0 to J1 of it
     #undef JOIN
     free(edge); free(best); free(dist); free(mark);
 }
+void roads_paint(State *s, int j0, int j1) { // again, after you built a road
+    Plan *p = calloc(1, sizeof *p); *p = (Plan){.s = s, .t = &s->town, .kind = s->world.kind, .sd = s->world.seed * 977 + s->world.kind * 31 + 4000}; j0 = j0 < 0 ? 0 : j0; j1 = j1 > RMAP ? RMAP : j1; enum { PARTS = 8 };
+    dispatch_apply(PARTS, DISPATCH_APPLY_AUTO, ^(size_t k) { const int a = j0 + (j1 - j0) * (int)k / PARTS, b = j0 + (j1 - j0) * ((int)k + 1) / PARTS; if (b > a) paint_rows(p, a, b); }); free(p);
+}
 static void paint(Plan *p) { enum { BAND = RMAP / 16 }; dispatch_apply(16, DISPATCH_APPLY_AUTO, ^(size_t k) { paint_rows(p, (int)k * BAND, ((int)k + 1) * BAND); }); }
 
 // ---- buildings ----
@@ -292,12 +296,12 @@ static void port_things(Plan *p) {
     #define RND roll(&seed, p->sd)
     Pt e0 = yard_at(y, -L, 3.1f), e1 = yard_at(y, L, 3.1f); if (s->ndecks < MAX_DECKS) s->decks[s->ndecks++] = (Deck){e0.x, e0.z, e1.x, e1.z, 3.2f, y->y, y->y, DECK_QUAY};
     const uint32_t steel = p->kind == LAND_VOLCANO ? 0x2f6fb4 : p->kind == LAND_CHAIN ? 0x1f9bb0 : 0xe24a30; for (int k = 0; k < (p->kind == LAND_ZANZIBAR ? 1 : 2); k++) { q = yard_at(y, L * (k ? .30f : -.22f), 11); put(p->w, M_CRANE, q.x, y->y + .1f, q.z, out, 1, 1, steel, 0xf4efe2); for (int e = 0; e < 4; e++) { Pt g = yard_at(y, L * (k ? .30f : -.22f) + (e & 1 ? 7.5f : -7.5f), 11 + (e & 2 ? 8 : -8)); block(s, g.x, g.z, out, 1.4f, 0, 1.6f, y->y + 20); } }
-    if (p->kind == LAND_ZANZIBAR) { q = yard_at(y, L * .04f, -7.2f); put(p->w, M_COASTER, q.x, 0, q.z, out, 1, 1, 0xf4f1e8, 0); }
-    else { q = yard_at(y, L * .04f, -9.4f); put(p->w, M_SHIP, q.x, 0, q.z, turn_to(y->ox, y->oz) + (p->side > 0 ? 0 : 3.1416f), 1, 1, 0xf4f1e8, 0); block(s, q.x, q.z, out, 45, 0, 7, 15); }
+    if (p->kind != LAND_ZANZIBAR) { // at home the ship comes and goes, and what stands on the quay is really there: live.c
+        q = yard_at(y, L * .04f, -9.4f); put(p->w, M_SHIP, q.x, 0, q.z, turn_to(y->ox, y->oz) + (p->side > 0 ? 0 : 3.1416f), 1, 1, 0xf4f1e8, 0); block(s, q.x, q.z, out, 45, 0, 7, 15); }
     static const uint32_t SHED[4] = {0xf4efe2, 0xe8702a, 0x1f8a8c, 0xf2b632}; const float back = y->deep - 12; // warehouses at the back, containers in rows, lorries between them
     for (int k = 0; k < 3; k++) { if (k == 1 && L < 60) continue; float a = L * (-.70f + .56f * k); int m = M_SHED + (k == 1); q = yard_at(y, a, off_street(p, y, a, back + (k == 1 ? 1 : 2), k == 1 ? 12 : 16, 8)); put(p->w, m, q.x, y->y, q.z, out, 1, 1, SHED[(p->sd + (uint32_t)k) & 3], k == 1 ? 0x2f8a92 : 0xb9c0c6); block(s, q.x, q.z, out, k == 1 ? 12 : 16, 0, k == 1 ? 9 : 8, y->y + 8); }
     for (int k = 0; k < 2; k++) { q = yard_at(y, L * .83f, off_street(p, y, L * .83f, back + 4.5f, 5.5f, 5.5f) - k * 12.7f); put(p->w, M_TANK, q.x, y->y, q.z, k * 2.f, .92f, 1, k ? 0xe0553d : 0x1f8a8c, 0); block(s, q.x, q.z, out, 5.5f, 0, 5.5f, y->y + 9); }
-    for (int r = 0; r < 3; r++) for (int k = 0; k < 10; k++) { float a = -L * .82f + k * 13.2f; if (a > L * .86f || RND < (p->kind == LAND_ZANZIBAR ? .55f : .16f)) continue; int up = 1 + (int)(RND * RND * 3.6f); q = yard_at(y, a, 23.6f + r * 3.1f); if (taken(s, q, 6.1f, 1, y->ax, y->az)) continue; for (int e = 0; e < up; e++) put(p->w, M_BOX, q.x, y->y + e * 2.6f, q.z, out + (RND < .5f ? 0 : 3.1416f), 1, 1, (uint32_t)(RND * 1e6f), 0); block(s, q.x, q.z, out, 6.1f, 0, 1.3f, y->y + up * 2.6f); }
+    for (int r = 0; r < 3; r++) for (int k = 0; k < 10; k++) { float a = -L * .82f + k * 13.2f; if (p->kind == LAND_ZANZIBAR || a > L * .86f || RND < (p->kind == LAND_ZANZIBAR ? .55f : .16f)) continue; int up = 1 + (int)(RND * RND * 3.6f); q = yard_at(y, a, 23.6f + r * 3.1f); if (taken(s, q, 6.1f, 1, y->ax, y->az)) continue; for (int e = 0; e < up; e++) put(p->w, M_BOX, q.x, y->y + e * 2.6f, q.z, out + (RND < .5f ? 0 : 3.1416f), 1, 1, (uint32_t)(RND * 1e6f), 0); block(s, q.x, q.z, out, 6.1f, 0, 1.3f, y->y + up * 2.6f); }
     for (int k = 0; k < 5; k++) { q = yard_at(y, L * (-.7f + .34f * k), 35); if (taken(s, q, 2, 5, y->ax, y->az)) continue; put(p->w, M_TRUCK, q.x, y->y, q.z, out + (k & 1 ? 0 : 3.1416f), 1, 1, k & 1 ? 0xf2b632 : 0xf4efe2, 0x5a6068); }
     for (int e = -1; e <= 1; e += 2) for (int k = 0; k < 26; k++) { float o = 2 + k * 1.9f + RND * 2, a = y->half + 6 + 5 * RND; q = yard_at(y, e * a, o); float h = high(p, q.x, q.z); if (h > 2.2f) continue; float big = .55f + .5f * RND; put(p->w, M_ROCK + (int)(RND * 4.99f), q.x, fmaxf(h, -1.3f) - .1f, q.z, RND * 6.28f, big, big, colour_of(p->kind, P_ROCK1), 0); } // loose rock against the waves
     for (int k = 0; k < 7; k++) { q = yard_at(y, L * (-.9f + .3f * k), 20.2f); put(p->w, M_LAMP, q.x, y->y, q.z, out, 1, 1.5f, 0, 0); }
@@ -331,7 +335,7 @@ static void street_things(Plan *p) {
             #define BESIDE(d, side, o) float f = (d) - at, x = a->x[e] + dx * f - dz * (side) * (o), z = a->z[e] + dz * f + dx * (side) * (o); int near = 0; for (int c = 0; c < t->ncross; c++) near |= hyp(x - t->cross[c].x, z - t->cross[c].z) < t->cross[c].r + 4.5f
             while (lamp < at + l) { int side = (int)(lamp / 23) & 1 ? 1 : -1; BESIDE(lamp, side, a->hw + .7f); if (!near) thing(p, M_LAMP, x, z, turn_to(dz * side, -dx * side), 1, 0, 0); lamp += 23; }
             while (palm < at + l) { for (int side = -1; side <= 1; side += 2) if (wide || (front && side > 0)) { BESIDE(palm, side, a->hw + (wide ? 1.5f : 3.6f)); if (!near && field(p->w->built, x, z) < .9f && !(t->port.half > 0 && yard_out(&t->port, x, z) < 3)) put(p->w, tree + (tree == M_PALM ? (int)(RND * 2.99f) : 0), x, high(p, x, z) - .15f, z, RND * 6.28f, .92f, .95f + .25f * RND, PALM[p->kind], 0); } palm += wide ? 9.5f : 12; }
-            while (car < at + l) { int side = RND < .5f ? 1 : -1, bus = RND < .10f; BESIDE(car, side, a->hw * .47f); if (!near) { const uint32_t paint = bus ? 0x1f9aa6 : CAR[(int)(RND * 5.99f)]; put(p->w, bus ? M_BUS : M_CAR, x, mixf(a->y[e], a->y[e + 1], f / l) + .03f, z, atan2f(dz, dx) + (side > 0 ? 0 : 3.1416f), 1, 1, paint, bus || RND < .5f ? 0xf4efe2 : paint); } car += 13 + 46 * RND; }
+            while (car < at + l) { int side = RND < .5f ? 1 : -1, bus = RND < .10f; BESIDE(car, side, a->hw * .47f); if (!near) { const uint32_t paint = bus ? 0x1f9aa6 : CAR[(int)(RND * 5.99f)]; put(p->w, bus ? M_BUS : M_CAR, x, mixf(a->y[e], a->y[e + 1], f / l) + .03f, z, atan2f(dz, dx) + (side > 0 ? 3.1416f : 0), 1, 1, paint, bus || RND < .5f ? 0xf4efe2 : paint); } car += 13 + 46 * RND; }
             at += l; } }
     if (p->rows > 1) for (int k = 0; k < 10; k++) { Pt q = spot(p, MID - p->side * (3.6f + (k % 5) * 1.25f), ROW[0] + 15 + 7 * (k / 5)); if (field(p->w->built, q.x, q.z) > .6f) continue; static const uint32_t C[4] = {0xe24a30, 0x1f9aa6, 0xf2b632, 0x4f9a4a}; thing(p, M_STALL, q.x, q.z, turn_to(-p->in[MID].x, -p->in[MID].z) + (k >= 5 ? 3.1416f : 0), 1, C[k & 3], C[k & 3]); } // the market
 }

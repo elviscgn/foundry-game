@@ -38,7 +38,7 @@ void palette(uint32_t kind, float out[PALETTE][4]) {
 
 // ---- placing copies ----
 int put(Make *w, int model, float x, float y, float z, float turn, float wide, float tall, uint32_t a, uint32_t b) {
-    if (w->n >= MAX_INST) return 0;
+    if (w->n >= BUILT_0) return 0;
     w->inst[w->n] = (Inst){{x, y, z}, tall, cosf(turn) * wide, sinf(turn) * wide, a, b | (uint32_t)is_plant(model) << 31}; w->what[w->n++] = (uint16_t)model; return 1;
 }
 static uint32_t blend(uint32_t a, uint32_t b, float t) { // between two colours, a little brighter or darker is up to the caller

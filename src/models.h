@@ -27,6 +27,8 @@ enum {
     M_DHOW = 85,
     M_CLOVE = 86,      // 2
     M_MANGROVE = 88,   // 2
+    // What you build, and what lives around it.
+    M_TRAWLER = 90, M_CANNERY, M_BIGGER, M_LORRY, M_GULL, M_BUOY, M_WAKE, M_MARK,
     M_END
 };
-static inline int is_plant(int m) { return m <= M_PLANTS || m >= M_CLOVE; }
+static inline int is_plant(int m) { return m <= M_PLANTS || (m >= M_CLOVE && m < M_TRAWLER); }

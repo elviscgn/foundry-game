@@ -250,7 +250,18 @@ Fuel rose by a third when 40% of its supply was bombed, and was back to normal t
 - The hottest loops get handwritten NEON or assembly wherever that measures faster than C. The C version stays as the check that the answer is the same.
 
 ## Order of work
-One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test (done), then fishing boats, a cannery and roads, then trucks and money, then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with the six items of the first step. Prices must settle in a long automatic test before more are added.
+One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test (done), then fishing boats, a cannery and roads, lorries and money (done: the first 20 minutes, below), then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with the six items of the first step. Prices must settle in a long automatic test before more are added.
+
+## The first 20 minutes
+Your country starts with $46,000, one fishing boat, 11 tonnes of wheat and 7,330 people. `src/play.c` holds the rules and `src/play.h` every price.
+
+- **The round.** The boat finds fish and brings it to the quay. Lorries take it to the cannery on the road you drew and bring cans back. The crane loads the ship, and the ship pays. A day lasts 30 seconds; you can stop the days or make them go 2 or 4 times faster.
+- **Every fish, can, grain and coin is in one place.** People pay you for fish and bread out of the wages they earned; ships pay from abroad; the country itself costs $1,400 a day. The test counts everything each minute.
+- **Prices are never held.** Fish gets cheap when it piles up and dear when the shelves are empty. In the test it stays between 35 and 75 cents, and moves at most a third in a day.
+- **Choices, not chores.** Fish can feed your people or fill your cans. Wheat costs money now and saves fish later. More lorries help only if there is fish to carry; more boats only if the lorries keep up; fish too much in one place and the boats come home half empty. Storms keep boats in the harbour, and shops abroad pay more or less when other countries sell less or more.
+- **Neglect costs.** With nobody in charge people go hungry after 3.5 minutes and in the end they strike.
+- **Measured with a pretend player** (`src/pilot.c`): the first pay comes after 4.6 minutes. In 20 minutes a good player sells for about $150,000 and owns 5 boats and 6 lorries; a slow one gets there too; doing nothing sells nothing.
+- **Not there yet:** other countries to see and deal with, more than one item to sell, jobs that change with what you build beyond the cannery, and people walking to work.
 
 ## Built so AI can debug it
 Everything must be checkable without a person: runs without a window, takes its own pictures, replays a real session exactly, swaps code while running. Every new system gets the same, plus a test that nothing is created or lost.

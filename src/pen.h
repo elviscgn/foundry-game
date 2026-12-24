@@ -1,0 +1,73 @@
+// What the menus are drawn with: letters, thin lines, round buttons, names on the world. No boxes, white letters, one red.
+#pragma once
+#include "game.h"
+#include "noise.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
+enum { LEFT, MIDDLE, RIGHT };
+enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128 }; // who uses which number in Ui.warm
+static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
+typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain; Quad *glow; } Pen; // glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
+
+static float ease(float *x, float to, float speed, float dt) { return *x += (to - *x) * (1 - expf(-speed * dt)); }
+static Quad *quad(Pen *p, uint32_t kind, float x0, float y0, float x1, float y1, uint32_t rgb, float alpha) {
+    static Quad none; alpha = clampf(alpha * p->a, 0, 1); if (alpha < .004f || p->d->n >= QUADS) return &none;
+    Quad *q = &p->q[p->d->n++]; *q = (Quad){.box = {x0, y0, x1, y1}, .col = (uint32_t)(alpha * 255 + .5f) << 24 | rgb, .kind = kind}; return q;
+}
+static void round_box(Pen *p, float x0, float y0, float x1, float y1, float r, float line, uint32_t rgb, float alpha) { Quad *q = quad(p, Q_ROUND, x0, y0, x1, y1, rgb, alpha); q->p = r; q->q = line; } // line 0: filled
+static void disc(Pen *p, float x, float y, float r, float line, uint32_t rgb, float alpha) { round_box(p, x - r, y - r, x + r, y + r, r, line, rgb, alpha); }
+static void dim(Pen *p, float x0, float y0, float x1, float y1, float soft, float light, float alpha) { Quad *q = quad(p, Q_DIM, x0 - soft, y0 - soft, x1 + soft, y1 + soft, NAVY, alpha); q->p = soft; q->q = light; } // only as dark as it takes to leave this much light
+
+// ---- writing ----
+static int next(const char **s) { const uint8_t *c = (const uint8_t *)*s; if (c[0] == 0xe2 && c[1] && c[2]) { *s += 3; return 95; } if (c[0] == 0xc2 && c[1]) { *s += 2; return 96; } ++*s; return c[0] < 32 || c[0] > 126 ? '?' - 32 : c[0] - 32; }
+static float wide(const Pen *p, int font, float size, const char *s) { float x = 0; for (int a = -1, b; *s; a = b) { b = next(&s); x += p->t->g[font][b].adv + (a < 0 ? 0 : p->t->kern[font][a][b]); } return x * size * p->k; }
+static void letters(Pen *p, const Glyph *g, float x, float y, float e, uint32_t kind, uint32_t rgb, float alpha) { static Quad none; p->glow = &none; if (g->u1 <= g->u0) return; Quad *q = p->glow = quad(p, kind, x + g->x0 * e, y + g->y0 * e, x + g->x1 * e, y + g->y1 * e, rgb, alpha); memcpy(q->tex, &g->u0, sizeof q->tex); q->p = e; }
+static void icon(Pen *p, int i, float x, float y, float size, uint32_t rgb, float alpha, float ground) { const Glyph *g = &p->t->icon[i]; size *= p->k; x -= size / 2; y -= size / 2; if (ground < 1) letters(p, g, x, y, size, Q_GLOW, NAVY, alpha), p->glow->q = ground;  letters(p, g, x, y, size, Q_TEXT, rgb, alpha); }
+static float say(Pen *p, int font, float size, float x, float y, int side, uint32_t rgb, float alpha, const char *how, ...) __attribute__((format(printf, 9, 10)));
+static float say(Pen *p, int font, float size, float x, float y, int side, uint32_t rgb, float alpha, const char *how, ...) { // returns how wide it was. Light letters on ground that is never too bright
+    char s[200]; va_list v; va_start(v, how); vsnprintf(s, sizeof s, how, v); va_end(v); const float w = wide(p, font, size, s), e = size * p->k; x -= w * (float)side / 2; if (alpha * p->a < .004f) return w;
+    const float huge = ramp(30, 90, size); if (!p->plain) dim(p, x, y - e * .62f, x + w, y + e * .06f, fmaxf(e * 1.05f, 20 * p->k), .38f, alpha * (1 - huge));
+    for (int pass = p->plain; pass < 2; pass++) { float at = x; int a = -1, n = 0; for (const char *c = s; *c; n++) { int b = next(&c); const Glyph *g = &p->t->g[font][b]; if (a >= 0) at += p->t->kern[font][a][b] * e; a = b; float in = p->slow < 0 ? 1 : ramp(0, .5f, p->slow - n * .05f);
+        letters(p, g, at, y + (1 - in) * e * .22f, e, pass ? Q_TEXT : Q_GLOW, pass ? rgb : NAVY, in * alpha); if (!pass) p->glow->q = mixf(.10f, .24f, huge); at += g->adv * e; } }
+    return w;
+}
+static const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
+
+// ---- the mouse ----
+static int over(Pen *p, float x0, float y0, float x1, float y1) { const Face *f = p->f; int in = p->a > .5f && f->x >= x0 && f->x <= x1 && f->y >= y0 && f->y <= y1; if (in) p->d->hot |= HOT_HAND; return in; }
+static float warm(Pen *p, int id, int on) { return ease(&p->u->warm[id], on ? 1 : 0, 14, p->f->dt); }
+
+static void knob(Pen *p, float x, float y, float r, int art, float size, float in, float on) { // every button is the same white disc, red while it is on
+    r *= p->k * (1 + .06f * in + .05f * on); dim(p, x - r * .6f, y - r * .5f, x + r * .6f, y + r * .7f, r * .9f, .16f, 1); disc(p, x, y, r, 0, WHITE, 1); disc(p, x, y, r, 0, RED, on); icon(p, art, x, y, size, NAVY, 1 - on, 1); icon(p, art, x, y, size, WHITE, on, 1);
+}
+
+// ---- names on the world ----
+static int behind_house(const State *s, const float eye[3], float x, float y, float z) { // is a building in the way?
+    for (int i = 0; i < s->nblocks; i++) {
+        const Block *b = &s->blocks[i]; const float ax = eye[0] - b->x, az = eye[2] - b->z, bx = x - b->x, bz = z - b->z, from[2] = {ax * b->c + az * b->s, az * b->c - ax * b->s}, to[2] = {bx * b->c + bz * b->s, bz * b->c - bx * b->s}, half[2] = {b->hw, b->hd};
+        if (fabsf(to[0]) < half[0] + 1 && fabsf(to[1]) < half[1] + 1) continue; // the one it stands on
+        float t0 = 0, t1 = 1; for (int a = 0; a < 2; a++) { float d = to[a] - from[a]; if (fabsf(d) < 1e-6f) { if (fabsf(from[a]) > half[a]) t1 = -1; continue; } float p = (-half[a] - from[a]) / d, q = (half[a] - from[a]) / d; t0 = fmaxf(t0, fminf(p, q)); t1 = fminf(t1, fmaxf(p, q)); }
+        if (t0 < t1 && fminf(mixf(eye[1], y, t0), mixf(eye[1], y, t1)) < b->top) return 1;
+    }
+    return 0;
+}
+static int in_sight(const State *s, const float eye[3], float x, float y, float z) { if (behind_house(s, eye, x, y, z)) return 0; for (float t = .03f; t < .97f; t += .01f) if (mixf(eye[1], y, t) < ground_at(s, mixf(eye[0], x, t), mixf(eye[2], z, t))) return 0; return 1; }
+static void keep_clear(Pen *p, float x0, float y0, float x1, float y1, int words) { if (p->ntaken < 64) { float *r = p->taken[p->ntaken++]; r[0] = x0; r[1] = y0; r[2] = x1; r[3] = y1; r[4] = (float)words; } }
+static float label(Pen *p, int id, float x, float y, float z, float dist, uint32_t dot, int art, const char *name, const char *more, int through, int ready) { // a name on a thin line above a place. Click it to fly there. through: also when something is in front of it. Returns how lit it is
+    const float k = p->k, W = p->f->w, H = p->f->h; float at[2], sx = 0, sy = 0; int ok = p->a > .02f && cam_point(p->v, x, y, z, at), clear = 1; if (ok) { sx = W / 2 + at[0] * H / 2; sy = H / 2 - at[1] * H / 2; clear = in_sight(p->s, p->v->eye, x, y + 2, z); ok = ready && sx > 24 * k && sx < W - 24 * k && sy > 90 * k && sy < H - 40 * k && (clear || through); }
+    const float size = more ? 18 : art >= 0 ? 17 : 15, w = (fmaxf(wide(p, F_BIG, size, name), more ? wide(p, F_TEXT, 14, more) : 0) + (art >= 0 ? more ? 40 * k : 34 * k : 0)) / 2 + 8 * k, tall = (more ? 42 : art >= 0 ? 28 : 21) * k; float up = 0, mx = 0, side = 0; int fits = 0; // mx: the middle of the words, kept on the screen
+    for (int n = 0; ok && n < 21 && !fits; n++) { // above the place, nearest first, then hanging below it. Clear of other words and lines, and its own line crosses no words. If that can't be, it stays away
+        static const float SIDE[3] = {0, -1, 1}; const int row = n / 3; side = SIDE[n % 3]; up = row < 5 ? (44 + 26 * (float)row) * k : (row == 5 ? -24 : -50) * k - tall; mx = clampf(sx + side * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float y1 = sy - up, y0 = y1 - tall, l0 = up > 0 ? y1 : sy, l1 = up > 0 ? sy : y0; fits = y0 > 12 * k && y1 < H - 12 * k;
+        for (int i = 0; i < p->ntaken && fits; i++) { const float *r = p->taken[i]; if (r[4] == -(float)id) continue; if (mx + w > r[0] && mx - w < r[2] && y1 > r[1] && y0 < r[3]) fits = 0; if (r[4] > 0 && sx > r[0] - 4 * k && sx < r[2] + 4 * k && l1 > r[1] && l0 < r[3]) fits = 0; } }
+    // From above to below it fades over.
+    float *seen = &p->u->warm[id], *lift = &p->u->warm[id + 1], *lean = &p->u->warm[id + 2]; ok &= fits && (*seen < .02f || up * *lift > 0); if (*seen < .02f) *lift = up / k, *lean = side;
+    ease(seen, ok, ok ? 9 : 16, p->f->dt); if (ok) ease(lift, up / k, 12, p->f->dt), ease(lean, side, 12, p->f->dt); if (*seen < .01f || !(sx || sy)) return 0;
+    up = *lift * k; mx = clampf(sx + *lean * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float l0 = up > 0 ? sy - up + 5 * k : sy, l1 = up > 0 ? sy : sy - up - tall - 1 * k; if (ok) keep_clear(p, mx - w, sy - up - tall, mx + w, sy - up, 1), keep_clear(p, sx - 3 * k, l0 - 5 * k, sx + 3 * k, l1 + 5 * k, 0);
+    const int in = ok && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); const float a = p->a; p->a *= *seen; dim(p, sx, l0, sx, l1, 6 * k, .25f, .8f);
+    round_box(p, sx - .8f * k, l0, sx + .8f * k, l1, .8f * k, 0, in ? RED : WHITE, .95f); disc(p, sx, sy, (in ? 6.4f : 5.2f) * k, 0, NAVY, .55f); disc(p, sx, sy, (in ? 5 : 3.8f) * k, clear || in ? 0 : 1.4f * k, in ? RED : dot, 1);
+    if (art >= 0) { knob(p, mx - w + 21 * k, sy - up - (more ? 21 : 14) * k, more ? 16 : 13, art, more ? 20 : 17, 0, in); say(p, F_BIG, size, mx - w + (more ? 45 : 42) * k, sy - up - (more ? 24 : 8) * k, LEFT, WHITE, 1, "%s", name); if (more) say(p, F_TEXT, 14, mx - w + 45 * k, sy - up - 5 * k, LEFT, WHITE, .95f, "%s", more); } else say(p, F_BIG, size, mx, sy - up - (more ? 20 : 4) * k, MIDDLE, WHITE, 1, "%s", name); if (more && art < 0) say(p, F_TEXT, 14, mx, sy - up - 2 * k, MIDDLE, WHITE, .92f, "%s", more);
+    p->a = a; if (in && p->f->click) { p->d->go[0] = x; p->d->go[1] = z; p->d->go[2] = dist; } return in ? *seen : 0;
+}
