@@ -434,7 +434,7 @@ static void showroom(NSString *dir, id<MTLTexture> t, int from, int to) { // eve
     st->nblocks = st->ndecks = 0; memset(&st->town, 0, sizeof st->town); memset(st->cell, 0, sizeof st->cell); st->ninst = 1; st->cell[NPATCH * NPATCH + 1] = 1; memset(&st->ui, 0, sizeof st->ui); st->ui.hidden = 1; st->ui.open = 99;
     for (int m = from; m < to; m++) { const Model *o = &mesh.model[m]; if (!o->lod[0].count || m == M_HAND || m == M_TOWN) continue;
         Inst k = one[m]; if (!has[m]) { k = (Inst){.h = 1, .c = 1, .a = is_plant(m) ? 0x5c9a34 : 0xf4ecd8, .b = 0xa4513a}; } const float l = hypotf(k.c, k.s); k.c = l; k.s = 0; k.p[0] = k.p[1] = k.p[2] = 0; k.p[1] = 3; st->inst[0] = k; st->what[0] = (uint16_t)m;
-        const float r = o->r * l, top = o->top * k.h, size = fmaxf(r, top * .62f); Cam *c = &st->world.cam; *c = (Cam){.mode = CAM_ABOVE}; c->goal = (Pose){.at = {0, 3 + top * .42f, 0}, .yaw = -.65f, .tilt = .20f, .dist = size * 2.1f + 1.0f}; c->now = c->prev = c->goal;
+        const float r = o->r * l, top = o->top * k.h, size = fmaxf(r, top * .62f); Cam *c = &st->world.cam; *c = (Cam){.mode = CAM_ABOVE}; c->goal = (Pose){.at = {0, 3 + top * .42f - size * .42f, 0}, .yaw = -.65f, .tilt = .24f, .dist = size * 2.3f + 1.0f}; c->now = c->prev = c->goal;
         for (int e = 0; e < 2; e++) { c->goal.yaw = e ? 2.3f : -.65f; c->now = c->prev = c->goal; double w; near_c.x = 1e9f; far_old = 1; shoot(t, 2, &w); save_png(t, [dir stringByAppendingFormat:@"/%03d%c.png", m, "ab"[e]]); }
         printf("%d: %u %u %u %u corners\n", m, o->lod[0].count, o->lod[1].count, o->lod[2].count, o->lod[3].count); }
 }

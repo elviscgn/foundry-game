@@ -184,6 +184,7 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
         float l = saturate(d * 0.42 + 0.40) * 0.62 + 0.38 * saturate(c.r * 2.2); c = mix(float3(0.42, 0.58, 0.86), float3(0.98, 0.96, 0.94), smoothstep(0.12, 0.78, l)); if (CHART) c *= 1 - 0.72 * charted(i.w.xz, f); return float4(tone(thing(c, i.w, f, 0.16)), 1);
     }
     if (i.mat == MAT_FAR) return float4(tone(thing(c * (SUN * saturate(d) + ambient(n, f)), i.w, f, 1.9)), 1);
+    const bool behind = i.mat == MAT_CLOTH && d < 0; if (behind) { n = -n; d = -d; } // the sun shines through a sail
     float chart = charted(i.w.xz, f), s = d > -0.25 && chart < 0.998 ? lit(i.w, n, f, near, far) * drift(i.w.xz, f, noise) : 0; if (CHART) s = mix(s, 1.0, chart); // no shadows on a chart
     float3 e = normalize(f.eye.xyz - i.w);
     if (i.mat == MAT_CROWN) { // a crown seen from further away: clumps of leaves with dark gaps between them
@@ -191,17 +192,18 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
         c *= (0.36 + 0.98 * a) * (0.78 + 0.44 * b); d += (a - 0.6) * 0.5;
     }
     if (i.mat == MAT_LEAF || i.mat == MAT_CROWN) { // light wraps around leaves and glows through them
-        float l = saturate(d * 0.72 + 0.28), through = pow(saturate(dot(-e, f.sun.xyz)), 3.0) * 0.5 + 0.10;
-        c *= SUN * s * (l + through * float3(1.05, 1.1, 0.4)) + ambient(n, f) * (1.40 + 0.75 * f.fog.z);
+        float l = saturate(d * 0.72 + 0.28), through = pow(saturate(dot(-e, f.sun.xyz)), 3.0) * 0.36 + 0.09;
+        c *= SUN * s * (l + through * float3(0.98, 1.05, 0.45)) + ambient(n, f) * (1.40 + 0.75 * f.fog.z);
         return float4(tone(thing(c, i.w, f, 1)), 1);
     }
     if (i.mat == MAT_SLAB) { float2 p = i.w.xz; c = slabs(p, max(length(fwidth(p)) * 0.6, 1e-3), f, noise.sample(rep, float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 73).b - 0.5, noise.sample(rep, p / 17).b - 0.5, noise.sample(rep, p / 3.1).b - 0.5); }
-    if (i.mat == MAT_ROCK) { float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; c *= 0.86 + 0.30 * detail.sample(rep, q / 9).g; }
+    if (i.mat == MAT_ROCK) { float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; const float a = noise.sample(rep, q / 11).b, b = noise.sample(rep, q / 2.7).g, bed = noise.sample(rep, float2(q.x / 47, i.w.y / 2.6 + q.x * 0.03)).b, near_ = saturate(1.5 - length(fwidth(q)) * 9); c *= (0.84 + 0.32 * detail.sample(rep, q / 9).g) * mix(1.0, 0.72 + 0.56 * b, 0.4 + 0.6 * near_) * (0.80 + 0.40 * smoothstep(0.30, 0.70, bed)); d = saturate(d * (0.80 + 0.40 * b)); c = mix(c, c * float3(0.70, 0.80, 0.54), 0.6 * smoothstep(0.5, 0.9, n.y) * smoothstep(0.42, 0.66, a)); }
     if (i.mat == MAT_BARK) { // cracks that run up the trunk, or the rings old palm leaves left behind
         const float2 q = float2(abs(n.x) > abs(n.z) ? i.w.z : i.w.x, i.w.y); const float a = noise.sample(rep, float2(q.x / 2.3, q.y / 13)).b, b = noise.sample(rep, q / 5).g;
         if (i.style == 1) { const float y = i.uv.y * 6.5 + 0.7 * b, k = 1 - smoothstep(0.25, 0.7, fwidth(y)); c *= (0.78 + 0.40 * a) * mix(0.92, 0.62 + 0.46 * smoothstep(0.0, 0.30, fract(y)) , k); }
         else c *= (0.45 + 1.0 * smoothstep(0.25, 0.70, a)) * (0.80 + 0.40 * b);
     }
+    if (behind) c *= float3(0.86, 0.79, 0.66);
     float glass = i.mat == MAT_GLASS ? 1 : 0;
     if (i.mat == MAT_WALL) {
         const uint st = i.style & 127; const float2 at = float2(i.w.x * n.z - i.w.z * n.x, i.w.y); if (st >= W_SHUTTER && st <= W_CORAL) c = aged(c, at, max(length(fwidth(i.w)) * 0.7, 1e-3), st == W_CORAL ? 1.0 : 0.0, i.uv.y, i.seed, noise);
@@ -255,14 +257,14 @@ fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2
     constant float4 *C = f.pal;
     // Ground: grass that dries out in patches, forest floor, bare earth, sand.
     float dry = saturate(b.z + 0.55 * mid.g + 0.35 * big.g), wild = a.w;
-    float3 g = meadow(dry, small.b, mid.b, f); const float close = 1 - smoothstep(0.012, 0.05, px); float fine = 0, grit = 0; if (px < 0.05) { fine = (noise.sample(rep, p / 3.1).b - 0.5) * close; grit = (noise.sample(rep, float2(p.y, p.x) / 1.13).g - 0.5) * close; g *= 1 + 0.55 * fine + 0.45 * grit; } // up close the ground has grain g = mix(g, C[P_FLOOR].rgb * (1 + 0.5 * small.g), over(wild + 0.35 * mid.r + 0.2 * small.g, 0.42, 0.16) * 0.92);
-    float bare = over(b.y + 0.55 * mid.g + 0.30 * small.g, 0.52, 0.09) * (1 - 0.6 * wild); float3 e = C[P_SOIL].rgb * (1 + 0.45 * small.g + 0.3 * mid.b + 0.5 * fine + 0.35 * grit); if (C[P_SOIL].w > 1.5) e = mix(e, flags(p, px, f, mid.g, small.g, fine), smoothstep(0.90, 0.97, b.y) * (1 - wild)); g = mix(g, e, bare);
+    float3 g = meadow(dry, small.b, mid.b, f); const float close = 1 - smoothstep(0.012, 0.05, px); float fine = 0, grit = 0; if (px < 0.05) { fine = (noise.sample(rep, p / 3.1).b - 0.5) * close; grit = (noise.sample(rep, float2(p.y, p.x) / 1.13).g - 0.5) * close; g *= 1 + 0.55 * fine + 0.45 * grit; } g = mix(g, C[P_FLOOR].rgb * (1 + 0.5 * small.g), over(wild + 0.35 * mid.r + 0.2 * small.g, 0.42, 0.16) * 0.92);
+    float bare = over(b.y + 0.55 * mid.g + 0.30 * small.g, 0.52, 0.09) * (1 - 0.6 * wild); float3 e = C[P_SOIL].rgb * (1 + 0.45 * small.g + 0.3 * mid.b + 0.5 * fine + 0.35 * grit); if (C[P_SOIL].w > 1.5 && b.y > 0.90) e = mix(e, flags(p, px, f, mid.g, small.g, fine), smoothstep(0.90, 0.97, b.y) * (1 - wild)); g = mix(g, e, bare);
     // Rock: flat layers across the face, patches of stone inside them, and every facet its own shade.
     float yy = y + 3.0 * big.r + 1.2 * mid.r, turn = smoothstep(0.35, 0.65, abs(sn.x) / (abs(sn.x) + abs(sn.z) + 1e-4)); float stone = mix(detail.sample(rep, float2(p.x / 34, yy / 26)).g, detail.sample(rep, float2(p.y / 34, yy / 26)).g, turn) - 0.5;
     float layer = noise.sample(rep, float2(yy / 130, 0.37), level(1.5)).r - 0.5, thin = noise.sample(rep, float2(yy / 90, 0.71), level(1)).g - 0.5, facet = fract(sin(dot(floor(fn * 6 + 0.5), float3(12.9898, 78.233, 37.719))) * 43758.5453);
     float3 k = mix(C[P_ROCK2].rgb, C[P_ROCK1].rgb, smoothstep(-0.30, 0.05, layer + 0.35 * stone + 0.5 * mid.b)); k = mix(k, C[P_ROCK3].rgb, smoothstep(0.02, 0.30, thin + 0.30 * stone + 0.35 * mid.r)); k = mix(k, C[P_BAND].rgb, 0.45 * smoothstep(0.17, 0.20, thin + 0.05 * small.r));
     k *= (0.88 + 0.24 * facet) * (1 + 0.16 * stone);
-    float rock = over(1 - sn.y + 0.16 * mid.b + 0.10 * small.b, 0.235, 0.035); rock = max(rock, dug);
+    float rock = over(1 - sn.y + 0.16 * mid.b + 0.10 * small.b, 0.235, 0.035); rock = max(max(rock, dug), over(1 - fn.y, 0.48, 0.08)); // a wall is stone, even one narrower than the map can see
     float sand = over(b.x + 0.5 * mid.g * (1 - b.x) + 0.12 * small.g, 0.5, 0.10) * (1 - dug); float3 sa = C[P_SAND].rgb * (1 + 0.16 * small.b + 0.12 * mid.g + 0.22 * fine + 0.20 * grit); sa = mix(sa, C[P_WET].rgb, 1 - smoothstep(0.18, 0.55, y + 0.5 * small.g));
     float3 c = mix(g, k, rock); c = mix(c, sa, sand * (1 - rock)); float snow = over(y + 26 * mid.r + 10 * small.g - 62 * max(1 - sn.y - 0.20, 0.0), C[P_TOP].w, 3.0) * (1 - dug); c = mix(c, C[P_TOP].rgb, snow);
     float3 n = normalize(mix(sn, fn, rock * 0.80 * (1 - snow))); n = normalize(n + float3(small.r, 0, small.b) * 0.14 * (1 - rock));

@@ -20,7 +20,6 @@ void fresh(B *b) { b->v0 = b->m->nv; memset(table, 0, sizeof table); }
 void end(B *b) { b->o->lod[b->lod].count = b->m->nix - b->o->lod[b->lod].first; }
 
 // ---- plants ----
-static uint32_t dim(uint32_t c, float k) { uint32_t o = 0; for (int q = 0; q < 24; q += 8) o |= (uint32_t)clampf((float)(c >> q & 255) * k, 0, 255) << q; return o; }
 // A round stem along a bent line, with roots that spread at its foot. style: 0 rough bark, 1 the rings of a palm.
 static void stem(B *b, V3 from, V3 to, float bend, float r0, float r1_, float foot, int sides, int parts, uint32_t col, int style) {
     const V3 all = sub(to, from), side = norm(cross(all, v3(.3f, 0, 1))); const float len = sqrtf(dot(all, all)); V3 ring[2][12], out[2][12]; const V3 ref = fabsf(all.z) > .8f * len ? v3(1, 0, 0) : v3(0, 0, 1); uint32_t was = 0;
@@ -71,7 +70,7 @@ static void star(B *b, V3 top, int n, float len, float wide, uint32_t *s) { // a
 }
 static void nut(B *b, V3 c, float r, uint32_t col);
 static void palm(Mesh *m, int id, float tall, float lean, uint32_t seed) { // a coconut palm
-    B b; begin(&b, m, id, 46, 120, 320, 800); b.o->far[4] = 4000; b.o->cast = 3; const uint32_t TRUNK = 0xa58c6c;
+    B b; begin(&b, m, id, 38, 105, 290, 700); b.o->far[4] = 4000; b.o->cast = 3; const uint32_t TRUNK = 0xa58c6c;
     for (int l = 0; l < 5; l++) {
         uint32_t s = seed; level(&b); const V3 top = v3(lean, tall, lean * .3f); const float bend = -.13f * tall * (lean > 1 ? 1 : .35f);
         if (l == 4) { umbrella(&b, add(top, v3(0, .9f, 0)), 3.3f, 1.7f, .90f, .52f); break; }
@@ -80,7 +79,7 @@ static void palm(Mesh *m, int id, float tall, float lean, uint32_t seed) { // a 
         const int n = l == 0 ? 21 : l == 1 ? 15 : 9, parts = l == 0 ? 8 : l == 1 ? 5 : 2;
         for (int i = 0; i < n; i++) { // the youngest leaves stand up in the middle, the oldest hang
             const float age = (i + .5f) / n, a = i * 2.39996f + rr(&s, -.16f, .16f), len = rr(&s, 3.7f, 4.6f) * (.72f + .34f * ramp(0, .3f, age)); V3 P[12]; rib(add(top, v3(cosf(a) * .10f, .22f - .30f * age, sinf(a) * .10f)), a, 1.32f - 1.55f * powf(age, .85f), 1.05f + .45f * age, len, parts, P);
-            const float light = 1.08f - .34f * age, tint = .10f - .10f * age; if (l == 0) plume(&b, P, parts, 3, a, .98f, .075f, .15f + .5f * age, i > n - 3 ? .9f : light, i > n - 3 && seed != 23 ? 2 : tint, &s); else if (l == 1) plume(&b, P, parts, 2, a, .98f, .15f, .15f + .5f * age, light * .94f, tint, &s); else frond(&b, P, parts, a, .52f, .45f + .5f * age, 0, light * .90f, tint * .6f, &s); }
+            const float light = .90f - .26f * age, tint = .05f - .05f * age; if (l == 0) plume(&b, P, parts, 3, a, .98f, .075f, .15f + .5f * age, i > n - 3 ? .9f : light, i > n - 3 && seed != 23 ? 2 : tint, &s); else if (l == 1) plume(&b, P, parts, 2, a, .98f, .15f, .15f + .5f * age, light * .94f, tint, &s); else frond(&b, P, parts, a, .52f, .45f + .5f * age, 0, light * .90f, tint * .6f, &s); }
         if (l == 0) for (int i = 0; i < 7; i++) nut(&b, add(top, v3(cosf(i * 2.4f) * .24f, -.20f - .11f * (i % 3), sinf(i * 2.4f) * .24f)), .135f, i % 3 ? 0x7d8a34 : 0x8a6234);
     }
     b.o->r = 4.5f; b.o->top = tall + 3; end(&b);
@@ -114,7 +113,7 @@ static void leaves(B *b, const Lobe *L, int nl, int me, V3 mid, float lo, float 
     }
 }
 static void broadleaf(Mesh *m, int id, float tall, float wide, float flat, int nl, uint32_t seed, float size, uint32_t bark, float stem_) {
-    const float near = id >= M_CLOVE ? .70f : 1; const int big = tall > 3; B b; begin(&b, m, id, (big ? 38 : 24) * near, (big ? 92 : 55) * near, (big ? 380 : 190) * near, big ? 850 : 650); if (big) b.o->far[4] = 4000; b.o->cast = 3;
+    const float near = id >= M_CLOVE ? .70f : 1; const int big = tall > 3; B b; begin(&b, m, id, (big ? 30 : 20) * near, (big ? 76 : 48) * near, (big ? 330 : 170) * near, big ? 750 : 600); if (big) b.o->far[4] = 4000; b.o->cast = 3;
     uint32_t s = seed; Lobe L[10]; const float base = tall * stem_; const V3 mid = v3(0, base + (tall - base) * .28f, 0);
     for (int i = 0; i < nl; i++) { float a = 6.2832f * i / fmaxf(nl - 1, 1) + rr(&s, -.3f, .3f), q = i ? wide * rr(&s, .46f, .62f) : 0, r = wide * (i ? rr(&s, .38f, .56f) : .60f), h = i ? rr(&s, .28f, .66f) : .68f; L[i] = (Lobe){v3(cosf(a) * q, base + (tall - base) * h, sinf(a) * q), v3(r, r * flat, r)}; }
     const float lo = base - .1f * tall, hi = tall * 1.02f; const uint32_t kept = s;
@@ -131,7 +130,7 @@ static void broadleaf(Mesh *m, int id, float tall, float wide, float flat, int n
 static void pine(Mesh *m, int id, float tall, float wide, uint32_t seed) {
     B b; begin(&b, m, id, 42, 120, 420, 4000); b.o->cast = 2;
     { uint32_t s = seed; level(&b); stem(&b, v3(0, -.6f, 0), v3(0, tall * .96f, 0), 0, .026f * tall, .004f * tall, .6f, 8, 6, 0x7a5538, 0); // up close: whorls of drooping branches
-      for (int i = 0; i < 13; i++) { const float t = i / 13.f, r = wide * powf(1 - t * .93f, .85f); const int k = 11 - i / 2; for (int j = 0; j < k; j++) { V3 P[12]; const float a = 6.2832f * j / k + i * .77f + rr(&s, -.15f, .15f), y = tall * (.13f + .83f * t) + rr(&s, -.1f, .1f); rib(v3(0, y, 0), a, .05f + .75f * t, .75f - .3f * t, r * rr(&s, .88f, 1.12f), 4, P); frond(&b, P, 4, a, .34f * r * (1 - .2f * t) + .08f, .55f, 1, (.66f + .42f * t) * rr(&s, .9f, 1.1f), .03f, &s); } } }
+      for (int i = 0; i < 18; i++) { const float t = i / 18.f, r = wide * powf(1 - t * .90f, .85f); const int k = 11 - i * 6 / 18; for (int j = 0; j < k; j++) { V3 P[12]; const float a = 6.2832f * j / k + i * .77f + rr(&s, -.15f, .15f), y = tall * (.13f + .83f * t) + rr(&s, -.1f, .1f); rib(v3(0, y, 0), a, .05f + 1.0f * t, .75f - .3f * t, r * rr(&s, .88f, 1.12f), 4, P); frond(&b, P, 4, a, .34f * r + .10f, .55f, 1, (.66f + .42f * t) * rr(&s, .9f, 1.1f), .03f, &s); } } }
     for (int l = 0; l < 3; l++) {
         uint32_t s = seed; level(&b); const int tiers = l == 0 ? 6 : l == 1 ? 3 : 1, sides = l == 0 ? 11 : l == 1 ? 6 : 5; if (l < 2) stem(&b, v3(0, -.6f, 0), v3(0, tall * .3f, 0), 0, .030f * tall, .024f * tall, l ? 0 : .6f, l ? 3 : 8, l ? 1 : 4, 0x7a5538, 0);
         for (int i = 0; i < tiers; i++) { float t0 = (float)i / tiers, y0 = tall * (.13f + .80f * t0), y1 = tall * (.13f + .80f * fminf(t0 + 1.55f / tiers, 1.085f)), r = wide * (1 - t0 * .86f) * (l == 1 ? 1.02f : 1), roll = rr(&s, 0, 6); V3 tip = v3(rr(&s, -.05f, .05f), y1, rr(&s, -.05f, .05f));
@@ -169,7 +168,7 @@ static void rock(Mesh *m, int id, float sx, float sy, float sz, int blocky, uint
     for (int i = 0; i < 20; i++) {
         V3 d; float r;
         if (i < 6) { d = norm(v3(box[i][0] + rr(&s, -.22f, .22f), box[i][1] + (i < 4 ? rr(&s, -.05f, .28f) : 0), box[i][2] + rr(&s, -.22f, .22f))); r = i == 5 ? .5f : rr(&s, .86f, 1.0f); }
-        else { float a = i * 2.39996f + rr(&s, -.4f, .4f), y = i < 13 ? rr(&s, .25f, .85f) : rr(&s, -.2f, .95f); d = norm(v3(cosf(a), y, sinf(a))); r = blocky ? rr(&s, 1.02f, 1.24f) : rr(&s, .84f, 1.04f); }
+        else { float a = i * 2.39996f + rr(&s, -.4f, .4f), y = i < 13 ? rr(&s, .25f, .85f) : rr(&s, -.2f, .95f); d = norm(v3(cosf(a), y, sinf(a))); r = blocky ? rr(&s, .96f, 1.16f) : rr(&s, .84f, 1.04f); }
         (void)S; V3 g = norm(v3(d.x / sx, d.y / sy, d.z / sz)); float k = 1 / sqrtf(d.x / sx * d.x / sx + d.y / sy * d.y / sy + d.z / sz * d.z / sz); pl[n][0] = g.x; pl[n][1] = g.y; pl[n][2] = g.z; pl[n++][3] = r * k;
     }
     static const int use[3] = {18, 11, 7}; for (int l = 0; l < 3; l++) { level(&b); cut_stone(&b, pl, use[l], seed, MAT_ROCK, 1); }
@@ -181,7 +180,7 @@ static void cloud(Mesh *m, int id, uint32_t seed) { // flat underneath, piled up
     for (int i = 0; i < n; i++) { const int small = i >= 11; float t = small ? rr(&s, -.92f, .92f) : (i + .5f) / 11 * 2 - 1, big = 1 - t * t * .80f, r = big * (small ? rr(&s, .10f, .19f) : rr(&s, .24f, .38f)); V3 c = v3(t * 1.02f, small ? big * rr(&s, .12f, .52f) : r * .42f + big * rr(&s, 0, .16f), rr(&s, -.26f, .26f));
         for (int f = 0; f < 20; f++) { V3 q[3]; for (int k = 0; k < 3; k++) { const float *p = ICO[ICF[f][k]]; q[k] = v3(p[0], p[1], p[2]); }
             V3 h[6] = {q[0], q[1], q[2], norm(add(q[0], q[1])), norm(add(q[1], q[2])), norm(add(q[2], q[0]))}; static const uint8_t S[4][3] = {{0, 3, 5}, {3, 1, 4}, {5, 4, 2}, {3, 4, 5}};
-            for (int e = 0; e < 4; e++) for (int k = 0; k < 3; k++) { V3 d = h[S[e][k]], p = add(c, v3(d.x * r * 1.08f, d.y * r, d.z * r)); const int low = p.y < .03f; if (low) p.y = .03f; pt(&b, p, low ? v3(0, -.6f, 0) : norm(add(mul(d, .38f), mul(norm(v3(p.x * .8f, p.y * 1.6f - .10f, p.z * 2.2f)), .85f))), low ? 0 : gray(ramp(-.02f, .46f, p.y) * 1.9f), MAT_CLOUD, 0); } } }
+            for (int e = 0; e < (small ? 1 : 4); e++) for (int k = 0; k < 3; k++) { V3 d = small ? q[k] : h[S[e][k]], p = add(c, v3(d.x * r * 1.08f, d.y * r, d.z * r)); const int low = p.y < .03f; if (low) p.y = .03f; pt(&b, p, low ? v3(0, -.6f, 0) : norm(add(mul(d, .38f), mul(norm(v3(p.x * .8f, p.y * 1.6f - .10f, p.z * 2.2f)), .85f))), low ? 0 : gray(ramp(-.02f, .46f, p.y) * 1.9f), MAT_CLOUD, 0); } } }
     b.o->r = 1.3f; b.o->top = 1; end(&b);
 }
 

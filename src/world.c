@@ -90,7 +90,7 @@ static float slope_at(const State *s, float x, float z) { const uint8_t *a = s->
 typedef struct { uint32_t a, b; } Two;
 static void plants(State *s, Make *w) {
     const uint32_t kind = s->world.kind, sd = w->seed; const float step = kind == LAND_PINES ? 4.7f : kind == LAND_CANYON ? 6.2f : kind == LAND_ZANZIBAR ? 6.4f : 5.3f; const float L = land_size(kind); const int n = (int)((L - 80) / step);
-    static const Two LEAF[LANDS] = {{0x74922a, 0x35682e}, {0x6f9c2c, 0x3f7a30}, {0x4a8426, 0x27602a}, {0x7e9434, 0x596f30}, {0x4f8e2c, 0x2a6636}, {0x2f6a3c, 0x245438}, {0x5f9430, 0x3b7434}}, PALM[LANDS] = {{0x9fc22e, 0x6fa32a}, {0xa6cc34, 0x7ab02e}, {0x82b22a, 0x5a942a}, {0x94aa3a, 0x748f34}, {0x8fbf30, 0x62a02c}, {0x7fa040, 0x608a38}, {0x7a9638, 0x547f34}};
+    static const Two LEAF[LANDS] = {{0x74922a, 0x35682e}, {0x6f9c2c, 0x3f7a30}, {0x4a8426, 0x27602a}, {0x7e9434, 0x596f30}, {0x4f8e2c, 0x2a6636}, {0x2f6a3c, 0x245438}, {0x5f9430, 0x3b7434}}, PALM[LANDS] = {{0x839f3e, 0x5f8c36}, {0x88a644, 0x66963c}, {0x6e9238, 0x4f7f36}, {0x84964a, 0x687f40}, {0x789d3e, 0x568a38}, {0x708c48, 0x567a40}, {0x6f8742, 0x50743a}};
     for (int j = 0; j < n; j++) for (int i = 0; i < n; i++) {
         #define R(k) rnd(i, j, sd + 700 + (k))
         float x = 40 - L / 2 + (i + .15f + .7f * R(0)) * step, z = 40 - L / 2 + (j + .15f + .7f * R(1)) * step; int a = at(x), b = at(z); float y = s->h[b][a]; if (y < .5f && !(kind == LAND_ZANZIBAR && y > -.3f && s->land[b][a][3] > 90)) continue;

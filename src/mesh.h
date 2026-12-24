@@ -27,3 +27,4 @@ static inline uint32_t gray(float v) { int k = (int)clampf(v * 128, 0, 255); ret
 static inline uint32_t warm(float v, float w) { int r = (int)clampf(v * 128 * (1 + w), 0, 255), g = (int)clampf(v * 128, 0, 255), l = (int)clampf(v * 128 * (1 - w * 1.6f), 0, 255); return (uint32_t)(r << 16 | g << 8 | l); } // w above 0 is yellower
 static inline float r1(uint32_t *s) { *s = *s * 1664525u + 1013904223u; uint32_t h = *s; h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 13; return (h >> 8) * 0x1p-24f; }
 static inline float rr(uint32_t *s, float a, float b) { return a + (b - a) * r1(s); }
+static inline uint32_t dim(uint32_t c, float k) { uint32_t o = 0; for (int q = 0; q < 24; q += 8) o |= (uint32_t)clampf((float)(c >> q & 255) * k, 0, 255) << q; return o; }
