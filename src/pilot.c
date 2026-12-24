@@ -1,18 +1,31 @@
 // A pretend player: looks at the country the way you would and gives one order at a time. Used by the tests and for pictures of a game under way.
 #include "game.h"
 #include <math.h>
+static int64_t left_over(const State *s, const Deal *d, int make) { // what an order leaves you if you buy from the cheapest who is quick enough. Below zero: no use
+    Seller q[3]; int64_t cost = 0; if (d->good == G_CAN) return d->pay - (int64_t)d->kg * 330; const int parts = make ? 2 : 1; for (int k = 0; k < parts; k++) { const int g = make ? k ? G_FUEL : G_ORE : d->good; const int n = deals_sellers(s, g, d->kg * (make && !k ? ORE_FOR : 1), q); int64_t best = 0; for (int i = 0; i < n; i++) if (!q[i].risk && q[i].ticks + DAY * (make ? 4 : 2) < d->days && (!best || q[i].cost < best)) best = q[i].cost; if (!best) return -1; cost += best; }
+    return d->pay - cost;
+}
+static Order trade(const State *s) { // orders: say yes to what pays best, buy what it takes, build the mill as soon as an order for steel can pay for it
+    const Trade *t = &s->world.trade; const Play *p = &s->world.play; const int64_t c = p->cash; int64_t most = 0; int best = -1; const int mill = play_mill(p); int fishery = 0; for (int k = 0; k < WORKS; k++) fishery |= p->works[k].on && p->works[k].size <= BIG && p->works[k].linked;
+    for (int i = 0; i < DEALS; i++) { const int step = deals_step(s, i); const Deal *d = &t->deal[i]; if (step == STEP_STEEL && c > COST_MILL + 1000000) { Pt w[8]; float r[8]; const int n = lay_spots(s, w, r); if (n) return (Order){.what = DO_MILL, .x = w[0].x, .z = w[0].z}; }
+        const int g = step == STEP_ORE ? G_ORE : step == STEP_FUEL ? G_FUEL : step == STEP_BUY ? d->good : -1; if (g < 0) continue; Seller q[3]; const int n = deals_sellers(s, g, deals_missing(s, g), q); int from = -1; for (int k = 0; k < n; k++) if (!q[k].risk && q[k].cost <= c && p->tick + q[k].ticks + DAY * (g == d->good ? 1 : 3) < d->until && (from < 0 || q[k].cost < q[from].cost)) from = k; if (from >= 0) return (Order){.what = DO_BUY, .who = (uint32_t)(g | q[from].who << 4)}; }
+    if (deals_running(t) >= deals_most(t)) return (Order){0}; int busy = 0; for (int i = 0; i < DEALS; i++) busy |= t->deal[i].on && t->deal[i].good == G_STEEL;
+    for (int i = 0; i < OFFERS; i++) { const Deal *d = &t->offer[i]; if (!d->on || (d->good == G_CAN && !fishery) || (d->good == G_STEEL && (busy || (mill < 0 && c + d->early < COST_MILL + 1500000)))) continue; const int64_t v = left_over(s, d, d->good == G_STEEL); if (v > most && c + d->early > (d->pay - v) * (d->good == G_STEEL ? 0 : 1)) { most = v; best = i; } }
+    return best < 0 ? (Order){0} : (Order){.what = DO_TAKE, .who = (uint32_t)best};
+}
 Order pilot(Pilot *a, const State *s) {
     if (!a->spots) a->spots = lay_spots(s, a->spot, a->road);
     const Play *p = &s->world.play; const Order none = {0}; if (p->tick < a->next) return none; a->next = p->tick + (uint32_t)a->lazy * 120; const int64_t c = p->cash; int boats = 0, works = 0, store = play_store(p), big = 0, small = -1;
     for (int k = 0; k < BOATS; k++) boats += p->boat[k].on;
-    for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size != STORE) works++, big |= p->works[k].size == BIG, small = small < 0 && p->works[k].size == SMALL && !p->works[k].rise ? k : small;
+    for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG) works++, big |= p->works[k].size == BIG, small = small < 0 && p->works[k].size == SMALL && !p->works[k].rise ? k : small;
     if (p->boat[0].on && p->boat[0].doing == IDLE) return (Order){.what = DO_SEND};
     for (int k = 0; k < WORKS; k++) if (p->works[k].on && !p->works[k].linked && c > 700000) { const Yard *y = &s->town.port; return (Order){.what = DO_ROAD, .who = (uint32_t)k, .x = y->x - y->ox * 53 - y->ax * 8, .z = y->z - y->oz * 53 - y->az * 8}; }
-    if (store < 0 && p->eaten && c > COST_STORE + 400000) return (Order){.what = DO_STORE, .x = a->spot[0].x, .z = a->spot[0].z};
+    if (!p->ship.crane && (s->world.trade.done >= 4 || (works && big)) && c > COST_CRANE + 1500000) return (Order){.what = DO_CRANE};
+    if (store < 0 && p->eaten && c > COST_STORE + 400000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_STORE, .x = q[0].x, .z = q[0].z}; }
+    const Order o = a->fish ? none : trade(s); if (o.what) return o;
     if (!works && store >= 0 && c > COST_CANNERY + 400000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_CANNERY, .x = q[0].x, .z = q[0].z}; }
-    int starving = 0, crowded = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size != STORE && !p->works[k].rise) { starving += p->works[k].raw < 1000; crowded += play_room(&p->works[k]) < 5000; }
+    int starving = 0, crowded = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG && !p->works[k].rise) { starving += p->works[k].raw < 1000; crowded += play_room(&p->works[k]) < 5000; }
     if (works && boats < BOATS && starving && p->raw < 7000 && c > COST_BOAT + 400000) return (Order){.what = DO_BOAT};
     if (works && p->raw > 12000 && crowded && c > COST_BIGGER + 1500000) if (small >= 0) return (Order){.what = DO_BIGGER, .who = (uint32_t)small};
-    if (works && !p->ship.crane && big && c > COST_CRANE + 1500000) return (Order){.what = DO_CRANE};
     return none;
 }

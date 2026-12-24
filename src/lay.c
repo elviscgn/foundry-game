@@ -164,7 +164,7 @@ void lay_loops(State *s) {
         w->linked = (uint8_t)lay_round(s, w, o, -1); if (w->linked && w->size == STORE) for (int v = 0; v < VILLAGES; v++) if (play_live(s, v) > 0) lay_round(s, w, &s->round[v], v); }
 }
 void lay_wake(State *s) { // after loading: everything again, in the order it was built
-    Play *p = &s->world.play; memset(s->fresh, 0, sizeof s->fresh); for (uint32_t i = 0; i < p->nlaid; i++) { if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100); } if (p->ship.crane) lay_crane(s); lay_loops(s);
+    Play *p = &s->world.play; int craned = 0; memset(s->fresh, 0, sizeof s->fresh); for (uint32_t i = 0; i < p->nlaid; i++) { if (p->laid[i] == CRANE_LAID) { lay_crane(s); craned = 1; } else if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100); } if (p->ship.crane && !craned) lay_crane(s); /* saved before cranes were in the list */ lay_loops(s);
 }
 
 int lay_spots(const State *s, Pt spot[8], float road[8]) { // the places nearest to the harbour where a fish factory fits and a road reaches it, best first

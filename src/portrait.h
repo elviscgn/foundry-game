@@ -8,6 +8,7 @@ typedef struct { int icon, model; float turn, tilt; uint32_t a, b; } Portrait; /
 typedef struct { float right[4], up[4], deep[4]; uint32_t a, b, pad[2]; } Mini; // where a corner lands in the picture: three directions, each with a shift
 static const Portrait PORTRAIT[] = {
     {I_BOAT, M_TRAWLER, .75f, .34f, 0xe0553d, 0xe0553d}, {I_LORRY, M_LORRY, .75f, .34f, 0x2f86b0, 0x2f86b0}, {I_CANNERY, M_CANNERY, .70f, .42f, 0xe0553d, 0xe0553d}, {I_BIGGER, M_BIGGER, .70f, .42f, 0xe0553d, 0xe0553d},
+    {I_MILL, M_MILL, .70f, .42f, 0xe0553d, 0xe0553d},
     {I_STORE, M_STORE, .70f, .42f, 0x2f86b0, 0x2f86b0}, {I_CRANE, M_CRANE, .70f, .22f, 0xe0452e, 0xe0452e}, {I_PORT, M_COASTER, .75f, .34f, 0x2f86b0, 0xe0553d}, {I_HOUSE, M_WONDERS, .70f, .34f, 0xf4ecd8, 0xc9482f}, {I_LIGHT, M_LIGHT, .60f, .20f, 0xf4ecd8, 0xe0553d}, {I_GEM, M_CRYSTAL, .60f, .30f, 0x35c4b5, 0x35c4b5},
 };
 #define PORTRAITS ((int)(sizeof PORTRAIT / sizeof *PORTRAIT))

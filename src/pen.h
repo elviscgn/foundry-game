@@ -8,7 +8,7 @@
 
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
 enum { LEFT, MIDDLE, RIGHT };
-enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_RANK = 290 }; // who uses which number in Ui.warm
+enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_RANK = 290, W_ORDER = 384 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
 typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain; uint32_t hole; Quad *glow; } Pen; // hole: what shows through a white icon, 0 is navy. glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
 
@@ -39,7 +39,7 @@ static float say(Pen *p, int font, float size, float x, float y, int side, uint3
         letters(p, g, at, y + (1 - in) * e * .22f, e, pass ? Q_TEXT : Q_GLOW, pass ? rgb : NAVY, in * alpha); if (!pass) p->glow->q = mixf(.10f, .24f, huge); at += g->adv * e; } }
     return w;
 }
-static const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
+static inline const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
 
 // ---- the mouse ----
 static int over(Pen *p, float x0, float y0, float x1, float y1) { const Face *f = p->f; int in = p->a > .5f && f->x >= x0 && f->x <= x1 && f->y >= y0 && f->y <= y1; if (in) p->d->hot |= HOT_HAND; return in; }

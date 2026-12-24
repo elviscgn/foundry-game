@@ -160,5 +160,7 @@ void nations_day(Nations *w) {
 void nations_start(Nations *w, uint64_t seed, int years) { memset(w, 0, sizeof *w); w->dice = seed * 0x9E3779B97F4A7C15ull + 1; for (int i = 0; i < 9; i++) rnd(w); tables(); begin(w); for (int d = 0; d < years * 365; d++) nations_day(w); w->made = 1; }
 double nations_price(int g) { tables(); return base[g]; }
 double nations_pays(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] / (1 + fmax(0, FREIGHT[g]) * far_[0][i]); } // what is left of their price once it has come by ship from you
+double nations_asks(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] * (1 + fmax(0, FREIGHT[g]) * far_[0][i]); } // what it costs you, brought to your harbour
+double nations_far(int i) { tables(); return far_[0][i]; } // .6 next door, 1.8 on the other side of the Earth
 float nations_gdp(const Nation *x) { return x->slow > 0 ? (float)(25500 * x->slow * x->slow) : 0; } // income in dollars. The curve puts the poorest at $850 and the richest near $90,000 when you start: fish alone never gets you far, factories do
 void nations_passed(Nations *w, int who, int place) { tell(w, TALE_PASSED, who, place, 0); }
