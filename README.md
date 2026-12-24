@@ -30,7 +30,7 @@ It's one map. No loading, no separate world screen.
 
 ## Play it
 
-You need a Mac with Apple silicon and Xcode's command line tools.
+For now, Foundry is only supported on Mac (Apple silicon). Install Xcode's command line tools first, then:
 
 ```sh
 git clone https://github.com/elviscgn/foundry-game.git
