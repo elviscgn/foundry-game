@@ -81,17 +81,19 @@ static void clouds(Pen *p) { // what you fly through between the island and the 
 }
 void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, Did *did) {
     Ui *u = &s->ui; memset(did, 0, sizeof *did); Pen pen = {.s = s, .u = u, .t = t, .f = f, .v = v, .q = out, .d = did, .k = clampf(fminf(f->h / 800, f->w / 1180), .72f, 2), .a = 1, .slow = -1}, *p = &pen; const float k = p->k, W = f->w, H = f->h, dt = f->dt, foot = v->foot; char n[24];
-    u->open += dt; if ((f->click || f->key) && u->open < 2.4f) u->open = 2.4f;
+    u->open += f->fade > 0 ? 0 : dt; if ((f->click || f->key) && u->open < 2.4f) u->open = 2.4f;
+    if (f->front) { u->open = 0; front(p, 1); p->a = 1; quad(p, Q_ROUND, 0, 0, W, H, NAVY, 1 - ramp(.05f, .9f, f->since)); return; }
+    const int menu = u->tool >= TOOL_MENU; const float paused = ease(&u->warm[W_MENU], menu, 11, dt); const Face *const real = f; Face still = *f; if (menu) still.key = still.click = 0, still.x = still.y = -99, f = pen.f = &still; // behind the menu nothing hears you
     // Keys and what they switch.
     const uint32_t asked = f->key >= KEY_SURVEY && f->key <= KEY_WORLDS ? (uint32_t)(TOOL_SURVEY + f->key - KEY_SURVEY) : TOOL_NONE, before = u->tool;
     if (f->key == KEY_HIDE) u->hidden ^= 1;
     const int yours = s->world.play.made; // a country of your own, with money
-    if (f->key == KEY_ESC) { if (u->tool == TOOL_BUILD && u->plan) u->plan = PLAN_NONE; else u->tool = TOOL_NONE; }
+    if (f->key == KEY_ESC && !v->globe) { if (u->tool == TOOL_BUILD && u->plan) u->plan = PLAN_NONE; else u->tool = u->tool == TOOL_NONE && u->open > 2.4f && !u->leave ? TOOL_MENU : TOOL_NONE; }
     if (yours && f->key == KEY_BUILD) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
     if (asked) u->tool = u->tool == asked ? TOOL_NONE : asked;
-    if (foot > .3f) u->tool = TOOL_NONE;
+    if (foot > .3f && u->tool < TOOL_MENU) u->tool = TOOL_NONE;
     if (f->key == KEY_GLOBE) did->globe = 1; if (v->globe) { atlas(p); clouds(p); return; }
-    const float base = (u->hidden ? 0 : 1) * (1 - v->away), settle = ramp(2.4f, 3.3f, u->open), shown = base * ramp(2.9f, 3.6f, u->open) * (1 - ramp(0, .6f, u->worlds)), above = shown * (1 - ramp(0, .5f, foot)), below = base * ramp(.6f, 1, foot);
+    const float base = (u->hidden ? 0 : 1) * (1 - v->away) * (1 - paused), settle = ramp(2.4f, 3.3f, u->open), shown = base * ramp(2.9f, 3.6f, u->open) * (1 - ramp(0, .6f, u->worlds)), above = shown * (1 - ramp(0, .5f, foot)), below = base * ramp(.6f, 1, foot);
     char name[40]; land_name(s->world.kind, s->world.seed, name);
 
     p->a = above; quad(p, Q_SHADE, 0, H - 190 * k, W, H, DEEP, .6f)->p = -1; quad(p, Q_SHADE, 0, 0, W, 150 * k, DEEP, .5f)->p = 1; // a little deeper where the words are
@@ -104,6 +106,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     if (tool(p, 1, tx, ty, I_WALK, "Walk", "2", u->tool == TOOL_WALK)) u->tool = u->tool == TOOL_WALK ? TOOL_NONE : TOOL_WALK;
     if (tool(p, 2, tx + 104 * k, ty, I_WORLDS, "Islands", "3", u->tool == TOOL_WORLDS)) u->tool = TOOL_WORLDS;
     if (earth_button(p, tx + 208 * k, ty)) did->globe = 1;
+    { const float x = W - 58 * k; const int in = over(p, x - 34 * k, ty - 34 * k, x + 34 * k, ty + 57 * k); keep_clear(p, x - 42 * k, ty - 42 * k, W, H, 1); knob(p, x, ty, 27, I_MENU, 28, warm(p, W_MENU + 1, in), 0); say(p, F_BOLD, 15, x, ty + 51 * k, MIDDLE, WHITE, 1, "Menu"); if (in && f->click) u->tool = TOOL_MENU; }
     if (u->tool == TOOL_WORLDS && before != TOOL_WORLDS) { u->kind = s->world.kind; u->seed = s->world.seed; u->drawn = 0; }
     if (u->tool == TOOL_SURVEY && before != TOOL_SURVEY) { u->reach = 0; memset(u->warm + W_VEIN, 0, 3 * VEINS * sizeof *u->warm); u->from[0] = s->world.cam.now.at[0]; u->from[1] = s->world.cam.now.at[2]; }
 
@@ -127,12 +130,12 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
 
     // Another island.
     uint32_t layer = 0; dims_first(p, &layer); ease(&u->worlds, u->tool == TOOL_WORLDS, 9, dt); worlds(p); dims_first(p, &layer); if (u->leave > 0) { u->leave = fminf(u->leave + dt / .35f, 1); did->hot |= HOT_COVER; if (u->leave >= 1) { did->start = 1; did->kind = u->kind; did->seed = u->seed; } }
-    p->a = 1; quad(p, Q_ROUND, 0, 0, W, H, NAVY, fmaxf(1 - ramp(.1f, 1.5f, u->open), u->leave)); layer = did->n;
+    p->a = 1; quad(p, Q_ROUND, 0, 0, W, H, NAVY, fmaxf(f->fade != 0 ? 0 : 1 - ramp(.1f, 1.5f, u->open), u->leave)); layer = did->n;
 
     // The name of the island: first across the whole view, then in its corner.
-    p->a = base * (1 - ramp(0, .6f, u->worlds)) * (1 - ramp(0, .5f, foot)) * (1 - u->leave); { const float big = fminf(112, W * .82f / fmaxf(wide(p, F_BIG, 1, name) * 1, 1e-3f)), size = mixf(big, 34, settle), w = wide(p, F_BIG, size, name); p->slow = u->open < 2.4f ? u->open - .35f : -1; say(p, F_BIG, size, mixf(W / 2 - w / 2, 92 * k, settle), mixf(H * .50f, 50 * k, settle), LEFT, WHITE, 1, "%s", name); p->slow = -1;
+    p->a = base * (1 - ramp(0, .6f, u->worlds)) * (1 - ramp(0, .5f, foot)) * (1 - u->leave); { const float big = fminf(112, W * .82f / fmaxf(wide(p, F_BIG, 1, name) * 1, 1e-3f)), size = mixf(big, 34, settle), w = wide(p, F_BIG, size, name); p->slow = u->open < 2.4f ? fmaxf(u->open - .35f, 0) : -1; say(p, F_BIG, size, mixf(W / 2 - w / 2, 92 * k, settle), mixf(H * .50f, 50 * k, settle), LEFT, WHITE, 1, "%s", name); p->slow = -1;
         const float in = ramp(.7f, 1, settle), x0 = 30 * k, x1 = 80 * k, y0 = 26 * k, t = 11 * k; dim(p, x0 + 6 * k, y0 + 6 * k, x1 - 6 * k, y0 + 3 * t, 12 * k, .2f, in); round_box(p, x0, y0, x1, y0 + t * 2, 3 * k, 0, FLAG[0], in); round_box(p, x0, y0 + t, x1, y0 + t * 3, 3 * k, 0, FLAG[2], in); round_box(p, x0, y0 + t, x1, y0 + t * 2, 0, 0, FLAG[1], in); // your flag
         char lives[64]; const char *what = settle > .5f && yours ? lives : s->world.kind == LAND_ZANZIBAR ? "Your country" : LAND_NAME[s->world.kind]; { char a[24], b[24]; snprintf(lives, sizeof lives, "%s people · GDP $%s per person", commas(a, s->town.homes), commas(b, (int64_t)play_gdp(s))); }
         say(p, F_TEXT, mixf(24, 15, settle), mixf(W / 2 - wide(p, F_TEXT, 24, what) / 2, 93 * k, settle), mixf(H * .50f + 46 * k, 72 * k, settle), LEFT, WHITE, .95f * ramp(.9f, 1.5f, u->open), "%s", what); }
-    clouds(p); dims_first(p, &layer); p->a = 1; if (f->debug && *f->debug) say(p, F_TEXT, 13, W / 2, 20 * k, MIDDLE, WHITE, 1, "%s", f->debug);
+    clouds(p); dims_first(p, &layer); pen.f = real; front(p, fmaxf(paused, f->fade)); dims_first(p, &layer); p->a = 1; if (f->debug && *f->debug) say(p, F_TEXT, 13, W / 2, 20 * k, MIDDLE, WHITE, 1, "%s", f->debug);
 }

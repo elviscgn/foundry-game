@@ -31,6 +31,7 @@ static const char *const ICON[ICONS] = {
     [I_EARTH] = "O12 12 8.6 M12 3.4C7.4 7.4 7.4 16.6 12 20.6C16.6 16.6 16.6 7.4 12 3.4 M3.4 12H20.6",
     [I_FLAG] = "M6 21V3.8 M6 4.6C9.4 2.8 13 6.6 19.4 4.4V13.4C13 15.6 9.4 11.8 6 13.6", [I_GEM] = "M7.4 4H16.6L20.8 9.6L12 20.4L3.2 9.6Z M3.2 9.6H20.8 M8.6 9.6L12 4.2L15.4 9.6L12 20",
     [I_GRID] = "M4 4H20V20H4Z M4 9.3H20 M4 14.7H20 M9.3 4V20 M14.7 4V20", [I_MAP] = "M3.4 6.4L9 4L15 6.4L20.6 4V17.6L15 20L9 17.6L3.4 20Z M9 4V17.6 M15 6.4V20",
+    [I_MENU] = "M4.6 7H19.4 M4.6 12H19.4 M4.6 17H19.4", [I_FULL] = "M4.4 9V4.4H9 M15 4.4H19.6V9 M19.6 15V19.6H15 M9 19.6H4.4V15", [I_QUIT] = "M12.6 4.4H5V19.6H12.6 M10 12H20.2 M16 7.8L20.2 12L16 16.2",
     [I_DRAG] = MOUSE " M12 3.4V10.4 M6.5 10.4H12 M9.2 6.9V7.7", [I_SWIPE] = "M9 8.6V8.7 M15 8.6V8.7 M4 16H20 M6.8 13.2L4 16L6.8 18.8 M17.2 13.2L20 16L17.2 18.8", [I_PINCH] = "M13.8 10.2L19.6 4.4 M15 4.4H19.6V9 M10.2 13.8L4.4 19.6 M4.4 15V19.6H9", [I_TWIST] = "M19.4 12C19.4 7.9 16.1 4.6 12 4.6C8.9 4.6 6.3 6.4 5.2 9 M4.6 4.8V9.2H9 M9.2 13V13.1 M14.8 13V13.1"};
 #define PEN 1.75
 static const struct { const char *file; int weight; float dots, space; } FONT[FONTS] = {{"ClashDisplay-Variable.ttf", 600, 108, .07f}, {"switzer-500.woff2", 0, 50, .03f}, {"switzer-600.woff2", 0, 50, .03f}}; // space: how much wider a space gets, so small words stay apart

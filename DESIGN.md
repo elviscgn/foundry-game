@@ -22,6 +22,7 @@ You are the president of Zanzibar, in a world where it stayed independent. It is
 - **Losing.** Debt, strikes, blockades, invasion. You can lose what you built and climb back.
 - **Look.** Bright, chunky and tropical, always sunny: thick jungle, layered stone, a proper town and port. No night.
 - **Menus.** Drawn straight onto the world: no boxes, white letters, thin lines, round white buttons that turn red when on. Places that matter get a white icon pin; villages only a name. Every word must be readable on any background: `--shots` measures it (at least 4.5:1 for small letters, 3:1 for big ones).
+- **Start screen and Esc menu.** The game opens on the real port with the logo and four choices: Continue, New game, Full screen, Quit. Esc, or the Menu button, shows the same choices while you play. Time stands still behind both. New game asks first and moves the old island to `saves/old/`: it never deletes one. Four logos are ready (`Face.logo`); the first is used until the player picks.
 - **Worlds.** Diverse, made from a kind and a number: Red coast, Island chain, Volcano, Dry canyons, Stone towers, Pine fjords. Each has its own mix of iron, copper and coal (coal is no longer an item: to become oil), so what a place has decides why you trade with it or fight over it. These are for places abroad; home is Zanzibar.
 
 ## The climb

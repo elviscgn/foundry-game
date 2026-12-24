@@ -22,7 +22,7 @@ Run it: `./play`
 | 2 | Walk: click where you want to land |
 | 3 | Islands: home, or another kind of world |
 | Click a name | Fly there |
-| Esc | Close what is open |
+| Esc | Close what is open, or open the menu: Resume, New game, Full screen, Quit. Time stands still |
 | H | Hide the menus |
 | ` | Show speed |
 
@@ -36,7 +36,7 @@ Run it: `./play`
 | Shift | Sneak |
 | G | Admin mode on/off |
 | Double-tap Space (admin) | Fly on/off. Space up, Shift down, sprint to go fast |
-| Esc / click | Free the mouse / look around again |
+| Esc | The menu. Resume looks around again |
 
 Cmd-F is full screen, Cmd-Q quits.
 

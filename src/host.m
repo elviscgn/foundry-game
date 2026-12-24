@@ -79,9 +79,9 @@ static int get_state(FILE *f, uint32_t magic) { // all or nothing: a bad file le
     if (ok) { float known[KNOWS]; memcpy(known, st->ui.known, sizeof known); wait_idle(); memset(st, 0, offsetof(State, version)); memcpy(st->ui.known, known, sizeof known); memcpy(st, in, SAVED + n * sizeof in->world.dig[0]); game->wake(st); }
     free(in); return ok;
 }
-static void save_game(void) { // written beside the old one first, so a crash never ruins it
-    if (!saving) return; char to[96], tmp[96]; save_path(to, "sav"); save_path(tmp, "tmp"); mkdir("saves", 0755); FILE *f = fopen(tmp, "wb"); if (!f) return;
-    int ok = put_state(f, SAVE_MAGIC); ok &= fclose(f) == 0; if (ok) rename(tmp, to); else snprintf(status, sizeof status, "COULD NOT SAVE"); saved_t = now();
+static int save_game(void) { // written beside the old one first, so a crash never ruins it
+    if (!saving) return 1; char to[96], tmp[96]; save_path(to, "sav"); save_path(tmp, "tmp"); mkdir("saves", 0755); FILE *f = fopen(tmp, "wb"); if (!f) return 0;
+    int ok = put_state(f, SAVE_MAGIC); ok &= fclose(f) == 0; if (ok) rename(tmp, to); else snprintf(status, sizeof status, "COULD NOT SAVE"); saved_t = now(); return ok;
 }
 static int load_save(const char *path) { // a save that can't be read is set aside, never deleted
     FILE *f = fopen(path, "rb"); if (!f) return 0; int ok = get_state(f, SAVE_MAGIC); fclose(f);
@@ -216,7 +216,10 @@ static void sync_world(float ahead) { slot = (slot + 1) % 3; if (game->update(st
 static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, id<CAMetalDrawable> present) {
     static int drawn; int w = (int)lrint(dst.width * SCALE / 2), h = (int)lrint(dst.height * SCALE / 2);
     if (!pic || (int)pic.width != w || (int)pic.height != h) { drawn = 0; msaa = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); depth = target(MTLPixelFormatDepth32Float, w, h, 4, MTLStorageModeMemoryless, MTLTextureUsageRenderTarget); pic = target(MTLPixelFormatBGRA8Unorm_sRGB, w, h, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); soft = target(MTLPixelFormatBGRA8Unorm_sRGB, (w + 7) / 8, (h + 7) / 8, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); fog = target(MTLPixelFormatBGRA8Unorm_sRGB, (w + 31) / 32, (h + 31) / 32, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead); }
-    const Player *p = &st->player; game->view(st, alpha, look_x, look_y, &eye3); simd_float3 eye = {eye3.eye[0], eye3.eye[1], eye3.eye[2]};
+    const float open = face.front ? 1 : face.fade > 0 ? face.fade * face.fade * (3 - 2 * face.fade) : 0; const Cam mine = st->world.cam; if (open > 0) { // the start screen looks at the island from its own place, then flies to where you were
+        const Yard *q = &st->town.port; Pose a = mine.mode == CAM_FOOT || !mine.mode ? st->world.cam.goal : mine.now, b = {.at = {q->x - q->ox * 130 + q->ax * 90, 0, q->z - q->oz * 130 + q->az * 90}, .yaw = a.yaw, .tilt = .17f, .dist = 330}; b.yaw = atan2f(-q->ox, q->oz) + .5f + .10f * sinf(face.since * .05f);
+        float d = remainderf(b.yaw - a.yaw, 6.2831853f); Pose o; for (int i = 0; i < 3; i++) o.at[i] = a.at[i] + (b.at[i] - a.at[i]) * open; o.yaw = a.yaw + d * open; o.tilt = a.tilt + (b.tilt - a.tilt) * open; o.dist = a.dist + (b.dist - a.dist) * open; o.lift = a.lift * (1 - open); o.foot = a.foot * (1 - open); st->world.cam.now = st->world.cam.prev = o; }
+    const Player *p = &st->player; game->view(st, alpha, look_x, look_y, &eye3); st->world.cam = mine; simd_float3 eye = {eye3.eye[0], eye3.eye[1], eye3.eye[2]};
     float yaw = eye3.yaw, pitch = eye3.pitch, cy = cosf(yaw), sy = sinf(yaw), cp = cosf(pitch), sp = sinf(pitch);
     simd_float3 r = {cy, 0, sy}, fwd = {sy * cp, sp, -cy * cp}, u = simd_cross(r, fwd);
     static float fov; if (!fov || eye3.foot < 1) fov = eye3.fov; fov += (eye3.fov - fov) * .12f; // view widens a little at speed
@@ -269,11 +272,17 @@ static void record(void) { // every second of play can be replayed exactly
 }
 static void go_to(uint32_t kind, uint32_t seed) { // another island: pick up where you left it, or start there
     save_game(); char path[96]; snprintf(path, sizeof path, "saves/world-%u-%u.sav", kind, seed); if (load_save(path)) upload(); else new_world(kind, seed);
-    if (rec) record();
+    if (rec) record(); face.fade = 0;
+}
+static void fresh(void) { // a new game: the old island is put away, never deleted
+    if (!save_game()) return; char from[96], to[128]; snprintf(from, sizeof from, "saves/world-%u-1.sav", LAND_ZANZIBAR); mkdir("saves/old", 0755);
+    if (saving && !access(from, F_OK)) { int n = 1; do snprintf(to, sizeof to, "saves/old/zanzibar-%d.sav", n); while (!access(to, F_OK) && ++n < 10000); if (!access(to, F_OK) || rename(from, to)) { snprintf(status, sizeof status, "COULD NOT PUT THE OLD GAME AWAY"); return; } }
+    new_world(LAND_ZANZIBAR, 1); if (rec) record();
 }
 
 static int cmpf(const void *a, const void *b) { float x = *(float *)a, y = *(float *)b; return (x > y) - (x < y); }
 
+static int still(void) { return face.front || st->ui.tool >= TOOL_MENU; } // the start screen or the Esc menu: time stops
 static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 
 @implementation View
@@ -283,8 +292,8 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (void)setFrameSize:(NSSize)s { [super setFrameSize:s]; layer.contentsScale = 2; layer.drawableSize = CGSizeMake(fmax(16, s.width * 2), fmax(16, s.height * 2)); }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return driving; } // the test's clicks count even while you work in another window
 - (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; if (driving) return; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
-- (void)mouseDown:(NSEvent *)e { [self at:e]; down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & (HOT_HAND | HOT_COVER))) keys |= K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
-- (void)mouseUp:(NSEvent *)e { [self at:e]; if (above() && pressed && hypotf(cur_x - down_x, cur_y - down_y) < .014f) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB); } // a click is a press that did not become a drag
+- (void)mouseDown:(NSEvent *)e { [self at:e]; if (still()) { down_x = cur_x; down_y = cur_y; pressed = 1; return; } down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & (HOT_HAND | HOT_COVER))) keys |= K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
+- (void)mouseUp:(NSEvent *)e { [self at:e]; if ((above() || still()) && pressed && hypotf(cur_x - down_x, cur_y - down_y) < .014f) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB); } // a click is a press that did not become a drag
 - (void)rightMouseDragged:(NSEvent *)e { [self at:e]; if (above()) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
 - (void)otherMouseDragged:(NSEvent *)e { [self rightMouseDragged:e]; }
 - (void)scrollWheel:(NSEvent *)e { // two fingers move the land, with Option they tilt and turn. A mouse wheel zooms
@@ -298,12 +307,12 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (void)rotateWithEvent:(NSEvent *)e { static float sum; if (e.phase == NSEventPhaseBegan) sum = 0; const float was = sum; sum += e.rotation; if (above() && fabsf(was) > 6) look_x -= e.rotation * .0109f; } // the first few degrees don't count: fingers twist a little in every pinch
 - (void)smartMagnifyWithEvent:(NSEvent *)e { if (above()) { [self at:e]; const float d = st->globe.on ? st->globe.goal.dist * 130 : st->world.cam.goal.dist; zoom_in += d > 90 ? fminf(fmaxf(logf(d / 60), .7f), 1.6f) : -1.6f; } } // a double tap with two fingers: closer, or back out
 - (void)at:(NSEvent *)e { NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize z = self.bounds.size; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
-- (void)mouseMoved:(NSEvent *)e { if (above()) [self at:e]; else if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
+- (void)mouseMoved:(NSEvent *)e { if (above() || still()) [self at:e]; else if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
 - (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
 static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 5: return K_ADMIN; case 12: return K_TURNL; case 14: return K_TURNR; case 48: return K_SWAP; } return 0; }
 - (void)keyDown:(NSEvent *)e {
     const int page = did.hot & HOT_COVER; int k = 0;
-    switch (e.keyCode) { case 53: if (captured) { [self capture:0]; return; } k = KEY_ESC; break; case 18: k = KEY_SURVEY; break; case 19: k = KEY_WALK; break; case 20: k = KEY_WORLDS; break; case 36: case 76: k = KEY_ENTER; break; case 4: k = KEY_HIDE; break; case 11: k = KEY_BUILD; break; case 35: k = KEY_PAUSE; break; case 3: k = KEY_FASTER; break; case 46: k = KEY_GLOBE; break; case 21: k = KEY_4; break; case 23: k = KEY_5; break;
+    switch (e.keyCode) { case 53: if (captured) [self capture:0]; k = KEY_ESC; break; case 18: k = KEY_SURVEY; break; case 19: k = KEY_WALK; break; case 20: k = KEY_WORLDS; break; case 36: case 76: k = KEY_ENTER; break; case 4: k = KEY_HIDE; break; case 11: k = KEY_BUILD; break; case 35: k = KEY_PAUSE; break; case 3: k = KEY_FASTER; break; case 46: k = KEY_GLOBE; break; case 21: k = KEY_4; break; case 23: k = KEY_5; break;
         case 50: case 10: if (!e.ARepeat) numbers ^= 1; return; case 126: case 13: k = page ? KEY_UP : 0; break; case 125: case 1: k = page ? KEY_DOWN : 0; break; case 123: case 0: k = page ? KEY_LEFT : 0; break; case 124: case 2: k = page ? KEY_RIGHT : 0; break; }
     if ((k >= KEY_UP && k <= KEY_RIGHT) || !e.ARepeat) face.key = k ? k : KEY_OTHER;
     if (!page && !k) { keys |= bit(e.keyCode); if (!e.ARepeat) tap |= bit(e.keyCode); } // tap: a quick one still counts when it is over before the next frame
@@ -333,11 +342,13 @@ static id awake; // keeps macOS from slowing down the hidden test
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
 - (void)windowDidResignKey:(NSNotification *)n { if (driving) return; [view capture:0]; keys = 0; }
-- (void)applicationWillTerminate:(NSNotification *)n { if (rec) fclose(rec); save_game(); }
+- (void)applicationWillTerminate:(NSNotification *)n { if (driving) { const int ok = step == 23; printf("%s Quit closes the game\ndrive: %d failed\n", ok ? "ok  " : "FAIL", failed + !ok); fflush(stdout); _exit(failed || !ok); } if (rec) fclose(rec); save_game(); }
 - (void)frame:(CADisplayLink *)dl {
     double t = now(), dt = t - last_t; last_t = t;
     const int seen = (win.occlusionState & NSWindowOcclusionStateVisible) != 0; if (!seen && !driving) { stat_t = t; frames = late = 0; worst = cpu_sum = 0; return; } // hidden: do nothing at all
-    acc += fmin(dt, .1); const NSSize z = view.bounds.size;
+    const int stopped = still(); if (stopped) tap = keys = 0, look_x = look_y = zoom_in = slide[0] = slide[1] = 0; else acc += fmin(dt, .1);
+    if (face.front) face.since += fmin(dt, .1); else if (face.fade > 0) face.fade = face.fade > dt * 1.6 ? face.fade - dt * 1.6 : -1;
+    const NSSize z = view.bounds.size;
     if (driving) [self drive:t];
     if (!captured && win.isKeyWindow && !driving) { NSPoint p = [view convertPoint:win.mouseLocationOutsideOfEventStream fromView:nil]; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
     if (run_for > 0 && !driving) keys = ((int)((t - bench_t0) / 6) & 1) ? K_FWD | K_RUN : K_FWD, look_x += .004f, zoom_in = .02f * sinf((t - bench_t0) * 1.5f), cur_x = cur_y = 0; // hands-free tour
@@ -356,6 +367,9 @@ static id awake; // keeps macOS from slowing down the hidden test
     }
     face.click = face.key = 0; if (did.order.what) order = did.order; if (did.drop) tap |= K_SWAP; if (did.globe) tap |= K_GLOBE; if (did.show) tap |= K_SHOW << (did.show - 1); if (did.go[2] > 0) memcpy(fly_to, did.go, sizeof fly_to);
     if (!captured) { static int shape = -1; int s = did.hot & (HOT_HAND | HOT_POINT) && !(keys & K_GRAB) ? 1 : did.hot & HOT_AIM ? 2 : keys & K_GRAB ? 3 : 0; if (s != shape) { shape = s; [s == 1 ? NSCursor.pointingHandCursor : s == 2 ? NSCursor.crosshairCursor : s == 3 ? NSCursor.closedHandCursor : NSCursor.arrowCursor set]; } }
+    if (did.quit) { [NSApp terminate:nil]; return; } if (did.full && !driving) [win toggleFullScreen:nil];
+    if (did.fresh) { fresh(); face.front = 0; face.fade = 1; last_t = stat_t = now(); acc = 0; return; }
+    if (did.go_on) { if (face.front) face.front = 0, face.fade = 1; if (!above()) [view capture:1]; }
     if (did.start) { go_to(did.kind, did.seed); last_t = stat_t = now(); acc = 0; return; }
     frames++; worst = fmax(worst, dt); late += dt > .025; if (samples && nsamples < 1 << 20) samples[nsamples++] = dt * 1e3;
     if (t - stat_t >= .5) {
@@ -375,7 +389,7 @@ static id awake; // keeps macOS from slowing down the hidden test
 - (void)key:(unsigned short)code down:(BOOL)d { NSEvent *e = [NSEvent keyEventWithType:d ? NSEventTypeKeyDown : NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0 timestamp:now() windowNumber:win.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code]; if (d) [view keyDown:e]; else [view keyUp:e]; }
 - (void)press:(unsigned short)code { [self key:code down:YES]; [self key:code down:NO]; }
 - (void)drive:(double)t {
-    static Pose a; static float x, y, tool_x, tool_y; static int tries, part; static uint32_t kind; static uint64_t dug; Ui *u = &st->ui; const Pose *c = &st->world.cam.now; const float W = view.bounds.size.width, H = view.bounds.size.height, k = fminf(H / 800, W / 1180);
+    static Pose a; static float x, y, tool_x, tool_y; static int tries, part, lead; static uint32_t kind; static uint64_t dug; Ui *u = &st->ui; const Pose *c = &st->world.cam.now; const float W = view.bounds.size.width, H = view.bounds.size.height, k = fminf(H / 800, W / 1180);
     #define EXPECT(ok, what) do { int o_ = (ok); printf("%s %s\n", o_ ? "ok  " : "FAIL", what); failed += !o_; } while (0)
     #define DUG (st->world.dug[0] + st->world.dug[1] + st->world.dug[2] + st->world.dug[3] + st->world.dug[4])
     if (!step_at) step_at = t + 4; if (t < step_at) return; step_at = t + .9; tool_x = W / 2 - (st->world.play.made ? 0 : 52 * k); tool_y = H - 78 * k;
@@ -399,8 +413,18 @@ static id awake; // keeps macOS from slowing down the hidden test
         }
         return;
     }
+    if (lead < 8) { static uint32_t tick; const float row = H * .30f + 100 * k; switch (lead++) { // the start screen and the Esc menu
+        case 0: EXPECT(face.front && st->player.tick == 0, "the start screen waits for you"); [self click:150 * k y:row]; step_at = t + 1.5; break;
+        case 1: EXPECT(!face.front && st->player.tick > 0, "Continue starts the game"); step_at = t + 2; break;
+        case 2: [self press:53]; break;
+        case 3: EXPECT(u->tool == TOOL_MENU, "Esc opens the menu"); tick = st->player.tick; break;
+        case 4: EXPECT(st->player.tick == tick, "time stands still behind it"); [self press:53]; break;
+        case 5: EXPECT(u->tool == TOOL_NONE && st->player.tick > tick, "Esc goes back to the game"); [self click:W - 58 * k y:tool_y]; break;
+        case 6: EXPECT(u->tool == TOOL_MENU, "the Menu button opens it"); [self click:150 * k y:row + 32 * k + 2]; break;
+        case 7: [self mouse:NSEventTypeMouseMoved x:W * .5 y:H * .6]; break; // off the button, so the next press isn't on a name
+        } return; }
     switch (step++) {
-        case 0: a = *c; [self mouse:NSEventTypeMouseMoved x:W * .5 y:H * .6]; [self mouse:NSEventTypeLeftMouseDown x:W * .5 y:H * .6]; step_at = t + .1; break;
+        case 0: EXPECT(u->tool == TOOL_NONE, "Resume closes it"); a = *c; [self mouse:NSEventTypeMouseMoved x:W * .5 y:H * .6]; [self mouse:NSEventTypeLeftMouseDown x:W * .5 y:H * .6]; step_at = t + .1; break;
         case 1: [self mouse:NSEventTypeLeftMouseDragged x:W * .6 y:H * .7]; step_at = t + .5; break;
         case 2: [self mouse:NSEventTypeLeftMouseUp x:W * .6 y:H * .7]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "dragging moves the island"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, 3); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
         case 3: EXPECT(c->dist < a.dist * .97f, "scrolling zooms in"); a = *c; { CGEventRef e = CGEventCreateMouseEvent(NULL, kCGEventRightMouseDragged, CGPointZero, kCGMouseButtonRight); CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, 90); [view rightMouseDragged:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
@@ -423,7 +447,8 @@ static id awake; // keeps macOS from slowing down the hidden test
         case 19: [self mouse:NSEventTypeLeftMouseUp x:W / 2 y:H / 2]; EXPECT(DUG > dug || st->note, "holding click digs, or says why not"); [self press:48]; step_at = t + 3; break;
         case 20: EXPECT(above() && c->foot < .05f && !captured, "Tab goes back up"); [self press:50]; break;
         case 21: EXPECT(numbers == 1, "the key above Tab shows the speed"); break;
-        case 22: EXPECT(!win.isVisible && !NSApp.isActive, "the test stayed off your screen"); break;
+        case 22: EXPECT(!win.isVisible && !NSApp.isActive, "the test stayed off your screen"); fflush(stdout); if (failed) { step = 99; break; } [self press:53]; break;
+        case 23: EXPECT(u->tool == TOOL_MENU, "Esc opens the menu"); step = 23; [self click:150 * k y:H * .30f + 106 * k + 76 * k * (st->world.play.made && !st->world.play.tick ? 2 : 3)]; break;
         default: printf("drive: %d failed\n", failed); if (rec) fclose(rec); rec = NULL; exit(failed != 0);
     }
 }
@@ -443,7 +468,7 @@ static void save_png(id<MTLTexture> t, NSString *path) {
     [[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
 }
 // Pictures for checking the look. Places are metres forward and to the right of something every world has.
-enum { SHOW_TITLE = TOOL_BUILD + 1, SHOW_SONAR, SHOW_PLACE, SHOW_DRAW, SHOW_ASK, SHOW_GLOBE = 32 }; // SHOW_GLOBE: the Earth. Then side and in are where, dist is how far, tilt which look
+enum { SHOW_TITLE = TOOL_BUILD + 1, SHOW_SONAR, SHOW_PLACE, SHOW_DRAW, SHOW_ASK, SHOW_START, SHOW_SURE, SHOW_MENU, SHOW_LEAVE, SHOW_GLOBE = 32 }; // SHOW_GLOBE: the Earth. Then side and in are where, dist is how far, tilt which look
 enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP, BY_ORE, BY_HALL, BY_VILLAGE, BY_WORKS, BY_BOAT, BY_DOOR };
 static const struct { const char *name; int foot, by; float in, side, yaw, tilt, dist; int show, dig; } SHOTS[] = {
     {"above", 0, BY_HARBOUR, 0, 0, 0, 0, 0}, {"town", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 150}, {"bay", 0, BY_HARBOUR, 40, 0, .5f, .20f, 420}, {"port", 0, BY_PORT, 10, 0, -.6f, .42f, 190}, {"quay", 1, BY_PORT, 4.5f, -60, 1.35f, .06f, 0}, {"mine", 0, BY_MINE, 18, 0, .5f, .48f, 120},
@@ -454,6 +479,7 @@ static const struct { const char *name; int foot, by; float in, side, yaw, tilt,
     {"alley", 0, BY_HALL, 62, 6, .4f, .22f, 26}, {"house", 0, BY_HALL, 45, -40, 2.4f, .25f, 30}, {"mosque", 0, BY_HALL, 120, -40, 1.0f, .35f, 45}, {"village", 0, BY_VILLAGE, 0, 0, .6f, .42f, 48}, {"lane", 0, BY_VILLAGE, 8, 6, 2.6f, .25f, 24},
     {"works", 0, BY_WORKS, 0, 0, .5f, .42f, 85}, {"yard", 0, BY_WORKS, -8, 0, -.4f, .24f, 48}, {"boat", 0, BY_BOAT, 0, 0, 2.3f, .22f, 34}, {"berth", 0, BY_PORT, 14, 26, -.5f, .34f, 80}, {"dock", 0, BY_PORT, 10, 6, .7f, .40f, 95}, {"trade", 0, BY_PORT, 150, 60, .35f, .62f, 460},
     {"home", 0, BY_PORT, 20, 0, .5f, .46f, 260}, {"build", 0, BY_PORT, 20, 0, .5f, .46f, 260, TOOL_BUILD}, {"place", 0, BY_PORT, 188, -199, .5f, .72f, 230, SHOW_PLACE}, {"draw", 0, BY_WORKS, -20, 0, .5f, .80f, 230, SHOW_DRAW}, {"ask", 0, BY_PORT, 20, 0, .5f, .46f, 260, SHOW_ASK},
+    {"start", 0, 0, 0, 0, 0, 0, 0, SHOW_START}, {"start1", 0, 0, 0, 1, 0, 0, 0, SHOW_START}, {"start2", 0, 0, 0, 2, 0, 0, 0, SHOW_START}, {"start3", 0, 0, 0, 3, 0, 0, 0, SHOW_START}, {"sure", 0, 0, 0, 0, 0, 0, 0, SHOW_SURE}, {"menu", 0, BY_PORT, 20, 0, .5f, .46f, 260, SHOW_MENU}, {"leave", 0, BY_PORT, 20, 0, .5f, .46f, 260, SHOW_LEAVE},
     {"title", 0, 0, 0, 0, 0, 0, 0, SHOW_TITLE}, {"sonar", 0, 0, 0, 0, 0, 0, 0, SHOW_SONAR}, {"survey", 0, 0, 0, 0, 0, 0, 0, TOOL_SURVEY}, {"chart", 0, BY_MIDDLE, 0, 0, .2f, .9f, 1500, TOOL_SURVEY}, {"land", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 220, TOOL_WALK}, {"islands", 0, 0, 0, 0, 0, 0, 0, TOOL_WORLDS}, {"globe", 0, 0, -4, 38, 0, 0, 2.2f, SHOW_GLOBE}, {"gcountries", 0, 0, -4, 38, 0, 1, 2.2f, SHOW_GLOBE}, {"gores", 0, 0, 8, 38, 0, 2, 2.2f, SHOW_GLOBE}, {"gchart", 0, 0, -4, 38, 0, 3, 2.2f, SHOW_GLOBE}, {"gflat", 0, 0, 11.5f, 11, 0, 0, 4.35f, SHOW_GLOBE + 1}, {"gflat1", 0, 0, 11.5f, 11, 0, 1, 4.35f, SHOW_GLOBE + 1}, {"gflat2", 0, 0, 11.5f, 11, 0, 2, 4.35f, SHOW_GLOBE + 1}, {"gflat3", 0, 0, 11.5f, 11, 0, 3, 4.35f, SHOW_GLOBE + 1}, {"gopening", 0, 0, 5, 24, 0, 0, 3.0f, SHOW_GLOBE + 2}, {"gnear", 0, 0, -5, 42, 0, 0, .8f, SHOW_GLOBE}, {"ghome", 0, 0, -6, 42.3f, 0, 0, .2f, SHOW_GLOBE}, {"geurope", 0, 0, 47, 12, 0, 0, .55f, SHOW_GLOBE}, {"gasia", 0, 0, 25, 100, 0, 0, 1.3f, SHOW_GLOBE}, {"tunnel", 1, BY_ORE, 0, 0, 0, -.42f, 0, 0, 24}};
 static void by(int what, float *x, float *z, float *fx, float *fz) { // the place, and which way is forward
     const Site *q = &st->site; const Town *t = &st->town; const Yard *y = what == BY_PORT ? &t->port : &t->mine; *x = q->harbour[0]; *z = q->harbour[1]; *fx = q->inland[0]; *fz = q->inland[1];
@@ -498,7 +524,7 @@ static void shots(NSString *dir, const char *only, id<MTLTexture> t, const char 
         st->ui = (Ui){.open = show == SHOW_TITLE ? 1.4f : 99, .survey = show == TOOL_SURVEY, .tool = show == SHOW_SONAR ? TOOL_SURVEY : show == SHOW_PLACE || show == SHOW_DRAW ? TOOL_BUILD : show <= TOOL_BUILD ? show : 0, .plan = show == SHOW_PLACE ? PLAN_CANNERY : show == SHOW_DRAW ? PLAN_ROAD : 0, .works = WORKS + 1, .build = show == TOOL_BUILD || show == SHOW_PLACE || show == SHOW_DRAW, .shown_cash = st->world.play.cash / 100.f, .kind = (st->world.kind + 2) % LANDS, .seed = 7}; memcpy(st->ui.from, (float[2]){st->world.cam.now.at[0], st->world.cam.now.at[2]}, sizeof st->ui.from); st->ui.reach = show == TOOL_SURVEY ? 4000 : show == SHOW_SONAR ? 60 : 0;
         const int asked = st->world.play.asked; if (show == SHOW_ASK) st->world.play.asked = 1; if (show == SHOW_DRAW) { const Works *w_ = &st->world.play.works[0]; st->ui.ghost[0] = w_->x + sinf(w_->turn) * 42; st->ui.ghost[1] = w_->z - cosf(w_->turn) * 42; }
         if (show >= SHOW_GLOBE) { Globe *g = &st->globe; g->now = g->prev = g->goal = (GlobePose){SHOTS[i].side * .0174533f, SHOTS[i].in * .0174533f, SHOTS[i].dist}; g->mix = g->mix_prev = 1; g->on = 1; g->hover = 255; g->u.look = g->u.was = SHOTS[i].tilt; g->view = (uint32_t)SHOTS[i].tilt; g->u.wave = 4; g->flat = show > SHOW_GLOBE; g->opened = g->opened_prev = show == SHOW_GLOBE ? 0 : show == SHOW_GLOBE + 1 ? 1 : .5f; } else st->globe.mix = st->globe.mix_prev = st->globe.on = 0;
-        face = (Face){.w = t.width / 2.f, .h = t.height / 2.f, .x = show == TOOL_WALK ? t.width * .3f : show == SHOW_PLACE ? t.width * .25f : show == SHOW_DRAW ? t.width * .46f : -99, .y = t.height * (show == SHOW_DRAW ? .40f : .24f), .dt = show == TOOL_WORLDS ? .1f : 1 / 60.f}; double w, g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (best %.2f), %uk triangles", prefix, SHOTS[i].name, g, w, tris / 1000); float low[2], where[2][2]; readable(t, low, where); for (int b = 0; b < 2; b++) if (low[b] < 99) printf(", %s letters %.1f:1 at %.0f,%.0f", b ? "big" : "small", low[b], where[b][0], where[b][1]); putchar(10); st->world.play.asked = (uint8_t)asked; }
+        face = (Face){.w = t.width / 2.f, .h = t.height / 2.f, .x = show == TOOL_WALK ? t.width * .3f : show == SHOW_PLACE ? t.width * .25f : show == SHOW_DRAW ? t.width * .46f : -99, .y = t.height * (show == SHOW_DRAW ? .40f : .24f), .dt = show == TOOL_WORLDS || show == SHOW_MENU ? .1f : 1 / 60.f, .front = show == SHOW_START || show == SHOW_SURE, .since = 9, .logo = show == SHOW_START ? (int)SHOTS[i].side : 0}; if (show == SHOW_SURE) st->ui.tool = TOOL_SURE; if (show == SHOW_LEAVE) face.fade = .5f, st->ui.open = 0; if (show == SHOW_MENU) st->ui.tool = TOOL_MENU; double w, g = shoot(t, 20, &w); save_png(t, [dir stringByAppendingFormat:@"/%s%s.png", prefix, SHOTS[i].name]); printf("%s%-8s GPU %.2f ms (best %.2f), %uk triangles", prefix, SHOTS[i].name, g, w, tris / 1000); float low[2], where[2][2]; readable(t, low, where); for (int b = 0; b < 2; b++) if (low[b] < 99) printf(", %s letters %.1f:1 at %.0f,%.0f", b ? "big" : "small", low[b], where[b][0], where[b][1]); putchar(10); st->world.play.asked = (uint8_t)asked; }
 }
 
 static void showroom(NSString *dir, id<MTLTexture> t, int from, int to) { // every model by itself on flat sand, in the colours this world gives it
@@ -556,7 +582,8 @@ int main(int argc, char **argv) { @autoreleasepool {
         remove(path); remove(aside); memcpy(st, want, full); upload(); for (uint32_t i = 0; i < n; i++) { uint32_t w = st->world.where[i], off = (BX - 256) / 2; st->world.where[i] = (w / (BX * BX) * 256 + w / BX % BX - off) * 256 + w % BX - off; }
         FILE *v5 = fopen(path, "wb"); if (v5) { FileHeader h = {SAVE_MAGIC, 5, offsetof(State, world.play)}; fwrite(&h, sizeof h, 1, v5); fwrite(st, h.size, 1, v5); fwrite(st->world.dig, sizeof st->world.dig[0], n, v5); fclose(v5); } new_world(LAND_CHAIN, 3); int older = load_save(path) && !memcmp(want, st, full);
         save_game(); FILE *old = fopen("saves/island.sav", "wb"); if (old) fclose(old); struct timeval later[2] = {{time(NULL) + 60, 0}, {time(NULL) + 60, 0}}; utimes("saves/island.sav", later); char last[512] = ""; last_save(last, sizeof last); const int right = strstr(last, "world-") != NULL; // a newer save of the old game must not hide yours
-        printf("save test: dug %u bricks, loads back exactly %d, damaged save set aside %d, old game's save ignored %d, version 5 opens %d\n", n, same, refused && kept, right, older); return !(n && same && refused && kept && right && older);
+        new_world(LAND_ZANZIBAR, 1); st->world.play.tick = 4321; fresh(); FILE *put = fopen("saves/old/zanzibar-1.sav", "rb"); int kept2 = st->world.play.tick == 0 && access("saves/world-6-1.sav", F_OK) && put && get_state(put, SAVE_MAGIC) && st->world.play.tick == 4321; if (put) fclose(put); st->world.play.tick = 5; fresh(); kept2 &= !access("saves/old/zanzibar-1.sav", F_OK) && !access("saves/old/zanzibar-2.sav", F_OK); remove("saves/old/zanzibar-1.sav"); remove("saves/old/zanzibar-2.sav"); // a new game keeps every old one
+        printf("save test: dug %u bricks, loads back exactly %d, damaged save set aside %d, old game's save ignored %d, version 5 opens %d, a new game keeps the old one %d\n", n, same, refused && kept, right, older, kept2); return !(kept2 && n && same && refused && kept && right && older);
     }
     if (!strcmp(mode, "--replay")) { // re-run a recording exactly
         FILE *f = fopen(*arg ? arg : "build/last.rec", "rb"); Input in; if (!f || !get_state(f, REC_MAGIC)) { fprintf(stderr, "no usable recording\n"); return 1; }
@@ -566,6 +593,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     if (!strcmp(mode, "--world")) { saving = 1; new_world((uint32_t)atoi(arg), argc > 3 ? (uint32_t)atoi(argv[3]) : 1); }
     else if (saving && strstr(last, "world-") && !access("saves/world-6-1.sav", F_OK) && load_save(last)) upload(); else new_world(LAND_ZANZIBAR, 1); // home first, until you have played there
     if (!strcmp(mode, "--drive")) { driving = 1; run_for = 150; }
+    if (!*mode || driving) face.front = 1, face.fade = 0; // the game opens with its start screen
     if (!strcmp(mode, "--bench")) { run_for = *arg ? atof(arg) : 30; samples = malloc(4 << 20); }
     else record();
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
