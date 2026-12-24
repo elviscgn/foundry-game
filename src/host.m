@@ -390,26 +390,28 @@ static id awake; // keeps macOS from slowing down the hidden test
 - (void)press:(unsigned short)code { [self key:code down:YES]; [self key:code down:NO]; }
 - (void)drive:(double)t {
     static Pose a; static float x, y, tool_x, tool_y; static int tries, part, lead; static uint32_t kind; static uint64_t dug; Ui *u = &st->ui; const Pose *c = &st->world.cam.now; const float W = view.bounds.size.width, H = view.bounds.size.height, k = fminf(H / 800, W / 1180);
+    #define SURVEY_BUTTON if (st->world.play.made) [self press:18]; else [self click:tool_x - 104 * k y:tool_y] // a new country has no Survey button yet
     #define EXPECT(ok, what) do { int o_ = (ok); printf("%s %s\n", o_ ? "ok  " : "FAIL", what); failed += !o_; } while (0)
     #define DUG (st->world.dug[0] + st->world.dug[1] + st->world.dug[2] + st->world.dug[3] + st->world.dug[4])
-    if (!step_at) step_at = t + 4; if (t < step_at) return; step_at = t + .9; tool_x = W / 2 - (st->world.play.made ? 0 : 52 * k); tool_y = H - 78 * k;
-    if (step == 11 && st->world.play.made && part < 11) { // the country: a first round of your money, with real clicks
+    if (!step_at) step_at = t + 4; if (t < step_at) return; step_at = t + .9; tool_x = W / 2 - 52 * k; tool_y = H - 78 * k;
+    if (step == 11 && st->world.play.made && part < 12) { // the country: a first round of your money, with real clicks
         const Play *p = &st->world.play; const float tray = tool_y - 138 * k;
         switch (part++) {
             case 0: EXPECT(u->hidden == 0, "H brings them back"); [self click:W / 2 - 45 * k y:50 * k]; break;
-            case 1: EXPECT(p->boat[0].doing != IDLE, "clicking the goal sends the boat out"); [self press:3]; break;
+            case 1: EXPECT(u->spots > 0 && u->tool == TOOL_NONE, "clicking the goal looks for a good place"); EXPECT(p->boat[0].doing != IDLE, "the boat sails by itself"); [self press:3]; break;
             case 2: EXPECT(p->speed == 2, "F makes the days go faster"); [self press:3]; break;
             case 3: EXPECT(p->speed == 4, "F again: faster still"); [self press:11]; break;
-            case 4: EXPECT(u->tool == TOOL_BUILD, "B opens Build"); [self click:W / 2 - 384 * k y:tray]; step_at = t + 2.5; break;
-            case 5: EXPECT(u->plan == PLAN_CANNERY && u->spots > 0, "Fish factory shows good places"); tries = 0; break;
+            case 4: EXPECT(u->tool == TOOL_BUILD, "B opens Build"); [self click:W / 2 - 448 * k y:tray]; step_at = t + 2.5; break;
+            case 5: EXPECT(u->plan == PLAN_CANNERY && u->spots > 0, "Fishery shows good places"); tries = 0; break;
             case 6: if (tries && u->reach && !u->ghost_why) { [self click:x y:y]; step_at = t + 1.2; tries = 0; break; } // look for a free place under the pointer
-                if (tries >= 60) { EXPECT(0, "a place for a fish factory"); step = 99; break; } x = W * (.2f + .12f * (tries % 6)); y = H * (.25f + .045f * (tries / 6)); tries++; [self mouse:NSEventTypeMouseMoved x:x y:y]; part--; step_at = t + .1; break;
-            case 7: EXPECT(p->works[0].on && u->plan == PLAN_ROAD, "a click places the fish factory and goes on with its road"); break;
-            case 8: if (p->works[0].linked) { EXPECT(1, "a click draws the road and the lorry can go"); break; }
+                if (tries >= 60) { EXPECT(0, "a place for a fishery"); step = 99; break; } x = W * (.2f + .12f * (tries % 6)); y = H * (.25f + .045f * (tries / 6)); tries++; [self mouse:NSEventTypeMouseMoved x:x y:y]; part--; step_at = t + .1; break;
+            case 7: EXPECT(p->works[0].on && u->tool == TOOL_NONE, "a click places the fishery"); [self press:11]; break;
+            case 8: [self click:W / 2 - 320 * k y:tray]; tries = 0; step_at = t + 1.5; break;
+            case 9: if (p->works[0].linked) { EXPECT(1, "a click draws the road and the lorry can go"); break; }
                 if (tries >= 90) { EXPECT(0, "a click draws the road and the lorry can go"); step = 99; break; } if (tries && u->way.n && !u->way_why && u->way.joined) { [self click:x y:y]; step_at = t + .5; tries++; x = -1; part--; break; }
                 x = W * (.2f + .12f * (tries % 6)); y = H * (.25f + .045f * (tries / 6 % 10)); tries++; [self mouse:NSEventTypeMouseMoved x:x y:y]; part--; step_at = t + .1; break;
-            case 9: EXPECT(u->tool == TOOL_NONE, "the menu closes to show the lorry"); tries = 0; break;
-            case 10: if (p->works[0].raw + p->works[0].cans > 0) { EXPECT(1, "the lorry brings the first fish by itself"); [self press:3]; break; } if (tries++ > 120) { EXPECT(0, "the lorry brings the first fish by itself"); step = 99; break; } part--; step_at = t + .5; break;
+            case 10: EXPECT(u->tool == TOOL_NONE, "the menu closes to show the lorry"); tries = 0; break;
+            case 11: if (p->works[0].raw + p->works[0].cans > 0) { EXPECT(1, "the lorry brings the first fish by itself"); [self press:3]; break; } if (tries++ > 120) { EXPECT(0, "the lorry brings the first fish by itself"); step = 99; break; } part--; step_at = t + .5; break;
         }
         return;
     }
@@ -431,11 +433,11 @@ static id awake; // keeps macOS from slowing down the hidden test
         case 4: EXPECT(fabsf(c->yaw - a.yaw) > .1f, "right-dragging turns"); a = *c; [self key:13 down:YES]; break;
         case 5: [self key:13 down:NO]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "W moves over the island"); [self press:18]; break;
         case 6: EXPECT(u->tool == TOOL_SURVEY, "1 opens the survey"); [self press:53]; break;
-        case 7: EXPECT(u->tool == TOOL_NONE, "Esc closes it"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, 40, 90); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } [self click:tool_x - 104 * k y:tool_y]; break;
-        case 8: EXPECT(u->tool == TOOL_SURVEY, "clicking Survey opens it"); EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "two fingers move the island"); [self click:tool_x - 104 * k y:tool_y]; break;
+        case 7: EXPECT(u->tool == TOOL_NONE, "Esc closes it"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, 40, 90); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } SURVEY_BUTTON; break;
+        case 8: EXPECT(u->tool == TOOL_SURVEY, "clicking Survey opens it"); EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "two fingers move the island"); SURVEY_BUTTON; break;
         case 9: EXPECT(u->tool == TOOL_NONE, "clicking it again closes it"); [self press:4]; break;
         case 10: EXPECT(u->hidden == 1, "H hides the menus"); [self press:4]; break;
-        case 11: EXPECT(u->hidden == 0 && (!st->world.play.made || st->world.play.speed == 1), "back at normal speed"); [self click:tool_x + 104 * k y:tool_y]; step_at = t + 1.5; break;
+        case 11: EXPECT(u->hidden == 0 && (!st->world.play.made || st->world.play.speed == 1), "back at normal speed"); if (st->world.play.made) [self press:20]; else [self click:tool_x + 104 * k y:tool_y]; step_at = t + 1.5; break;
         case 12: EXPECT(u->tool == TOOL_WORLDS, "clicking Islands opens the islands"); kind = st->world.kind; [self press:125]; step_at = t + 1.8; break;
         case 13: EXPECT(u->kind == (kind + 1) % LANDS, "Down picks the next kind"); [self press:36]; step_at = t + 4.5; break;
         case 14: EXPECT(st->world.kind == (kind + 1) % LANDS && u->tool == TOOL_NONE, "Enter goes there"); [self press:19]; tries = 0; break;

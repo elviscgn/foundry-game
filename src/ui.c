@@ -101,11 +101,16 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     // Who lives here.
     if (!yours) { float x = W - 30 * k; count(p, &x, I_JOBS, s->town.jobs, "jobs"); count(p, &x, I_PEOPLE, s->town.homes, "people"); }
     // The tools.
-    const float ty = H - 78 * k, tx = W / 2 - (yours ? 0 : 52) * k; if (yours && tool(p, 3, tx - 208 * k, ty, I_BUILD, "Build", "B", u->tool == TOOL_BUILD)) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
-    if (tool(p, 0, tx - 104 * k, ty, I_SURVEY, "Survey", "1", u->tool == TOOL_SURVEY)) u->tool = u->tool == TOOL_SURVEY ? TOOL_NONE : TOOL_SURVEY;
-    if (tool(p, 1, tx, ty, I_WALK, "Walk", "2", u->tool == TOOL_WALK)) u->tool = u->tool == TOOL_WALK ? TOOL_NONE : TOOL_WALK;
-    if (tool(p, 2, tx + 104 * k, ty, I_WORLDS, "Islands", "3", u->tool == TOOL_WORLDS)) u->tool = TOOL_WORLDS;
-    if (earth_button(p, tx + 208 * k, ty)) did->globe = 1;
+    const float ty = H - 78 * k; const Play *c = &s->world.play; const int started = !yours || c->nroad > 0, paid = !yours || c->sold > 0; float tx = W / 2 - 52 * k * (float)((yours && started) + 2 * paid + !yours); // a new country has little to press: Build comes with your first road, Survey and Walk once you are paid. The keys always work
+    if (yours && started && tool(p, 3, tx, ty, I_BUILD, "Build", "B", u->tool == TOOL_BUILD)) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
+    if (yours && started) tx += 104 * k;
+    if (paid && tool(p, 0, tx, ty, I_SURVEY, "Survey", "1", u->tool == TOOL_SURVEY)) u->tool = u->tool == TOOL_SURVEY ? TOOL_NONE : TOOL_SURVEY;
+    if (paid) tx += 104 * k;
+    if (paid && tool(p, 1, tx, ty, I_WALK, "Walk", "2", u->tool == TOOL_WALK)) u->tool = u->tool == TOOL_WALK ? TOOL_NONE : TOOL_WALK;
+    if (paid) tx += 104 * k;
+    if (!yours && tool(p, 2, tx, ty, I_WORLDS, "Islands", "3", u->tool == TOOL_WORLDS)) u->tool = TOOL_WORLDS;
+    if (!yours) tx += 104 * k;
+    if (earth_button(p, tx, ty)) did->globe = 1;
     { const float x = W - 58 * k; const int in = over(p, x - 34 * k, ty - 34 * k, x + 34 * k, ty + 57 * k); keep_clear(p, x - 42 * k, ty - 42 * k, W, H, 1); knob(p, x, ty, 27, I_MENU, 28, warm(p, W_MENU + 1, in), 0); say(p, F_BOLD, 15, x, ty + 51 * k, MIDDLE, WHITE, 1, "Menu"); if (in && f->click) u->tool = TOOL_MENU; }
     if (u->tool == TOOL_WORLDS && before != TOOL_WORLDS) { u->kind = s->world.kind; u->seed = s->world.seed; u->drawn = 0; }
     if (u->tool == TOOL_SURVEY && before != TOOL_SURVEY) { u->reach = 0; memset(u->warm + W_VEIN, 0, 3 * VEINS * sizeof *u->warm); u->from[0] = s->world.cam.now.at[0]; u->from[1] = s->world.cam.now.at[2]; }
@@ -115,7 +120,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     ease(&u->survey, u->tool == TOOL_SURVEY && foot < .3f, u->tool == TOOL_SURVEY ? 6 : 9, dt); if (u->survey > .002f) u->reach = fminf(u->reach + (160 + u->reach * 2.4f) * dt, 4000);
     did->scan[0] = u->from[0]; did->scan[1] = u->from[1]; did->scan[2] = u->reach; did->scan[3] = u->survey < .002f ? 0 : u->survey;
     survey(p); p->a = above * (1 - ramp(.1f, .5f, u->survey)); desk(p, 1, ty); places(p); desk(p, 2, ty);
-    { float y = H - 32 * k; p->a *= u->tool == TOOL_WALK ? 0 : 1; y -= hint(p, y, KNOW_TURN, I_TWIST, "", "Twist to turn, hold Option and swipe to tilt"); y -= hint(p, y, KNOW_ZOOM, I_PINCH, "", "Pinch to zoom"); hint(p, y, KNOW_MOVE, I_SWIPE, "", "Swipe with two fingers to move"); }
+    { float y = H - 32 * k; p->a *= u->tool == TOOL_WALK ? 0 : 1; if (u->known[KNOW_MOVE] < .9f) hint(p, y, KNOW_MOVE, I_SWIPE, "", "Swipe with two fingers to move"); else if (u->known[KNOW_ZOOM] < .9f) hint(p, y, KNOW_ZOOM, I_PINCH, "", "Pinch to zoom"); else hint(p, y, KNOW_TURN, I_TWIST, "", "Twist to turn, hold Option and swipe to tilt"); } // one at a time
 
     // Landing somewhere on foot.
     p->a = above; if (u->tool == TOOL_WALK) { float hit[3]; const int free = !(did->hot & HOT_HAND), ok = free && cam_pick(s, (f->x - W / 2) / (H / 2), (H / 2 - f->y) / (H / 2), hit) && ground_at(s, hit[0], hit[2]) > .3f; if (ok) { float d = hyp(hyp(hit[0] - v->eye[0], hit[2] - v->eye[2]), hit[1] - v->eye[1]); did->mark[0] = hit[0]; did->mark[1] = hit[2]; did->mark[2] = .6f + d * .021f; did->mark[3] = 1; }

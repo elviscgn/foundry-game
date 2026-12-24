@@ -2,7 +2,7 @@
 #include "pen.h"
 #include "home.h"
 
-enum { ROW_PLAY, ROW_NEW, ROW_FULL, ROW_QUIT, ROW_KEEP, ROW_SURE, ROWS };
+enum { ROW_PLAY, ROW_NEW, ROW_FULL, ROW_QUIT, ROW_KEEP, ROW_SURE, ROW_WORLDS, ROWS };
 static int row(Pen *p, int id, float x, float y, int art, const char *name, const char *more) { // one choice. Returns 1 when clicked
     const float k = p->k, w = fmaxf(wide(p, F_BIG, 28, name), wide(p, F_TEXT, 15, more)); const int in = over(p, x - 26 * k, y - 31 * k, x + 60 * k + w, y + 31 * k); const float g = warm(p, W_FRONT + id, in);
     knob(p, x, y, 23, art, 25, g, g); say(p, F_BIG, 28, x + (42 + 6 * g) * k, y + (*more ? 3 : 10) * k, LEFT, WHITE, 1, "%s", name); if (*more) say(p, F_TEXT, 15, x + (43 + 6 * g) * k, y + 24 * k, LEFT, WHITE, .95f, "%s", more); return in && p->f->click;
@@ -26,8 +26,9 @@ void front(void *pen, float in) { // in: how much of it shows. From half on it c
         if (row(p, ROW_KEEP, x, y, I_BACK, "No, go back", "") || f->key == KEY_ESC || f->key == KEY_ENTER) did = ROW_KEEP; if (row(p, ROW_SURE, x, y + step, I_BOAT, "Yes, start again", "")) did = ROW_SURE; }
     else { if (row(p, ROW_PLAY, x, y, I_PLAY, !first ? "Resume" : begun ? "Continue" : "Play", first && begun ? day : "") || f->key == KEY_ENTER || (!start && live && f->key == KEY_ESC)) did = ROW_PLAY; y += step;
         if (begun) { if (row(p, ROW_NEW, x, y, I_BOAT, "New game", "")) did = ROW_NEW; y += step; }
+        if (!start && c->made) { if (row(p, ROW_WORLDS, x, y, I_WORLDS, "Other islands", "")) did = ROW_WORLDS; y += step; }
         if (row(p, ROW_FULL, x, y, I_FULL, "Full screen", "")) did = ROW_FULL; y += step;
         if (row(p, ROW_QUIT, x, y, I_QUIT, "Quit", begun ? "Your game is saved" : "")) did = ROW_QUIT; }
-    if (live && in > .5f && !(f->front && f->since < .5f)) switch (did) { case ROW_PLAY: u->tool = TOOL_NONE; p->d->go_on = 1; break; case ROW_NEW: u->tool = TOOL_SURE; break; case ROW_KEEP: u->tool = start ? TOOL_NONE : TOOL_MENU; break; case ROW_SURE: u->tool = TOOL_NONE; p->d->fresh = 1; break; case ROW_FULL: p->d->full = 1; break; case ROW_QUIT: p->d->quit = 1; break; }
+    if (live && in > .5f && !(f->front && f->since < .5f)) switch (did) { case ROW_PLAY: u->tool = TOOL_NONE; p->d->go_on = 1; break; case ROW_NEW: u->tool = TOOL_SURE; break; case ROW_WORLDS: u->tool = TOOL_WORLDS; u->kind = s->world.kind; u->seed = s->world.seed; u->drawn = 0; p->d->go_on = 1; break; case ROW_KEEP: u->tool = start ? TOOL_NONE : TOOL_MENU; break; case ROW_SURE: u->tool = TOOL_NONE; p->d->fresh = 1; break; case ROW_FULL: p->d->full = 1; break; case ROW_QUIT: p->d->quit = 1; break; }
     p->a = a;
 }

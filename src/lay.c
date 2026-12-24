@@ -154,9 +154,10 @@ static void lay_loop(State *s, int n) {
     for (int i = c - 2; i >= 0; i--) o->v[i] = fminf(o->v[i], sqrtf(o->v[i + 1] * o->v[i + 1] + 2 * 4 * 2));
     o->n = c; o->len = (c - 1) * 2.f; w->linked = 1;
 }
+void lay_crane(State *s) { const Yard *y = &s->town.port; const float turn = atan2f(-y->ox, y->oz); for (int e = 0; e < 4 && s->nblocks < MAX_BLOCKS; e++) { float x, z; quay_at(s, y->half * -.22f + (e & 1 ? 7.5f : -7.5f), 11 + (e & 2 ? 8 : -8), &x, &z); s->blocks[s->nblocks++] = (Block){x, z, 1.4f, 1.6f, cosf(turn), sinf(turn), y->y + 20}; } } // its four feet
 void lay_loops(State *s) { for (int k = 0; k < WORKS; k++) lay_loop(s, k); }
 void lay_wake(State *s) { // after loading: everything again, in the order it was built
-    Play *p = &s->world.play; memset(s->fresh, 0, sizeof s->fresh); for (uint32_t i = 0; i < p->nlaid; i++) { if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100); } lay_loops(s);
+    Play *p = &s->world.play; memset(s->fresh, 0, sizeof s->fresh); for (uint32_t i = 0; i < p->nlaid; i++) { if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100); } if (p->ship.crane) lay_crane(s); lay_loops(s);
 }
 
 int lay_spots(const State *s, Pt spot[8], float road[8]) { // the places nearest to the harbour where a fish factory fits and a road reaches it, best first

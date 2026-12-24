@@ -121,7 +121,7 @@ typedef struct { float x0, z0, x1, z1, hw, y0, y1; int kind; } Deck; // somethin
 typedef struct { float x[WAYP], y[WAYP], z[WAYP], hw; uint8_t air[WAYP]; int n, kind; } Way; // the middle of a road, a point every few metres. air: a bridge starts here
 typedef struct { float x, z, r; } Cross;                                                    // where roads meet: no lines are painted within r
 typedef struct { float x, z, ax, az, ox, oz, y, half, deep; } Yard; // a levelled rectangle: middle of its front edge, the way along it, the way out of it, height, half its length, how far it goes back
-typedef struct { Way way[WAYS]; int nway; Cross cross[96]; int ncross; Yard port, mine; Pt top, hall, light; int homes, jobs; Pt village[VILLAGES]; } Town; // half is 0 when there is no such yard. top: the best lookout, where the mast stands. Places at 0, 0 were not built
+typedef struct { Way way[WAYS]; int nway, nbare; Cross cross[96]; int ncross; Yard port, mine; Pt top, hall, light; int homes, jobs; Pt village[VILLAGES]; } Town; // half is 0 when there is no such yard. top: the best lookout, where the mast stands. Places at 0, 0 were not built. nbare: the first so many ways are only dirt
 typedef struct { float x, z, y, r, k, c, s, thick, dip, top, tons; uint32_t salt; uint8_t mat; } Vein; // a deposit: middle, size, k times narrower than long, turned by c and s. top: metres down to it
 #define VEINS 16
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
@@ -131,7 +131,7 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, ICONS };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, ICONS };
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
 typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS]; float kern[FONTS][GLYPHS][GLYPHS]; } Type;
@@ -144,7 +144,7 @@ typedef struct { Order order; uint32_t n; int hot, drop, globe, start, map, show
 enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
 enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_LORRY, PLAN_BIGGER }; // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
-typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[320], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t news_n; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[320], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t news_n, link, show; } Ui; // link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 typedef struct {
     Player player; World world;                // saved
@@ -203,11 +203,11 @@ void scene_ready(State *);
 void scene_patch(State *, int a, int b);
 Order pilot(Pilot *, const State *);
 void play_ready(State *), play_tick(State *, const Order *), live(State *, Mesh *, int slot, float ahead), live_ready(State *); // play.c, live.c
-void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay_loops(State *), roads_paint(State *, int j0, int j1);
+void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay_loops(State *), lay_crane(State *), roads_paint(State *, int j0, int j1);
 enum { SITE_OK, SITE_WET, SITE_STEEP, SITE_TAKEN, SITE_ROAD, SITE_FAR };
 int lay_spots(const State *, Pt spot[8], float road[8]);
 int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);
-int play_room(const Works *), play_hands(const Play *); float play_wheat_days(const State *), play_gdp(const State *);
+int play_room(const Works *), play_hands(const Play *), play_aim(const Play *), play_box_time(const Play *); float play_wheat_days(const State *), play_gdp(const State *);
 void quay_at(const State *, float along, float back, float *x, float *z);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 extern const char *const LAND_NAME[LANDS], *const LAND_SAYS[LANDS];
