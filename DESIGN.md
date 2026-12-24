@@ -5,11 +5,11 @@ You are the president of Zanzibar, in a world where it stayed independent. It is
 ## The main rule
 **Find it, link it, watch it come alive.** The fun is finding materials and connecting them so a factory runs. You never operate the factory yourself.
 
-**Before anything bigger gets built, the first 20 minutes must be fun:** plant cloves, draw a road to the port, watch the first truck go, get paid, grow.
+**Before anything bigger gets built, the first 20 minutes must be fun:** land your first fish, draw a road from the harbour to a cannery, watch the first truck go, sell the cans, get paid, grow.
 
 ## Decided
-- **Where.** The real world. Home is Zanzibar: real coastline and hills, shrunk to fit, with Stone Town, the port and the clove hills where they really are. There is one map: zoom out from the island and you are looking at the real Earth, where trade, rivals and war happen. A place is only built in 3D when you go there.
-- **No ore at home. No cheating.** Zanzibar has no iron, copper or coal. Materials are found abroad and bought, dealt for or fought for. Your edge is what you do with them: a better port, better factories, better-trained people, better deals. Every shortage must have a smart way out, not only a rich one.
+- **Where.** The real world. Home is Zanzibar: real coastline and hills, shrunk to fit, with Stone Town, the port and the hills where they really are. There is one map: zoom out from the island and you are looking at the real Earth, where trade, rivals and war happen. A place is only built in 3D when you go there.
+- **No ore at home. No cheating.** Zanzibar has no iron, copper or oil. It has the sea, a little farmland and limestone. Materials are found abroad and bought, dealt for or fought for. Your edge is what you do with them: a better port, better factories, better-trained people, better deals. Every shortage must have a smart way out, not only a rich one.
 - **View.** From above, like Cities: Skylines: a tilted camera that turns and zooms down to street level. Not locked isometric. First person is for dropping in: walking your streets, flying a jet.
 - **Factories.** Whole buildings that run themselves. You choose where they go, what feeds them and when to upgrade. No belts or machines to lay out. Roads, rails and ships are the links.
 - **War.** Bombing cuts links: hit a bridge or a steelworks and everything after it stops. The same can happen to you. Flying is simple and arcade-like.
@@ -22,14 +22,53 @@ You are the president of Zanzibar, in a world where it stayed independent. It is
 - **Losing.** Debt, strikes, blockades, invasion. You can lose what you built and climb back.
 - **Look.** Bright, chunky and tropical, always sunny: thick jungle, layered stone, a proper town and port. No night.
 - **Menus.** Drawn straight onto the world: no boxes, white letters, thin lines, round white buttons that turn red when on. Places that matter get a white icon pin; villages only a name. Every word must be readable on any background: `--shots` measures it (at least 4.5:1 for small letters, 3:1 for big ones).
-- **Worlds.** Diverse, made from a kind and a number: Red coast, Island chain, Volcano, Dry canyons, Stone towers, Pine fjords. Each has its own mix of iron, copper and coal, so what a place has decides why you trade with it or fight over it. These are for places abroad; home is Zanzibar.
+- **Worlds.** Diverse, made from a kind and a number: Red coast, Island chain, Volcano, Dry canyons, Stone towers, Pine fjords. Each has its own mix of iron, copper and coal (coal is no longer an item: to become oil), so what a place has decides why you trade with it or fight over it. These are for places abroad; home is Zanzibar.
 
 ## The climb
-1. Broke: cloves, one road, a foreign ship that pays badly.
-2. Trader: a port others want to use. Buy cheap, store, sell on.
-3. Maker: import iron and coal, export steel, then better goods. Schools make the better goods possible.
-4. Hub: the ships, money and skills of the region run through you. Mines and gas abroad, jets, an army.
-5. World: rivals, war, number one.
+0. Broke: the sea, a little farmland, limestone and foreign ships.
+1. Survive: fish and bread for everyone, fuel for power, cement. The cannery is the first factory and sells the extra fish abroad.
+2. Export money: clothes, which need many workers and little skill. Build a school. First patrol boats.
+3. Heavy industry: buy ore and copper, make steel, machines and ammunition. Warships and tanks.
+4. Rich country: skilled workers make cars, trucks and electronics. Drones, missiles, air defence, solar farms.
+5. Jets, mines abroad, rivals, number one.
+
+Anything you cannot make yet can be bought abroad, for more, from someone who can stop selling.
+
+## The 15 items
+Agreed on 24 December 2026, after looking at Offworld Trading Company, Victoria 3, Anno 1800, Workers & Resources and Cities: Skylines 2. Every item is a thing you can picture in a crate, a sack or a tank.
+
+| Item | Made from | Who keeps using it up | When it runs out |
+|---|---|---|---|
+| Raw fish | Boats at sea | People, the cannery. Rots fast | People eat bread instead |
+| Canned fish | Raw fish | People, the army, abroad. Keeps for years | Soldiers go hungry |
+| Wheat | Farmland, or abroad | Bakeries. Keeps for months | No bread |
+| Bread | Wheat | Everyone, every day. Eaten fresh | Hunger, strikes |
+| Fuel | Abroad | Trucks, ships, power, cement, steel, the army | Trucks stop, lights go out |
+| Cement | Limestone, fuel | Building and repairs | Building stops, roads crack |
+| Cotton | Farmland, or abroad | Clothes factories, abroad | Clothes factories stop |
+| Clothes | Cotton, many workers | People, the army, abroad | Unhappy people, less export money |
+| Iron ore | Abroad, later your mines there | Steelworks | Steelworks stop |
+| Copper | Abroad, later your mines there | Machines, electronics, ammunition | All three stop |
+| Steel | Iron ore, fuel | Building and repairs, machines, cars and trucks, the army | You cannot grow or arm |
+| Machines | Steel, copper | Every factory as old ones wear out, cars and trucks, jets | Factories slow down |
+| Ammunition | Steel, copper | Armies, other people's wars. Made to order | You lose |
+| Cars and trucks | Steel, machines | People, freight, the army, abroad | Deliveries slow down |
+| Electronics | Copper, skilled workers | People, the army, jets, solar farms, abroad | No jets, stuck with cheap goods |
+
+- Farmland is scarce: wheat to feed people or cotton to earn money.
+- Not items, but built from them: houses, schools, power stations, solar farms, ships, tanks, jets. If a delivery does not arrive, the work really stops.
+- What people want changes as they get richer: food first, then clothes, then electronics and cars.
+- Left out because another item does the job or nobody would keep buying it: medicine, furniture, plastics, wood, coal. Oil refining is the first one to add later.
+
+## War
+- **Always a war somewhere,** two to four at a time and mostly small, not always yours. Pirates, blockades and border fights never stop. You can stay out, sell to one side, sell to both, or join.
+- **Wars have reasons:** a country short of something its neighbour has, a pile of weapons next to someone weak, an old grudge. They end when a side is beaten, runs out or is worn out.
+- War uses things up twice: while it is fought, and in rebuilding. Peace must still use up most of what is made.
+- **Units,** each with one job: soldiers take and hold land, patrol boats guard fishing boats and cargo ships, warships block ports, landing ships carry an army over sea, tanks break lines, air defence stops jets, drones and missiles, drones are the poor country's jet, missiles hit a port from far away, jets reach anything. Submarines may come later.
+- No unit wins alone. Drones empty air defence, tanks and soldiers clear it, and only soldiers can take a country.
+- **Jets are the top of everything.** One takes about 100 steel, 80 machines and 150 electronics, and a pilot takes years to train. Few countries sell them, and they sell the spare parts too. Used well, ten jets on the right five targets set a rich country back by years: hit the fuel depot, port, power station, steelworks or electronics works and everything after it stops.
+- **One drain rule for everything.** Roads, trucks, factories, ships and jets all wear out, about 8% a year, and are mended with what they are made of. Hard use wears them faster, war about ten times faster. So a country with jets and weak factories is dangerous for a few weeks, and the better industry wins a long war.
+- First to build: patrol boats, air defence, jets.
 
 ## Taken from StateCraft and Industrialise
 Both are read-only reference. We take ideas, lessons and map data, never code.
@@ -63,15 +102,26 @@ In StateCraft prices kept crashing, jumping and crashing again, and never rose s
 
 **Prices**
 - A price has a home: what the thing costs to make (materials, wages) plus a margin. StateCraft's had none: it moved as long as orders and offers differed, up to 3% a day, until it hit a limit.
-- How full the shelves are pushes the price a little away from home, at most about 15% on a normal day. Only nearly empty shelves push it far. Normal moves are at most 0.3% a day, in a real shortage 0.8%.
+- **No limits on prices:** no lowest or highest price, no most it can move in a day. What keeps them calm is what real sellers do.
+- Nobody sells cheap what they can keep. With too much on the shelf an owner weighs a lower price now against the cost of storing it until it sells, so the price dips and does not collapse. Raw fish and bread cannot wait: they go cheap or rot.
+- Shelves that run empty push the price up, a lot when nearly nothing is left.
 - A price never moves without a reason that the game can show in one line: "Fuel is up 30%: the depot was bombed."
-- Costs use the average price of the last three months, so one good's bad week does not shake everything made from it.
+- A maker prices from what restocking costs today, not from what it paid months ago. With old costs, a jump in ore made every steel and car maker sell at a loss and stop, and 1 world in 20 fell apart. (This replaces an earlier rule of ours that said the opposite.)
+- A shop that charges far more than its goods cost to bring in gets undercut: others ship more in. Without this, fuel that cost 0.4 sold for 5 for ten years while fuel plants stood idle.
+- A seller with more orders than it can fill raises its price, even when its shelf looks full. So the country that has the oil gets the money, not the shop abroad.
 
 **Making and building**
 - A factory makes what sells and refills its shelves slowly, not flat out and then nothing.
+- Owners look at a whole year of sales, so one bad month does not make a mine close.
 - Nobody builds because today's price is high. They build because a year of sales shows a need, after counting what is already being built.
 - An order counts once. Something you could not buy is not ordered again the next day: that killed the test economy, and in StateCraft it locked up whole household budgets.
-- Running factories get materials first, then people, then building sites. Nobody starts a site while its materials are short.
+- Running factories get materials first, then people, then building sites. Nobody starts a site while its materials are short, except to make more of the very thing that is short.
+- Repairs come with the running factories, before new building, except for a factory nobody needs. At the back of the queue everything rots at once.
+- The better a factory pays, the more get built, little by little. A sudden yes or no makes everyone build together and stop together.
+- A country buys abroad for its own use, and changes supplier slowly, over about half a year.
+- A country short of workers buys abroad what it cannot make. Fresh fish and bread cannot come by ship, so they get workers first. Workers must not all run to the best-paid job: in the test nobody was left to farm.
+- When something in the ground pays well, people look for more of it, and mines and farms slowly give more. With a fixed amount, one world's copper ran out and cost 23 times as much.
+- An army shares with the building sites and does not take everything first. In the test, armies that did left nothing to build steelworks with, and a third of all jobs went.
 
 **Money**
 - The national bank adds money as the country makes more, aiming for prices about 2.5% higher each year. Wages rise a bit faster than prices, so people slowly buy more. With a fixed amount of money prices must fall as the country grows (2.7% a year in the test), which is what StateCraft did.
@@ -83,7 +133,22 @@ In StateCraft prices kept crashing, jumping and crashing again, and never rose s
 - Demand grows: more people, and richer people who want better things.
 - Every good has a line that says who uses it, and what you see when it runs out. If that line is hard to write, the good stays out.
 
-**Measured** in a pretend economy (`tools/market.c`: seven goods, 20 years, 600 random worlds that the settings were not chosen on, with bombed fuel, a bad fishing year and a war):
+**The 15 items, measured** in a pretend world (`tools/world.c`: ten countries that trade and are always at war somewhere, 22 years counted, 100 random worlds that the settings were not chosen on, 24 December 2026; the right column is 40 of the same worlds):
+
+| | Our rules, no price limits | The same world, with StateCraft's price rule |
+|---|---|---|
+| Biggest move in a month | 4% (fish) to 21% (copper, ammunition) | 92% to 201%, fresh food aside |
+| People with work | 94% (1 world in 20: under 84%) | 34% |
+| Days a country is short of food | 0.7% (1 in 20: over 3.5%, the worst 17%) | 71% |
+| Prices per year | +2.7% | +1.1% |
+
+- Lose 40% of all wheat, fuel or steel for a year: the price goes up by 1.3 to 1.8 times. Wheat and fuel are back within 8% two years later; steel was still swinging. With no trade at all everything stops, because no country has every raw material. Lose 70%: 1.9 to 3.4 times, and hungry days reach 4% for fuel. Two wars at once are bearable, but 1 world in 20 then has over 12% hungry days.
+- **Known hole:** if every fuel plant on Earth stops for a year, prices run away without end. The real game must handle a good that cannot be had at all: buyers give up and go without.
+- **All 15 items stay.** Each sells steadily and factories stand about 20 to 24% idle, which is the spare room they are meant to keep. Weakest: ammunition (three quarters goes to the state, so it lives off war and exports), then copper and iron ore (only factories buy them, few countries have them, and they swing the most).
+- **Zanzibar's way up:** it lives off clothes, canned fish and cement, then machines and steel, and spends 4 of every 10 import coins on fuel. With nobody playing, it grows faster than the others (5.3% against 3.7% a year) and is still the poorest of ten after 22 years. That gap is the game.
+- Not in the test: separate towns, trucks on roads, blockades of one island, jets and ships as things of their own, and a player doing strange things.
+
+**The first, smaller test** (`tools/market.c`: seven goods, 20 years, 600 random worlds that the settings were not chosen on, with bombed fuel, a bad fishing year and a war):
 
 | | New rules | The same, with StateCraft's price rule |
 |---|---|---|
@@ -114,7 +179,7 @@ Fuel rose by a third when 40% of its supply was bombed, and was back to normal t
 - The hottest loops get handwritten NEON or assembly wherever that measures faster than C. The C version stays as the check that the answer is the same.
 
 ## Order of work
-One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test (done), then a clove farm and roads, then trucks and money, then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with about 5 goods. Prices must settle in a long automatic test before more are added.
+One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then the simulation speed test (done), then fishing boats, a cannery and roads, then trucks and money, then the world map, trade and rankings, then steel, then a jet, bombs and one enemy. Start with the six items of the first step. Prices must settle in a long automatic test before more are added.
 
 ## Built so AI can debug it
 Everything must be checkable without a person: runs without a window, takes its own pictures, replays a real session exactly, swaps code while running. Every new system gets the same, plus a test that nothing is created or lost.
