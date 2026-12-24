@@ -133,19 +133,25 @@ In StateCraft prices kept crashing, jumping and crashing again, and never rose s
 - Demand grows: more people, and richer people who want better things.
 - Every good has a line that says who uses it, and what you see when it runs out. If that line is hard to write, the good stays out.
 
-**The 15 items, measured** in a pretend world (`tools/world.c`: ten countries that trade and are always at war somewhere, 22 years counted, 100 random worlds that the settings were not chosen on, 24 December 2026; the right column is 40 of the same worlds):
+**The world gets on fine without the player.** Left alone it has work, food and slow growth, and Zanzibar is the poorest place in it. Three things about the world make that true, and the real map needs all three:
+- **No raw material sits in only two or three countries.** At least half of them have some of each. With two oil countries, those run out of workers while the rest sit without jobs.
+- **It starts in balance:** full shelves, enough factories with room to grow, and peace for the first years. Otherwise everyone builds at once, prices jump four or five times and the poor never recover.
+- **People without work move** to countries that need them, about 5% of them a year at most.
+
+**The 15 items, measured** in a pretend world (`tools/world.c`: ten countries that trade, a war nearly always on after year four, 22 years counted, 100 random worlds that the settings were not chosen on, 24 December 2026; the right column is 24 of the same worlds):
 
 | | Our rules, no price limits | The same world, with StateCraft's price rule |
 |---|---|---|
-| Biggest move in a month | 4% (fish) to 21% (copper, ammunition) | 92% to 201%, fresh food aside |
-| People with work | 94% (1 world in 20: under 84%) | 34% |
-| Days a country is short of food | 0.7% (1 in 20: over 3.5%, the worst 17%) | 71% |
-| Prices per year | +2.7% | +1.1% |
+| Biggest move in a month | 2% (fuel, clothes, canned fish) to 16% (iron ore) | mostly 90% to 194% |
+| People with work | 92% | 31% |
+| Days a country is short of food | 0.6% (1 in 20: over 1.7%, the worst 2.6%) | 74% |
+| Prices per year | +2.5% | +1.2% |
 
-- Lose 40% of all wheat, fuel or steel for a year: the price goes up by 1.3 to 1.8 times. Wheat and fuel are back within 8% two years later; steel was still swinging. With no trade at all everything stops, because no country has every raw material. Lose 70%: 1.9 to 3.4 times, and hungry days reach 4% for fuel. Two wars at once are bearable, but 1 world in 20 then has over 12% hungry days.
-- **Known hole:** if every fuel plant on Earth stops for a year, prices run away without end. The real game must handle a good that cannot be had at all: buyers give up and go without.
-- **All 15 items stay.** Each sells steadily and factories stand about 20 to 24% idle, which is the spare room they are meant to keep. Weakest: ammunition (three quarters goes to the state, so it lives off war and exports), then copper and iron ore (only factories buy them, few countries have them, and they swing the most).
-- **Zanzibar's way up:** it lives off clothes, canned fish and cement, then machines and steel, and spends 4 of every 10 import coins on fuel. With nobody playing, it grows faster than the others (5.3% against 3.7% a year) and is still the poorest of ten after 22 years. That gap is the game.
+- Lose 40% of all wheat, fuel or steel for a year: the price goes up by 1.6 to 1.8 times and hungry days do not change. Lose 70%: 2 to 3.3 times, and hungry days reach 4% for fuel. Wheat and fuel are back within 5% two years later; steel takes longer. Two wars at once change little. With no trade at all everything stops, because no country has every raw material.
+- **More countries work too,** and are steadier: the worst of 12 worlds with 20 countries had 0.8% hungry days, and of 8 worlds with 34 countries 0.6%. A day takes under 1 ms with 20 and about 2 ms with 34, in this rough code.
+- **Known hole:** if every fuel plant on Earth stops for a year, two thirds of days are hungry and prices can run away. The real game must handle a good that cannot be had at all: buyers give up and go without.
+- **All 15 items stay.** Each sells steadily and factories stand about 16 to 23% idle, which is the spare room they are meant to keep. Weakest: ammunition (three quarters goes to the state, so it lives off war and exports), then copper and iron ore (only factories buy them at home, and iron ore swings the most).
+- **Zanzibar's way up:** it lives off clothes, canned fish and cement, then machines and steel, and spends 4 of every 10 import coins on fuel. With nobody playing, it grows faster than the others (5% against 3.3% a year) and is still the poorest of ten after 22 years. That gap is the game.
 - Not in the test: separate towns, trucks on roads, blockades of one island, jets and ships as things of their own, and a player doing strange things.
 
 **The first, smaller test** (`tools/market.c`: seven goods, 20 years, 600 random worlds that the settings were not chosen on, with bombed fuel, a bad fishing year and a war):

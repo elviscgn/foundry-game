@@ -1,11 +1,12 @@
 // A pretend world for judging the 15 items and the price rules before they go into the game. Not game code: it uses doubles and one market per country.
-// Ten countries make, eat, wear out, trade and fight for 30 years; country 0 is Zanzibar: poor, no iron, copper or oil, little farmland, a rich sea.
+// Ten countries (or more) make, eat, wear out, trade and fight for 30 years; country 0 is Zanzibar: poor, no iron, copper or oil, little farmland, a rich sea.
 //   clang -O2 -o build/world tools/world.c -lm && ./build/world          100 random worlds and a report on every item
 //   ./build/world 40 9000                                                40 other worlds, starting at number 9000
 //   OLD=1 StateCraft's price rule    PEACE=1 no wars    WARS=2 two wars at once    NOTRADE=1    DUMP=1 four months of everything appears in year 12
 //   CUT=4 LOSS=.4 the world loses 40% of item 4 (fuel) in year 14 (LOSS=1, the default: all of it)    PATH1=1 one world's prices in Zanzibar, year by year
 // The rules can be switched off one by one to see what each is for: RESTOCK=0 price from old costs, FIND=0 no prospecting, RIVALS=0 nobody undercuts,
 // QUEUE=0 a full order book does not raise prices, FIRST=0 fresh food gets no workers first, BACK=1.02 slow recovery from a shortage of workers.
+// About the world: SPREAD=0 raw materials may sit in two countries, EVEN=0 a start out of balance, MIG=0 nobody moves for work. More countries: clang -DN=20 (and WARS=2).
 // TOP=99 means no ceiling on a shortage price (e to the 99th); the report's "bad" is the worst 1 in 20.
 #include <dispatch/dispatch.h>
 #include <math.h>
@@ -13,7 +14,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-enum { FISH, CAN, WHEAT, BREAD, FUEL, CEMENT, COTTON, CLOTHES, ORE, COPPER, STEEL, MACH, AMMO, CARS, ELEC, G, N = 10, YEARS = 30, DAYS = YEARS * 365, FROM = 8 * 365, LAG = 20, PIPE = 420 };
+enum { FISH, CAN, WHEAT, BREAD, FUEL, CEMENT, COTTON, CLOTHES, ORE, COPPER, STEEL, MACH, AMMO, CARS, ELEC, G, YEARS = 30, DAYS = YEARS * 365, FROM = 8 * 365, LAG = 20, PIPE = 420 };
+#ifndef N
+#define N 10 // countries: -DN=20 for more
+#endif
 enum { PEOPLE, FACTORY, BUILD, STATE, ABROAD, B };
 static const char *NAME[G] = {"raw fish", "canned fish", "wheat", "bread", "fuel", "cement", "cotton", "clothes", "iron ore", "copper", "steel", "machines", "ammunition", "cars", "electronics"};
 static const char *BUYER[B] = {"people", "factory", "build", "state", "abroad"};
@@ -29,7 +33,7 @@ static const int DAYS_TO_BUILD[G] = {60, 90, 60, 60, 240, 150, 60, 120, 240, 240
 static const double KIT[G] = {[CEMENT] = .3, [STEEL] = .3, [MACH] = .4}; // what a factory is built from, by value
 static const double ARMY[G] = {[CAN] = .08, [CLOTHES] = .07, [FUEL] = .15, [AMMO] = .2, [STEEL] = .15, [MACH] = .1, [CARS] = .1, [ELEC] = .15}, WORKS[G] = {[CEMENT] = .45, [STEEL] = .3, [MACH] = .1, [FUEL] = .1, [ELEC] = .05};
 static const double WEAR = .08 / 365, MARGIN = 1.15, TAX = .2;
-static double TIGHT = .002, BOOK = 1, CUTS = 0, BOMB = .12, SEA = 2, ARMS = .55, FALL = .01, GROW = .05, SPARE = .75, TOP = 99, DEAL = 180, PICK = 3, EAGER = .1, HURRY = 26, SITE = 90, REFILL = .25, YEARLY = 1, RESTOCK = 1, BACK = 1.2, YIELD = .015, FIND = .04, RIVALS = 1, LOSS = 1, QUEUE = 1, FIRST = 1; static int WARS = 1; static int OLD, PEACE, NOTRADE, DUMP, CUT = -1, PATH;
+static double TIGHT = .002, BOOK = 1, CUTS = 0, BOMB = .12, SEA = 2, ARMS = .55, FALL = .01, GROW = .05, SPARE = .75, TOP = 99, DEAL = 180, PICK = 3, EAGER = .1, HURRY = 26, SITE = 90, REFILL = .25, YEARLY = 1, RESTOCK = 1, BACK = 1.2, YIELD = .015, FIND = .04, RIVALS = 1, LOSS = 1, SPREAD = .5, EVEN = 1, MIG = .05, QUEUE = 1, FIRST = 1; static int WARS = 1; static int OLD, PEACE, NOTRADE, DUMP, CUT = -1, PATH;
 
 typedef struct { double infl, worst[G], turns[G], idle[G], empty[G], who[G][B], traded[G], makers[G], unmet[G], hungry, hungry0, jobs, jobs0, grow, grow0, rank0, rank1, coin, crate, peak[G], after[G], exp0[G], imp0[G]; } Out;
 static double cl(double x, double a, double b) { return x < a ? a : x > b ? b : x; }
@@ -65,19 +69,20 @@ static void run(uint64_t seed, Out *o) {
         memcpy(q, need[n], sizeof q); for (int k = 0; k < 80; k++) for (int i = 0; i < G; i++) { double y = need[n][i]; for (int g = 0; g < G; g++) y += (a[g][i] + kit[g][i] * WEAR / .85) * q[g]; q[i] = y; } double l = 0; for (int g = 0; g < G; g++) l += work[g] / x->prod * q[g];
         const double sc = x->pop * .85 / l; for (int g = 0; g < G; g++) { need[n][g] = q[g] * sc; world[g] += need[n][g]; } }
     const int raw[6] = {FISH, WHEAT, COTTON, FUEL, ORE, COPPER}; for (int k = 0; k < 6; k++) { const int g = raw[k]; double v[N], sum = 0; for (int n = 0; n < N; n++) { v[n] = g == FISH ? need[n][g] * R(1, 4) : L[n].pop * (rnd(&rs) < (g == WHEAT || g == COTTON ? .8 : .45) ? R(.3, 1.7) : 0); if (!n && g != FISH) v[n] = 0; }
-        if (g >= FUEL && g != COTTON) for (int t = 0; t < 3; t++) v[1 + (int)(rnd(&rs) * (N - 1))] += L[1].pop * .6; for (int n = 0; n < N; n++) sum += v[n];
+        if (g >= FUEL && g != COTTON) for (int t = 0; t < 3; t++) v[1 + (int)(rnd(&rs) * (N - 1))] += L[1].pop * .6; if (g >= FUEL && g != COTTON) for (int has = 0; SPREAD;) { has = 0; for (int n = 0; n < N; n++) has += v[n] > 0; if (has >= (int)(SPREAD * N)) break; const int n = 1 + (int)(rnd(&rs) * (N - 1)); if (v[n] <= 0) v[n] = L[n].pop * R(.3, 1.7); } // no raw material sits in only two or three countries
+        for (int n = 0; n < N; n++) sum += v[n];
         for (int n = 0; n < N; n++) L[n].max[g] = g == FISH ? v[n] * 2 : v[n] / sum * world[g] * 4; }
     L[0].max[FISH] = need[0][FISH] * 6; L[0].land = need[0][WHEAT] * .6; for (int n = 1; n < N; n++) L[n].land = (L[n].max[WHEAT] + L[n].max[COTTON]) * .7; L[0].max[WHEAT] = L[0].max[COTTON] = L[0].land;
     for (int n = 0; n < N; n++) for (int g = 0; g < G; g++) { Land *x = L + n; const int israw = g == FISH || g == WHEAT || g == COTTON || g == FUEL || g == ORE || g == COPPER; if (!israw) x->max[g] = 1e18;
-        double cap = need[n][g]; if (israw && g != FISH) { double s = 0; for (int m = 0; m < N; m++) s += L[m].max[g]; cap = world[g] * x->max[g] / s; } x->out[g] = cap; x->K[g] = fmin(cap / .85, x->max[g]);
+        double cap = need[n][g]; if (israw && g != FISH) { double s = 0; for (int m = 0; m < N; m++) s += L[m].max[g]; cap = world[g] * x->max[g] / s; } x->out[g] = cap; x->K[g] = fmin(cap / (EVEN ? SPARE / (1 + GROW * (DAYS_TO_BUILD[g] + 365) / 365) : .85), x->max[g]);
         x->avg[g] = x->lng[g] = x->avgh[g] = need[n][g]; x->S[g] = 1.5 * SHELF[g] * need[n][g]; x->pavg[g] = x->land_p[g] = x->ref[g] = b[g]; x->home[g] = b[g]; x->c[g] = b[g] / MARGIN; for (int t = 0; t < DAYS_TO_BUILD[g]; t++) x->pipe[g][t] = .03 / 365 * x->K[g]; }
     double money = 0; for (int n = 0; n < N; n++) { L[n].H = 40 * L[n].inc; L[n].F = 90 * L[n].inc; L[n].V = 20 * L[n].inc; L[n].es = .93; L[n].vinc = TAX * L[n].inc; money += L[n].H + L[n].F + L[n].V; }
     double crates[G]; for (int g = 0; g < G; g++) { crates[g] = 0; for (int n = 0; n < N; n++) crates[g] += L[n].S[g]; }
-    struct { int x, y; double until; } war[2] = {{-1, -1, 0}, {-1, -1, 0}}; double target = 1, wcpi = 1, days[N] = {0}, hungry[N] = {0}, eaten[N] = {0}, cap[G] = {0}, made[G] = {0}, wants[G] = {0}, gets[G] = {0}, y8[N], y30[N], sh[N] = {0};
+    struct { int x, y; double until; } war[8]; for (int k = 0; k < 8; k++) war[k].x = war[k].y = -1, war[k].until = 0; double target = 1, wcpi = 1, days[N] = {0}, hungry[N] = {0}, eaten[N] = {0}, cap[G] = {0}, made[G] = {0}, wants[G] = {0}, gets[G] = {0}, y8[N], y30[N], sh[N] = {0};
     static const int ORDER[G] = {FISH, CAN, WHEAT, BREAD, FUEL, CEMENT, COTTON, CLOTHES, ORE, COPPER, STEEL, MACH, AMMO, CARS, ELEC}; (void)ORDER;
 
     for (int d = 0; d < DAYS; d++) { const double year = d / 365.0; const int count = d >= FROM;
-        int fights[N] = {0}; if (!PEACE) for (int k = 0; k < WARS; k++) { if (year >= war[k].until) { if (war[k].x >= 0) { war[k].x = -1; war[k].until = year + R(.2, 1.5); } else { war[k].x = (int)R(0, N); do war[k].y = (int)R(0, N); while (war[k].y == war[k].x); war[k].until = year + R(.7, 3); } } if (war[k].x >= 0) fights[war[k].x]++, fights[war[k].y]++; }
+        int fights[N] = {0}; if (!PEACE && !(EVEN && year < 4)) for (int k = 0; k < WARS; k++) { if (year >= war[k].until) { if (war[k].x >= 0) { war[k].x = -1; war[k].until = year + R(.2, 1.5); } else { war[k].x = (int)R(0, N); do war[k].y = (int)R(0, N); while (war[k].y == war[k].x); war[k].until = year + R(.7, 3); } } if (war[k].x >= 0) fights[war[k].x]++, fights[war[k].y]++; }
         static __thread double deal[N][N][G], ord[N][N][G]; memset(ord, 0, sizeof ord); double D[N][G], hd[N][G], fd[N][G], bd[N][G], gd[N][G], plan[N][G], ex[N][G], mend[N][G]; memset(fd, 0, sizeof fd); memset(bd, 0, sizeof bd); memset(ex, 0, sizeof ex);
 
         for (int n = 0; n < N; n++) { Land *x = L + n; x->pop *= 1 + .01 / 365; x->prod *= 1 + x->grow / 365;
@@ -134,6 +139,8 @@ static void run(uint64_t seed, Out *o) {
                 x->pavg[g] += (x->p[g] - x->pavg[g]) / 90; const int t = d % PIPE; x->K[g] += x->pipe[g][t]; x->pipe[g][t] = 0; const double go = x->wait[g] / SITE * site; x->wait[g] -= go; x->pipe[g][(t + DAYS_TO_BUILD[g]) % PIPE] += go;
                 hist[d][n][g] = (float)x->p[g]; cpi += cw[g] * x->p[g] / b[g]; if (count) o->empty[g] += x->S[g] < .1 * T; }
             x->cpi = cpi; if (d == FROM) y8[n] = x->inc / x->pop / cpi; if (d == DAYS - 1) y30[n] = x->inc / x->pop / cpi; }
+        // people without work move to where there is some
+        if (MIG > 0) { double out = 0, room = 0, in[N]; for (int n = 0; n < N; n++) { const double go = L[n].pop * MIG * cl(.9 - L[n].es, 0, 1) / 365; in[n] = L[n].pop * cl(L[n].es - .93, 0, 1) * L[n].inc / L[n].pop / L[n].cpi; room += in[n]; if (d > 365) out += go; } if (room > 0 && out > 0) for (int n = 0; n < N; n++) L[n].pop += out * in[n] / room - L[n].pop * MIG * cl(.9 - L[n].es, 0, 1) / 365; }
         // one world bank: money grows with what is made, plus a little, shared out by income
         double Y = 0, M = 0, c = 0; for (int n = 0; n < N; n++) { Y += L[n].inc; M += L[n].H + L[n].F + L[n].V; c += L[n].cpi * L[n].inc; } c /= Y; o->coin = fmax(o->coin, fabs(M - money) / M); wcpi = c; cpis[d] = (float)c; if (d == FROM / 2) target = c; target *= 1 + .025 / 365;
         const double issue = M * fmax(0, .05 + (d > FROM / 2 ? .5 * log(target / wcpi) : 0)) / 365; for (int n = 0; n < N; n++) L[n].H += issue * L[n].inc / Y; money = M + issue; if (!isfinite(M)) break;
@@ -151,10 +158,10 @@ static double mid(const Out *o, int n, size_t at, double q) { double *v = malloc
 #define M(f) mid(o, n, offsetof(Out, f), .5)
 #define BAD(f) mid(o, n, offsetof(Out, f), .95)
 int main(int argc, char **argv) {
-    if (getenv("FALL")) FALL = atof(getenv("FALL")); if (getenv("GROW")) GROW = atof(getenv("GROW")); if (getenv("SPARE")) SPARE = atof(getenv("SPARE")); if (getenv("TOP")) TOP = atof(getenv("TOP")); if (getenv("DEAL")) DEAL = atof(getenv("DEAL")); if (getenv("PICK")) PICK = atof(getenv("PICK")); if (getenv("EAGER")) EAGER = atof(getenv("EAGER")); if (getenv("HURRY")) HURRY = atof(getenv("HURRY")); if (getenv("SITE")) SITE = atof(getenv("SITE")); if (getenv("REFILL")) REFILL = atof(getenv("REFILL")); if (getenv("YEARLY")) YEARLY = atof(getenv("YEARLY")); if (getenv("RESTOCK")) RESTOCK = atof(getenv("RESTOCK")); if (getenv("BACK")) BACK = atof(getenv("BACK")); if (getenv("YIELD")) YIELD = atof(getenv("YIELD")); if (getenv("FIND")) FIND = atof(getenv("FIND")); if (getenv("RIVALS")) RIVALS = atof(getenv("RIVALS")); if (getenv("LOSS")) LOSS = atof(getenv("LOSS")); if (getenv("QUEUE")) QUEUE = atof(getenv("QUEUE")); if (getenv("FIRST")) FIRST = atof(getenv("FIRST")); if (getenv("BOMB")) BOMB = atof(getenv("BOMB")); if (getenv("SEA")) SEA = atof(getenv("SEA")); if (getenv("ARMS")) ARMS = atof(getenv("ARMS")); if (getenv("WARS")) WARS = atoi(getenv("WARS")); if (getenv("BOOK")) BOOK = atof(getenv("BOOK")); if (getenv("CUTS")) CUTS = atof(getenv("CUTS")); if (getenv("TIGHT")) TIGHT = atof(getenv("TIGHT")); OLD = !!getenv("OLD"); PEACE = !!getenv("PEACE"); NOTRADE = !!getenv("NOTRADE"); DUMP = !!getenv("DUMP"); PATH = !!getenv("PATH1"); if (getenv("CUT")) CUT = atoi(getenv("CUT"));
+    if (getenv("FALL")) FALL = atof(getenv("FALL")); if (getenv("GROW")) GROW = atof(getenv("GROW")); if (getenv("SPARE")) SPARE = atof(getenv("SPARE")); if (getenv("TOP")) TOP = atof(getenv("TOP")); if (getenv("DEAL")) DEAL = atof(getenv("DEAL")); if (getenv("PICK")) PICK = atof(getenv("PICK")); if (getenv("EAGER")) EAGER = atof(getenv("EAGER")); if (getenv("HURRY")) HURRY = atof(getenv("HURRY")); if (getenv("SITE")) SITE = atof(getenv("SITE")); if (getenv("REFILL")) REFILL = atof(getenv("REFILL")); if (getenv("YEARLY")) YEARLY = atof(getenv("YEARLY")); if (getenv("RESTOCK")) RESTOCK = atof(getenv("RESTOCK")); if (getenv("BACK")) BACK = atof(getenv("BACK")); if (getenv("YIELD")) YIELD = atof(getenv("YIELD")); if (getenv("FIND")) FIND = atof(getenv("FIND")); if (getenv("RIVALS")) RIVALS = atof(getenv("RIVALS")); if (getenv("LOSS")) LOSS = atof(getenv("LOSS")); if (getenv("SPREAD")) SPREAD = atof(getenv("SPREAD")); if (getenv("EVEN")) EVEN = atof(getenv("EVEN")); if (getenv("MIG")) MIG = atof(getenv("MIG")); if (getenv("QUEUE")) QUEUE = atof(getenv("QUEUE")); if (getenv("FIRST")) FIRST = atof(getenv("FIRST")); if (getenv("BOMB")) BOMB = atof(getenv("BOMB")); if (getenv("SEA")) SEA = atof(getenv("SEA")); if (getenv("ARMS")) ARMS = atof(getenv("ARMS")); if (getenv("WARS")) WARS = atoi(getenv("WARS")); if (getenv("BOOK")) BOOK = atof(getenv("BOOK")); if (getenv("CUTS")) CUTS = atof(getenv("CUTS")); if (getenv("TIGHT")) TIGHT = atof(getenv("TIGHT")); OLD = !!getenv("OLD"); PEACE = !!getenv("PEACE"); NOTRADE = !!getenv("NOTRADE"); DUMP = !!getenv("DUMP"); PATH = !!getenv("PATH1"); if (getenv("CUT")) CUT = atoi(getenv("CUT"));
     const int n = PATH ? 1 : argc > 1 ? atoi(argv[1]) : 100, from = argc > 2 ? atoi(argv[2]) : 1; Out *o = calloc((size_t)n, sizeof *o); dispatch_apply((size_t)n, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(size_t i) { run((uint64_t)from + i, o + i); });
     printf("%d worlds, median (bad = 1 in 20 is worse)\nprices per year %+.1f%%   jobs %.0f%% (bad %.0f%%)   hungry days %.1f%% (bad %.1f%%, worst %.1f%%)   growth per head %.1f%%   lost or invented: coins %.0e crates %.0e\n", n, 100 * M(infl), 100 * M(jobs), 100 * mid(o, n, offsetof(Out, jobs), .05), 100 * M(hungry), 100 * BAD(hungry), 100 * mid(o, n, offsetof(Out, hungry), 1), 100 * M(grow), mid(o, n, offsetof(Out, coin), 1), mid(o, n, offsetof(Out, crate), 1));
-    printf("Zanzibar: jobs %.0f%%   hungry days %.1f%%   growth %.1f%% a year   place among 10: %.0f -> %.0f\n\n%-12s %6s %6s %6s %6s %6s %6s %6s |", 100 * M(jobs0), 100 * M(hungry0), 100 * M(grow0), M(rank0), M(rank1), "item", "worst", "bad", "turns", "idle", "empty", "unmet", "makers"); for (int k = 0; k < B; k++) printf(" %7s", BUYER[k]); puts(" | Zanzibar sells / buys");
+    printf("Zanzibar: jobs %.0f%%   hungry days %.1f%%   growth %.1f%% a year   place among %d: %.0f -> %.0f\n\n%-12s %6s %6s %6s %6s %6s %6s %6s |", 100 * M(jobs0), 100 * M(hungry0), 100 * M(grow0), N, M(rank0), M(rank1), "item", "worst", "bad", "turns", "idle", "empty", "unmet", "makers"); for (int k = 0; k < B; k++) printf(" %7s", BUYER[k]); puts(" | Zanzibar sells / buys");
     double es = 0, is = 0; for (int g = 0; g < G; g++) es += M(exp0[g]), is += M(imp0[g]);
     for (int g = 0; g < G; g++) { printf("%-12s %5.0f%% %5.0f%% %6.1f %5.0f%% %5.1f%% %5.1f%% %6.0f |", NAME[g], 100 * M(worst[g]), 100 * BAD(worst[g]), M(turns[g]), 100 * M(idle[g]), 100 * M(empty[g]), 100 * M(unmet[g]), M(makers[g])); for (int k = 0; k < B; k++) printf(" %6.0f%%", 100 * M(who[g][k])); printf(" | %3.0f%% %3.0f%%", 100 * M(exp0[g]) / es, 100 * M(imp0[g]) / is); if (CUT >= 0) printf(" | peak %.2f, later %.2f", M(peak[g]), M(after[g])); puts(""); }
     free(o); return 0;
