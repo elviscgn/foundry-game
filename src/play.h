@@ -53,7 +53,7 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define COST_BOAT 2200000
 #define COST_LORRY 600000
 #define COST_ROAD 6000 // for a metre
-#define COST_COUNTRY 196000 // a day: teachers, nurses, the harbour, your own house
+#define COST_COUNTRY 206000 // a day: teachers, nurses, the harbour, your own house
 #define WHEAT_LOAD 20000
 #define HOLD 8000 // what a boat brings home
 #define LOAD 8000 // what a lorry carries: one boat full
