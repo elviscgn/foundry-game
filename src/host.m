@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <simd/simd.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <time.h>
 #include <pthread/qos.h>
 #include "game.h"
@@ -38,7 +39,7 @@ static struct timespec t_dylib, t_shader, t_src; static _Atomic int building;
 static uint32_t keys; static float look_x, look_y, zoom_in, cur_x, cur_y; static View3 eye3; static int captured; static FILE *rec; static char status[160];
 static simd_float3 near_c = {1e9f, 0, 0}; static int far_ready; static uint32_t tris; static int far_old, saving; static double saved_t;
 static Type *type; static Face face = {.w = 1280, .h = 800}; static Did did; static uint32_t tap; static float fly_to[3], down_x, down_y; static int pressed, numbers, bare; static char debug[400]; // tap: keys held for one tick by the menus. numbers: show the speed. bare: leave out the letters
-static double acc, last_t, stat_t, worst, cpu_sum; static int frames, late; static _Atomic(double) gpu_ms; static double run_for, bench_t0;
+static double acc, last_t, stat_t, worst, cpu_sum; static int frames, late; static _Atomic(double) gpu_ms; static double run_for, bench_t0; static int driving, step, failed; static double step_at;
 static float *samples; static int nsamples;
 
 static int load_shaders(void) {
@@ -120,6 +121,9 @@ static int load_game(void) {
     if (!first) { game->wake(st); upload(); snprintf(status, sizeof status, "reloaded in %.0f ms", (now() - t) * 1e3); printf("%s\n", status); } // the world is rebuilt from code; you stay put
     if (old) dlclose(old);
     return 1;
+}
+static void last_save(char *name, size_t cap) { // the world you played last. Older games kept theirs in island.sav, which is none of ours
+    DIR *d = opendir("saves"); struct timespec best = {0}; struct dirent *e; char p[512]; while (d && (e = readdir(d))) { size_t n = strlen(e->d_name); if (strncmp(e->d_name, "world-", 6) || n < 4 || strcmp(e->d_name + n - 4, ".sav")) continue; snprintf(p, sizeof p, "saves/%s", e->d_name); struct timespec t = mtime(p); if (newer(t, best)) { best = t; snprintf(name, cap, "%s", p); } } if (d) closedir(d);
 }
 static struct timespec newest_src(void) { static const char *const E[] = {".c", ".h", 0}; return newest("src", E, NULL, 0); }
 static void hot_reload(void) { // called twice a second
@@ -240,7 +244,7 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (BOOL)wantsUpdateLayer { return YES; }
 - (CALayer *)makeBackingLayer { return layer; }
 - (void)setFrameSize:(NSSize)s { [super setFrameSize:s]; layer.contentsScale = 2; layer.drawableSize = CGSizeMake(fmax(16, s.width * 2), fmax(16, s.height * 2)); }
-- (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
+- (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; if (driving) return; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
 - (void)mouseDown:(NSEvent *)e { [self at:e]; down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & (HOT_HAND | HOT_COVER))) keys |= K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
 - (void)mouseUp:(NSEvent *)e { [self at:e]; if (above() && pressed && hypotf(cur_x - down_x, cur_y - down_y) < .014f) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB); } // a click is a press that did not become a drag
 - (void)rightMouseDragged:(NSEvent *)e { [self at:e]; if (above()) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
@@ -256,8 +260,8 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     const int page = did.hot & HOT_COVER; int k = 0;
     switch (e.keyCode) { case 53: if (captured) { [self capture:0]; return; } k = KEY_ESC; break; case 18: k = KEY_SURVEY; break; case 19: k = KEY_WALK; break; case 20: k = KEY_WORLDS; break; case 36: case 76: k = KEY_ENTER; break; case 4: k = KEY_HIDE; break;
         case 50: case 10: if (!e.ARepeat) numbers ^= 1; return; case 126: case 13: k = page ? KEY_UP : 0; break; case 125: case 1: k = page ? KEY_DOWN : 0; break; case 123: case 0: k = page ? KEY_LEFT : 0; break; case 124: case 2: k = page ? KEY_RIGHT : 0; break; }
-    if (k ? k >= KEY_UP && k <= KEY_RIGHT : 0 || !e.ARepeat) face.key = k ? k : KEY_OTHER;
-    if (!page && !k) keys |= bit(e.keyCode);
+    if ((k >= KEY_UP && k <= KEY_RIGHT) || !e.ARepeat) face.key = k ? k : KEY_OTHER;
+    if (!page && !k) { keys |= bit(e.keyCode); if (!e.ARepeat) tap |= bit(e.keyCode); } // tap: a quick one still counts when it is over before the next frame
 }
 - (void)keyUp:(NSEvent *)e { keys &= ~bit(e.keyCode); }
 - (void)flagsChanged:(NSEvent *)e { keys &= ~(K_RUN | K_DOWN); if (e.modifierFlags & NSEventModifierFlagShift) keys |= K_DOWN; if (e.modifierFlags & NSEventModifierFlagControl) keys |= K_RUN; }
@@ -270,21 +274,23 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     win.title = @"Foundry"; win.delegate = self; win.releasedWhenClosed = NO; win.acceptsMouseMovedEvents = YES; win.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
     layer = [CAMetalLayer layer]; layer.device = dev; layer.pixelFormat = MTLPixelFormatBGRA8Unorm_sRGB; layer.framebufferOnly = YES; layer.maximumDrawableCount = 3;
     view = [[View alloc] initWithFrame:f]; view.wantsLayer = YES; win.contentView = view; [view setFrameSize:f.size];
-    [win center]; [win makeKeyAndOrderFront:nil]; [win makeFirstResponder:view]; [NSApp activateIgnoringOtherApps:YES];
+    if (run_for > 0) { win.level = NSFloatingWindowLevel; win.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary; } // measuring: stay on top, a covered window draws nothing
+    [win center]; [win makeKeyAndOrderFront:nil]; if (run_for > 0) [win orderFrontRegardless]; [win makeFirstResponder:view]; [NSApp activateIgnoringOtherApps:YES];
     CADisplayLink *dl = [view displayLinkWithTarget:self selector:@selector(frame:)]; dl.preferredFrameRateRange = CAFrameRateRangeMake(60, 60, 60); [dl addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     last_t = stat_t = bench_t0 = now();
     [NSTimer scheduledTimerWithTimeInterval:.5 repeats:YES block:^(NSTimer *x) { // works even when the window is covered
         hot_reload(); if (run_for > 0 && now() - bench_t0 > run_for) [self finish]; }];
 }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
-- (void)windowDidResignKey:(NSNotification *)n { [view capture:0]; keys = 0; }
+- (void)windowDidResignKey:(NSNotification *)n { if (driving) return; [view capture:0]; keys = 0; }
 - (void)applicationWillTerminate:(NSNotification *)n { if (rec) fclose(rec); save_game(); }
 - (void)frame:(CADisplayLink *)dl {
     double t = now(), dt = t - last_t; last_t = t;
     if (!(win.occlusionState & NSWindowOcclusionStateVisible)) { stat_t = t; frames = late = 0; worst = cpu_sum = 0; return; } // hidden: do nothing at all
     acc += fmin(dt, .1); const NSSize z = view.bounds.size;
-    if (!captured && win.isKeyWindow) { NSPoint p = [view convertPoint:win.mouseLocationOutsideOfEventStream fromView:nil]; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
-    if (run_for > 0) keys = ((int)((t - bench_t0) / 6) & 1) ? K_FWD | K_RUN : K_FWD, look_x += .004f, zoom_in = .02f * sinf((t - bench_t0) * 1.5f), cur_x = cur_y = 0; // hands-free tour
+    if (driving) [self drive:t];
+    if (!captured && win.isKeyWindow && !driving) { NSPoint p = [view convertPoint:win.mouseLocationOutsideOfEventStream fromView:nil]; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
+    if (run_for > 0 && !driving) keys = ((int)((t - bench_t0) / 6) & 1) ? K_FWD | K_RUN : K_FWD, look_x += .004f, zoom_in = .02f * sinf((t - bench_t0) * 1.5f), cur_x = cur_y = 0; // hands-free tour
     int was = above(); const int page = did.hot & HOT_COVER; if (page) look_x = look_y = zoom_in = 0;
     while (acc >= 1.0 / TICK_HZ) { Input in = {(page ? 0 : keys) | tap, look_x, look_y, zoom_in, cur_x, cur_y, {fly_to[0], fly_to[1], fly_to[2]}}; look_x = look_y = zoom_in = fly_to[2] = 0; tap = 0; game->tick(st, &in); if (rec) fwrite(&in, sizeof in, 1, rec); acc -= 1.0 / TICK_HZ; }
     if (above() != was) { [view capture:was]; look_x = look_y = zoom_in = 0; }
@@ -309,7 +315,45 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
         stat_t = t; frames = late = 0; worst = cpu_sum = 0;
     }
 }
+// --drive: the game plays itself with real clicks and keys through its own window, and checks what they did.
+- (void)mouse:(NSEventType)what x:(float)x y:(float)y { [win sendEvent:[NSEvent mouseEventWithType:what location:NSMakePoint(x, view.bounds.size.height - y) modifierFlags:0 timestamp:now() windowNumber:win.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]]; }
+- (void)click:(float)x y:(float)y { [self mouse:NSEventTypeMouseMoved x:x y:y]; [self mouse:NSEventTypeLeftMouseDown x:x y:y]; [self mouse:NSEventTypeLeftMouseUp x:x y:y]; }
+- (void)key:(unsigned short)code down:(BOOL)d { [win sendEvent:[NSEvent keyEventWithType:d ? NSEventTypeKeyDown : NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0 timestamp:now() windowNumber:win.windowNumber context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code]]; }
+- (void)press:(unsigned short)code { [self key:code down:YES]; [self key:code down:NO]; }
+- (void)drive:(double)t {
+    static Pose a; static float x, y, tool_x, tool_y; static int tries; static uint32_t kind; static uint64_t dug; Ui *u = &st->ui; const Pose *c = &st->world.cam.now; const float W = view.bounds.size.width, H = view.bounds.size.height, k = fminf(H / 800, W / 1180);
+    #define EXPECT(ok, what) do { int o_ = (ok); printf("%s %s\n", o_ ? "ok  " : "FAIL", what); failed += !o_; } while (0)
+    #define DUG (st->world.dug[0] + st->world.dug[1] + st->world.dug[2] + st->world.dug[3] + st->world.dug[4])
+    if (!step_at) step_at = t + 4; if (t < step_at) return; step_at = t + .9; tool_x = W / 2; tool_y = H - 78 * k;
+    switch (step++) {
+        case 0: a = *c; [self mouse:NSEventTypeMouseMoved x:W * .5 y:H * .6]; [self mouse:NSEventTypeLeftMouseDown x:W * .5 y:H * .6]; step_at = t + .1; break;
+        case 1: [self mouse:NSEventTypeLeftMouseDragged x:W * .6 y:H * .7]; step_at = t + .5; break;
+        case 2: [self mouse:NSEventTypeLeftMouseUp x:W * .6 y:H * .7]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "dragging moves the island"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, 3); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
+        case 3: EXPECT(c->dist < a.dist * .97f, "scrolling zooms in"); a = *c; { CGEventRef e = CGEventCreateMouseEvent(NULL, kCGEventRightMouseDragged, CGPointZero, kCGMouseButtonRight); CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, 90); [view rightMouseDragged:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
+        case 4: EXPECT(fabsf(c->yaw - a.yaw) > .1f, "right-dragging turns"); a = *c; [self key:13 down:YES]; break;
+        case 5: [self key:13 down:NO]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "W moves over the island"); [self press:18]; break;
+        case 6: EXPECT(u->tool == TOOL_SURVEY, "1 opens the survey"); [self press:53]; break;
+        case 7: EXPECT(u->tool == TOOL_NONE, "Esc closes it"); [self click:tool_x - 104 * k y:tool_y]; break;
+        case 8: EXPECT(u->tool == TOOL_SURVEY, "clicking Survey opens it"); [self click:tool_x - 104 * k y:tool_y]; break;
+        case 9: EXPECT(u->tool == TOOL_NONE, "clicking it again closes it"); [self press:4]; break;
+        case 10: EXPECT(u->hidden == 1, "H hides the menus"); [self press:4]; break;
+        case 11: EXPECT(u->hidden == 0, "H brings them back"); [self click:tool_x + 104 * k y:tool_y]; step_at = t + 1.5; break;
+        case 12: EXPECT(u->tool == TOOL_WORLDS, "clicking Islands opens the islands"); kind = st->world.kind; [self press:125]; step_at = t + 1.8; break;
+        case 13: EXPECT(u->kind == (kind + 1) % LANDS, "Down picks the next kind"); [self press:36]; step_at = t + 4.5; break;
+        case 14: EXPECT(st->world.kind == (kind + 1) % LANDS && u->tool == TOOL_NONE, "Enter goes there"); [self press:19]; tries = 0; break;
+        case 15: if (tries && did.mark[3] > 0) { EXPECT(1, "Walk shows where you would land"); [self click:x y:y]; step_at = t + 3.5; break; } // look for land under the pointer
+            if (tries >= 40) { EXPECT(0, "Walk shows where you would land"); step = 99; break; } x = W * (.2f + .15f * (tries % 5)); y = H * (.38f + .05f * (tries / 5)); tries++; [self mouse:NSEventTypeMouseMoved x:x y:y]; step--; step_at = t + .1; break;
+        case 16: EXPECT(!above() && c->foot > .95f && captured, "clicking lands you on foot"); a.at[0] = st->player.pos[0]; a.at[2] = st->player.pos[2]; [self key:13 down:YES]; break;
+        case 17: [self key:13 down:NO]; EXPECT(hypotf(st->player.pos[0] - a.at[0], st->player.pos[2] - a.at[2]) > 1.5f, "W walks"); dug = DUG; { CGEventRef e = CGEventCreateMouseEvent(NULL, kCGEventMouseMoved, CGPointZero, kCGMouseButtonLeft); CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, 420); [view mouseMoved:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } step_at = t + .3; break;
+        case 18: EXPECT(st->player.pitch < -.5f, "the mouse looks down"); [self mouse:NSEventTypeLeftMouseDown x:W / 2 y:H / 2]; step_at = t + 3; break;
+        case 19: [self mouse:NSEventTypeLeftMouseUp x:W / 2 y:H / 2]; EXPECT(DUG > dug || st->note, "holding click digs, or says why not"); [self press:48]; step_at = t + 3; break;
+        case 20: EXPECT(above() && c->foot < .05f && !captured, "Tab goes back up"); [self press:50]; break;
+        case 21: EXPECT(numbers == 1, "the key above Tab shows the speed"); break;
+        default: printf("drive: %d failed\n", failed); if (rec) fclose(rec); rec = NULL; exit(failed != 0);
+    }
+}
 - (void)finish {
+    if (driving) { printf("drive: out of time at step %d\n", step); exit(1); }
     int skip = nsamples > 60 ? 60 : 0, m = nsamples - skip, over = 0; float *s = samples + skip; run_for = 0;
     if (m < 60) printf("window: only %d frames, it was covered or the screen was off. No result.\n", nsamples);
     else { for (int i = 0; i < m; i++) over += s[i] > 25; qsort(s, m, 4, cmpf);
@@ -402,15 +446,17 @@ int main(int argc, char **argv) { @autoreleasepool {
         size_t full = SAVED + st->world.nbricks * sizeof st->world.dig[0]; void *want = malloc(full); memcpy(want, st, full); uint32_t n = st->world.nbricks; save_game();
         new_world(LAND_CHAIN, 3); int loaded = load_save(path), same = loaded && !memcmp(want, st, full);
         truncate(path, 5000); new_world(LAND_CHAIN, 3); int refused = !load_save(path), kept = st->world.kind == LAND_CHAIN && st->world.nbricks == 0 && access(aside, F_OK) == 0;
-        printf("save test: dug %u bricks, loads back exactly %d, damaged save set aside %d\n", n, same, refused && kept); return !(n && same && refused && kept);
+        save_game(); FILE *old = fopen("saves/island.sav", "wb"); if (old) fclose(old); struct timeval later[2] = {{time(NULL) + 60, 0}, {time(NULL) + 60, 0}}; utimes("saves/island.sav", later); char last[512] = ""; last_save(last, sizeof last); const int right = strstr(last, "world-") != NULL; // a newer save of the old game must not hide yours
+        printf("save test: dug %u bricks, loads back exactly %d, damaged save set aside %d, old game's save ignored %d\n", n, same, refused && kept, right); return !(n && same && refused && kept && right);
     }
     if (!strcmp(mode, "--replay")) { // re-run a recording exactly
         FILE *f = fopen(*arg ? arg : "build/last.rec", "rb"); Input in; if (!f || !get_state(f, REC_MAGIC)) { fprintf(stderr, "no usable recording\n"); return 1; }
         int n = 0; while (fread(&in, sizeof in, 1, f) == 1) { game->tick(st, &in); n++; } const uint64_t *u = st->world.dug; printf("replayed %d ticks, ended at %.4f %.4f %.4f, looking at %.4f %.4f from %.4f, dug %llu\n", n, st->player.pos[0], st->player.pos[1], st->player.pos[2], st->world.cam.now.at[0], st->world.cam.now.at[2], st->world.cam.now.dist, u[0] + u[1] + u[2] + u[3] + u[4]); return 0;
     }
-    saving = !*mode; static const char *const SAV[] = {".sav", 0}; char last[512] = ""; newest("saves", SAV, last, sizeof last); // the world you played last
+    saving = !*mode; char last[512] = ""; last_save(last, sizeof last);
     if (!strcmp(mode, "--world")) { saving = 1; new_world((uint32_t)atoi(arg), argc > 3 ? (uint32_t)atoi(argv[3]) : 1); }
     else if (saving && strstr(last, "world-") && load_save(last)) upload(); else new_world(LAND_RED, 1);
+    if (!strcmp(mode, "--drive")) { driving = 1; run_for = 90; }
     if (!strcmp(mode, "--bench")) { run_for = *arg ? atof(arg) : 30; samples = malloc(4 << 20); }
     else record();
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);

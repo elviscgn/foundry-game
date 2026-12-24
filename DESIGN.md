@@ -18,7 +18,9 @@ You are the president of a broke little island country. You find what is in the 
 - **People.** Each has a home, a job, a wage and a mood. They are counted in groups; only those near the camera are drawn as bodies.
 - **Rivals.** Same rules for money and goods as you. No cheating.
 - **Losing.** Debt, strikes, blockades, invasion. You can lose what you built and climb back.
-- **Look.** Bright tropical island, red layered canyon stone, chunky shapes.
+- **Look.** Bright, chunky and tropical, always sunny: thick jungle, layered stone, a proper town and port. No night.
+- **Menus.** Drawn straight onto the world: no boxes, white letters, thin lines, one red. Every word must be readable on any background: `--shots` measures it (at least 4.5:1 for small letters, 3:1 for big ones).
+- **Worlds.** Diverse, made from a kind and a number: Red coast, Island chain, Volcano, Dry canyons, Stone towers, Pine fjords. Each has its own mix of iron, copper and coal, so what you lack decides who you trade with or fight.
 
 ## The climb
 1. Broke: one small mine, one road, a foreign ship that pays badly.

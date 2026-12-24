@@ -1,6 +1,6 @@
 # Foundry
 
-Start poor on a red-earth island, end up running the world. C and Metal, built for one M1 Mac.
+Start poor on a small island, end up running the world. C and Metal, built for one M1 Mac.
 
 Run it: `./play`
 
@@ -12,6 +12,13 @@ Run it: `./play`
 | Scroll or pinch | Zoom towards the cursor |
 | Right-drag, or Q and E | Turn and tilt |
 | Tab | Drop in where the cursor points, and back up again |
+| 1 | Survey: see the ore underground |
+| 2 | Walk: click where you want to land |
+| 3 | Islands: pick another kind of world |
+| Click a name | Fly there |
+| Esc | Close what is open |
+| H | Hide the menus |
+| ` | Show speed |
 
 **On foot**
 
@@ -25,9 +32,9 @@ Run it: `./play`
 | Double-tap Space (admin) | Fly on/off. Space up, Shift down, sprint to go fast |
 | Esc / click | Free the mouse / look around again |
 
-1, 2, 3, 4 switch the land look. Cmd-F is full screen, Cmd-Q quits.
+Cmd-F is full screen, Cmd-Q quits.
 
-- Edit `src/game.c`, `src/world.c`, `src/dig.c`, `src/camera.c` or `shaders/scene.metal` while it runs and it changes live.
-- Your island saves itself to `saves/` every 20 seconds and when you quit. `./build/foundry --new` starts over and keeps the old one.
-- `make test`: tests with memory checkers on.
-- `./build/foundry --shots`: pictures into `build/shots`. `--bench 30`: smoothness. `--replay build/previous.rec`: re-run a past session.
+- Edit anything in `src/` except `host.m`, or `shaders/scene.metal`, while it runs and it changes live.
+- Every island saves itself to `saves/` every 20 seconds and when you quit, and the last one you played opens next time. `./build/foundry --world 2 7` opens Volcano number 7.
+- `make test`: tests with memory checkers on, four parts at a time. One part: `./build/test menus` (or `foot`, `dig`, `camera`, `worlds KIND HOW_MANY`).
+- `./build/foundry --shots`: pictures into `build/shots`, with drawing time and how readable the letters are. `--shots folder kind seed above,port 1280x800` for some of them. `--bench 30`: smoothness. `--drive`: the game plays itself with real clicks and keys and checks what they did (opens a window for half a minute). `--replay build/previous.rec`: re-run a past session.
