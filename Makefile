@@ -4,7 +4,10 @@ GAME = $(wildcard src/*.c)
 SIM = src/sim.c src/hot.c src/fast.S
 CHECK = -fsanitize=address,undefined -fno-sanitize-recover=all
 TEXT = -framework CoreText -framework CoreGraphics -framework CoreFoundation
-all: build/foundry build/game.dylib
+FONTS = assets/fonts/switzer-600.woff2
+all: $(FONTS) build/foundry build/game.dylib
+$(FONTS): # only when they are missing
+	@sh tools/fonts.sh
 build/game.dylib: $(GAME:src/%.c=build/%.o) build/fast.o
 	@$(CC) -dynamiclib -o build/game.tmp $^ $(TEXT) && mv build/game.tmp $@
 build/%.o: src/%.c Makefile

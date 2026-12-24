@@ -1,3 +1,5 @@
 build/
 saves/
 .DS_Store
+assets/fonts/*.ttf
+assets/fonts/*.woff2

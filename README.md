@@ -2,7 +2,7 @@
 
 Start poor on Zanzibar, end up running the world. C and Metal, built for one M1 Mac.
 
-Run it: `./play`
+Run it: `./play` (an Apple silicon Mac with Xcode's command line tools). The first start fetches the two fonts from Fontshare, because their licence does not allow sharing the files here.
 
 **From above**
 
