@@ -13,7 +13,7 @@
 
 #define SCALE 1.5 // the 3D picture, in pixels per point. The screen has 2, and text is drawn at 2. Lower is cooler.
 #define NEAR_R 58.0f
-#define FAR_R 1330.0f
+#define FAR_R (st->world.kind == LAND_ZANZIBAR ? 2060.0f : 1330.0f) // the shadows of the whole island
 typedef struct { simd_float4x4 vp, shadow[2], inv; simd_float4 eye, sun, fog, scan, mark; simd_float4x4 hand; float pal[PALETTE][4]; } Frame;
 typedef struct { uint32_t magic, version; uint64_t size; } FileHeader; // then everything in State that is saved, then the dug bricks
 #define REC_MAGIC 0x35524446u
@@ -68,8 +68,9 @@ static void wait_idle(void) { id<MTLCommandBuffer> c = [queue commandBuffer]; [c
 static void save_path(char out[96], const char *end) { snprintf(out, 96, "saves/world-%u-%u.%s", st->world.kind, st->world.seed, end); }
 static int put_state(FILE *f, uint32_t magic) { FileHeader h = {magic, STATE_VERSION, SAVED}; size_t n = st->world.nbricks; return fwrite(&h, sizeof h, 1, f) == 1 && fwrite(st, SAVED, 1, f) == 1 && fwrite(st->world.dig, sizeof st->world.dig[0], n, f) == n; }
 static int get_state(FILE *f, uint32_t magic) { // all or nothing: a bad file leaves the game as it was
-    FileHeader h; if (fread(&h, sizeof h, 1, f) != 1 || h.magic != magic || h.version != STATE_VERSION || h.size != SAVED) return 0;
+    FileHeader h; if (fread(&h, sizeof h, 1, f) != 1 || h.magic != magic || (h.version != STATE_VERSION && h.version != 5) || h.size != SAVED) return 0;
     State *in = malloc(SAVED + sizeof in->world.dig); size_t n = 0; int ok = fread(in, SAVED, 1, f) == 1 && (n = in->world.nbricks) <= BRICKS && in->world.kind < LANDS && fread(in->world.dig, sizeof in->world.dig[0], n, f) == n;
+    if (ok && h.version == 5) for (size_t i = 0; i < n; i++) { uint32_t q = in->world.where[i], off = (BX - 256) / 2; in->world.where[i] = (q / 65536 * BX + q / 256 % 256 + off) * BX + q % 256 + off; } // the world was 256 bricks wide then
     if (ok) { float known[KNOWS]; memcpy(known, st->ui.known, sizeof known); wait_idle(); memset(st, 0, offsetof(State, version)); memcpy(st->ui.known, known, sizeof known); memcpy(st, in, SAVED + n * sizeof in->world.dig[0]); game->wake(st); }
     free(in); return ok;
 }
@@ -184,7 +185,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     float f = 1 / tanf(.5f * fov), a = (float)w / h, zn = .12f, zoom = f / 2.5f * h / 1200;
     simd_float4x4 V = {{{r.x, u.x, -fwd.x, 0}, {r.y, u.y, -fwd.y, 0}, {r.z, u.z, -fwd.z, 0}, {-simd_dot(r, eye), -simd_dot(u, eye), simd_dot(fwd, eye), 1}}};
     simd_float4x4 P = {{{f / a, 0, 0, 0}, {0, f, 0, 0}, {0, 0, 0, -1}, {0, 0, zn, 0}}}; // reversed depth, no far limit
-    static Frame F; simd_float3 sun = simd_normalize((simd_float3){.62f, .66f, .42f}); memcpy(F.pal, mesh.pal, sizeof F.pal);
+    static Frame F; simd_float3 sun = simd_normalize((simd_float3){st->world.kind == LAND_ZANZIBAR ? -.62f : .62f, .66f, .42f}); memcpy(F.pal, mesh.pal, sizeof F.pal);
     F.vp = simd_mul(P, V); F.inv = simd_inverse(F.vp); F.eye = simd_make_float4(eye, time); F.sun = simd_make_float4(sun, st->town.port.ax); F.fog.y = st->town.port.az; F.fog.z = eye3.foot; F.fog.w = .00019f - .00014f * fminf(fmaxf(eye.y - 60, 0) / 900, 1); // thinner air when you look down
     game->ui(st, type, &face, &eye3, quads[slot].contents, &did); memcpy(&F.scan, did.scan, sizeof did.scan); memcpy(&F.mark, did.mark, sizeof did.mark); stage = stages[did.scan[3] > 0 || did.mark[3] > 0];
     if (did.map || !t_sketch) { static _Float16 half[SKETCH * SKETCH]; for (int i = 0; i < SKETCH * SKETCH; i++) half[i] = (_Float16)st->sketch[0][i]; t_sketch = picture(MTLPixelFormatR16Float, SKETCH, half, 2, NO); }
@@ -196,7 +197,7 @@ static id<MTLCommandBuffer> render(id<MTLTexture> dst, float alpha, float time, 
     simd_float3 mid = eye + ((simd_float3){eye3.at[0], eye3.at[1], eye3.at[2]} - eye) * (1 - eye3.foot); if (want != near_r) { near_r = want; near_c.x = 1e9f; }
     int moved = simd_distance(near_c, mid) > near_r * .12f;
     if (moved && far_old) far_ready = far_old = 0;
-    if (!far_ready) { F.shadow[1] = light(sun, (simd_float3){0, 0, 0}, FAR_R, 1600); draw_shadow(cb, sm_far, F.shadow[1], eye, 1, 2); far_ready = 1; }
+    if (!far_ready) { F.shadow[1] = light(sun, (simd_float3){0, 0, 0}, FAR_R, FAR_R * 1.2f); draw_shadow(cb, sm_far, F.shadow[1], eye, 1, 2); far_ready = 1; }
     if (moved) { near_c = mid; F.fog.x = near_r / NEAR_R; F.shadow[0] = light(sun, mid, near_r, 260 + near_r); draw_shadow(cb, sm_near, F.shadow[0], eye, zoom, 1); }
     float sw = p->swing ? (p->swing + alpha) : 0, q = sw < SWING_HIT ? sw / SWING_HIT : 1 - (sw - SWING_HIT) / (SWING_LEN - SWING_HIT); q = fmaxf(q, 0);
     float tilt = .18f + (sw && sw < SWING_HIT ? .75f * sinf(q * 3.1416f) * (1 - q) : 0) - 1.15f * q * q, ct = cosf(tilt), stt = sinf(tilt), cz = cosf(.22f), sz = sinf(.22f);
@@ -244,6 +245,7 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (BOOL)wantsUpdateLayer { return YES; }
 - (CALayer *)makeBackingLayer { return layer; }
 - (void)setFrameSize:(NSSize)s { [super setFrameSize:s]; layer.contentsScale = 2; layer.drawableSize = CGSizeMake(fmax(16, s.width * 2), fmax(16, s.height * 2)); }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return driving; } // the test's clicks count even while you work in another window
 - (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; if (driving) return; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
 - (void)mouseDown:(NSEvent *)e { [self at:e]; down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & (HOT_HAND | HOT_COVER))) keys |= K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
 - (void)mouseUp:(NSEvent *)e { [self at:e]; if (above() && pressed && hypotf(cur_x - down_x, cur_y - down_y) < .014f) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB); } // a click is a press that did not become a drag
@@ -286,7 +288,7 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
 - (void)applicationWillTerminate:(NSNotification *)n { if (rec) fclose(rec); save_game(); }
 - (void)frame:(CADisplayLink *)dl {
     double t = now(), dt = t - last_t; last_t = t;
-    if (!(win.occlusionState & NSWindowOcclusionStateVisible)) { stat_t = t; frames = late = 0; worst = cpu_sum = 0; return; } // hidden: do nothing at all
+    const int seen = (win.occlusionState & NSWindowOcclusionStateVisible) != 0; if (!seen && !driving) { stat_t = t; frames = late = 0; worst = cpu_sum = 0; return; } // hidden: do nothing at all
     acc += fmin(dt, .1); const NSSize z = view.bounds.size;
     if (driving) [self drive:t];
     if (!captured && win.isKeyWindow && !driving) { NSPoint p = [view convertPoint:win.mouseLocationOutsideOfEventStream fromView:nil]; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
@@ -298,9 +300,10 @@ static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K
     const int bad = building || strstr(status, "ERROR") || strstr(status, "NEEDED") || strstr(status, "COULD NOT"); face.debug = numbers ? debug : bad ? status : "";
     dispatch_semaphore_wait(inflight, DISPATCH_TIME_FOREVER); sync_world();
     @autoreleasepool {
-        id<CAMetalDrawable> d = [layer nextDrawable];
-        if (!d) { dispatch_semaphore_signal(inflight); return; }
-        double c0 = now(); id<MTLCommandBuffer> cb = render(d.texture, acc * TICK_HZ, fmod(t, 3600), d);
+        static id<MTLTexture> spare; id<CAMetalDrawable> d = seen ? [layer nextDrawable] : nil; // the test goes on behind other windows
+        if (!seen && !spare) spare = target(layer.pixelFormat, (int)layer.drawableSize.width, (int)layer.drawableSize.height, 1, MTLStorageModePrivate, MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead);
+        if (!d && seen) { dispatch_semaphore_signal(inflight); return; }
+        double c0 = now(); id<MTLCommandBuffer> cb = render(d ? d.texture : spare, acc * TICK_HZ, fmod(t, 3600), d);
         [cb addCompletedHandler:^(id<MTLCommandBuffer> b) { gpu_ms = gpu_ms * .9 + (b.GPUEndTime - b.GPUStartTime) * 1e2; dispatch_semaphore_signal(inflight); }]; [cb commit]; cpu_sum += now() - c0;
     }
     face.click = face.key = 0; if (did.drop) tap |= K_SWAP; if (did.go[2] > 0) memcpy(fly_to, did.go, sizeof fly_to);
@@ -369,11 +372,14 @@ static void save_png(id<MTLTexture> t, NSString *path) {
 }
 // Pictures for checking the look. Places are metres forward and to the right of something every world has.
 enum { SHOW_TITLE = TOOL_WORLDS + 1, SHOW_SONAR };
-enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP, BY_ORE };
+enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP, BY_ORE, BY_HALL, BY_VILLAGE, BY_DOOR };
 static const struct { const char *name; int foot, by; float in, side, yaw, tilt, dist; int show, dig; } SHOTS[] = {
     {"above", 0, BY_HARBOUR, 0, 0, 0, 0, 0}, {"town", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 150}, {"bay", 0, BY_HARBOUR, 40, 0, .5f, .20f, 420}, {"port", 0, BY_PORT, 10, 0, -.6f, .42f, 190}, {"quay", 1, BY_PORT, 4.5f, -60, 1.35f, .06f, 0}, {"mine", 0, BY_MINE, 18, 0, .5f, .48f, 120},
     {"street", 1, BY_FRONT, 0, 5.8f, -.05f, .06f, 0}, {"avenue", 1, BY_AVENUE, 6, 1.6f, 0, .08f, 0}, {"beach", 1, BY_BEACH, 0, 0, 1.75f, .03f, 0}, {"pier", 1, BY_HARBOUR, -2, 0, 2.6f, .04f, 0}, {"walk", 1, BY_MINE, -120, 40, 2.6f, .02f, 0},
     {"cliff", 0, BY_MINE, 30, 0, 0, .12f, 110}, {"hill", 1, BY_TOP, 0, 0, 3.1416f, -.16f, 0}, {"wide", 0, BY_HARBOUR, 260, 0, -.6f, .50f, 900}, {"whole", 0, BY_MIDDLE, 0, 0, .2f, .9f, 2000},
+    {"country", 0, BY_MIDDLE, -100, 0, -1.5708f, 1.15f, 3600}, {"cloves", 0, BY_MIDDLE, -470, -350, .5f, .42f, 260}, {"mangrove", 0, BY_MIDDLE, 330, 500, 0, .45f, 330}, {"ocean", 0, BY_MIDDLE, 790, 880, -2.6f, .32f, 380}, {"north", 0, BY_MIDDLE, -430, -1720, -1.2f, .40f, 380}, // these five are places on Zanzibar
+    {"roofs", 0, BY_HALL, 70, -30, -.5f, .55f, 62}, {"palace", 0, BY_HALL, 0, 0, .35f, .16f, 70}, {"fort", 0, BY_HALL, 2, 48, -.35f, .28f, 85}, {"door0", 1, BY_DOOR + 0, 0, 0, .12f, -.12f, 0}, {"door1", 1, BY_DOOR + 1, 0, 0, .12f, -.12f, 0}, {"door2", 1, BY_DOOR + 2, 0, 0, .12f, -.12f, 0}, {"door3", 1, BY_DOOR + 3, 0, 0, .12f, -.12f, 0}, {"door4", 1, BY_DOOR + 4, 0, 0, .12f, -.12f, 0}, {"door5", 1, BY_DOOR + 5, 0, 0, .12f, -.12f, 0}, {"door6", 1, BY_DOOR + 6, 0, 0, .12f, -.12f, 0}, {"door7", 1, BY_DOOR + 7, 0, 0, .12f, -.12f, 0}, {"door8", 1, BY_DOOR + 8, 0, 0, .12f, -.12f, 0}, {"door9", 1, BY_DOOR + 9, 0, 0, .12f, -.12f, 0},
+    {"alley", 0, BY_HALL, 62, 6, .4f, .22f, 26}, {"house", 0, BY_HALL, 45, -40, 2.4f, .25f, 30}, {"mosque", 0, BY_HALL, 120, -40, 1.0f, .35f, 45}, {"village", 0, BY_VILLAGE, 0, 0, .6f, .42f, 48}, {"lane", 0, BY_VILLAGE, 8, 6, 2.6f, .25f, 24},
     {"title", 0, 0, 0, 0, 0, 0, 0, SHOW_TITLE}, {"sonar", 0, 0, 0, 0, 0, 0, 0, SHOW_SONAR}, {"survey", 0, 0, 0, 0, 0, 0, 0, TOOL_SURVEY}, {"chart", 0, BY_MIDDLE, 0, 0, .2f, .9f, 1500, TOOL_SURVEY}, {"land", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 220, TOOL_WALK}, {"islands", 0, 0, 0, 0, 0, 0, 0, TOOL_WORLDS}, {"tunnel", 1, BY_ORE, 0, 0, 0, -.42f, 0, 0, 24}};
 static void by(int what, float *x, float *z, float *fx, float *fz) { // the place, and which way is forward
     const Site *q = &st->site; const Town *t = &st->town; const Yard *y = what == BY_PORT ? &t->port : &t->mine; *x = q->harbour[0]; *z = q->harbour[1]; *fx = q->inland[0]; *fz = q->inland[1];
@@ -381,6 +387,10 @@ static void by(int what, float *x, float *z, float *fx, float *fz) { // the plac
     if (what == BY_BEACH && t->nway) { const Way *a = &t->way[0]; int e = a->n / 2; float most = 0; for (int i = 4; i < a->n - 4; i++) { float d = hypotf(a->x[i] - t->port.x, a->z[i] - t->port.z); if (d < 190 && d > most) { most = d; e = i; } } *x = a->x[e]; *z = a->z[e]; for (int k = 0; k < 60 && UP(*x, *z) > 1.3f; k++) { *x -= *fx; *z -= *fz; } return; }
     if (what == BY_TOP) { float a = q->harbour[0] - t->top.x, b = q->harbour[1] - t->top.z, l = hypotf(a, b) + 1e-6f, y0 = UP(t->top.x, t->top.z); *x = t->top.x; *z = t->top.z; *fx = -a / l; *fz = -b / l; for (int k = 0; k < 160 && UP(*x - *fx * 3, *z - *fz * 3) > y0 - 7; k++) { float gap = 99; for (int i = 0; i < st->nblocks && k > 24; i++) gap = fminf(gap, hypotf(*x - st->blocks[i].x, *z - st->blocks[i].z) - fmaxf(st->blocks[i].hw, st->blocks[i].hd)); if (gap < 14 && k > 24) break; *x -= *fx; *z -= *fz; } return; } // the edge of the hill, facing the town
     if (what == BY_ORE) { const Vein *best = NULL; for (int i = 0; i < st->nveins; i++) { const Vein *v = &st->veins[i]; int free = UP(v->x, v->z) > 6; for (int b = 0; b < st->nblocks; b++) free &= hypotf(st->blocks[b].x - v->x, st->blocks[b].z - v->z) > 25; if (free && (!best || v->top < best->top)) best = v; } if (best) { *x = best->x; *z = best->z; } }
+    if (what >= BY_DOOR) { // in front of the first of the ten Stone Town houses with room to stand, looking at its door
+        static const float SIZES[10][2] = {{5.3f, 6.0f}, {6.3f, 6.0f}, {4.8f, 6.3f}, {6.3f, 7.0f}, {5.3f, 5.55f}, {7.3f, 6.55f}, {6.8f, 6.55f}, {4.3f, 7.0f}, {8.3f, 6.15f}, {5.8f, 5.8f}}; const float *w = SIZES[what - BY_DOOR]; float most = 0;
+        for (int i = 0; i < st->nblocks; i++) { const Block *b = &st->blocks[i]; if (fabsf(b->hw - w[0]) > .04f || fabsf(b->hd - w[1]) > .04f) continue; float gap = 99; const float px = b->x - b->s * (b->hd + 13), pz = b->z + b->c * (b->hd + 13); for (int k = 0; k < st->nblocks; k++) if (k != i) { const Block *o = &st->blocks[k]; const float dx = px - o->x, dz = pz - o->z; gap = fminf(gap, fmaxf(fabsf(dx * o->c + dz * o->s) - o->hw, fabsf(-dx * o->s + dz * o->c) - o->hd)); } if (gap > most) { most = gap; *x = px; *z = pz; *fx = b->s; *fz = -b->c; } if (most > 5) break; } return; }
+    if (what == BY_HALL) { *x = t->hall.x; *z = t->hall.z; } if (what == BY_VILLAGE) { *x = t->village[3].x; *z = t->village[3].z; }
     if (what == BY_MIDDLE) *x = *z = 0; else if ((what == BY_PORT || what == BY_MINE) && y->half > 0) { *x = y->x; *z = y->z; *fx = -y->ox; *fz = -y->oz; }
     else if (what == BY_FRONT || what == BY_AVENUE) for (int k = 0; k < t->nway; k++) { const Way *a = &t->way[k]; if (what == BY_FRONT ? k == 0 : a->hw > 5) { int e = what == BY_FRONT ? a->n * 3 / 5 : 1; if (e > a->n - 2) return; float u = a->x[e + 1] - a->x[e], v = a->z[e + 1] - a->z[e], l = hypotf(u, v) + 1e-6f; *x = a->x[e]; *z = a->z[e]; *fx = u / l; *fz = v / l; return; } }
 }
@@ -446,8 +456,11 @@ int main(int argc, char **argv) { @autoreleasepool {
         size_t full = SAVED + st->world.nbricks * sizeof st->world.dig[0]; void *want = malloc(full); memcpy(want, st, full); uint32_t n = st->world.nbricks; save_game();
         new_world(LAND_CHAIN, 3); int loaded = load_save(path), same = loaded && !memcmp(want, st, full);
         truncate(path, 5000); new_world(LAND_CHAIN, 3); int refused = !load_save(path), kept = st->world.kind == LAND_CHAIN && st->world.nbricks == 0 && access(aside, F_OK) == 0;
+        // A save from version 5, when the world was 256 bricks wide, must open with every brick where it was.
+        remove(path); remove(aside); memcpy(st, want, full); upload(); for (uint32_t i = 0; i < n; i++) { uint32_t w = st->world.where[i], off = (BX - 256) / 2; st->world.where[i] = (w / (BX * BX) * 256 + w / BX % BX - off) * 256 + w % BX - off; }
+        save_game(); FILE *v5 = fopen(path, "r+b"); uint32_t five = 5; if (v5) { fseek(v5, 4, SEEK_SET); fwrite(&five, 4, 1, v5); fclose(v5); } new_world(LAND_CHAIN, 3); int older = load_save(path) && !memcmp(want, st, full);
         save_game(); FILE *old = fopen("saves/island.sav", "wb"); if (old) fclose(old); struct timeval later[2] = {{time(NULL) + 60, 0}, {time(NULL) + 60, 0}}; utimes("saves/island.sav", later); char last[512] = ""; last_save(last, sizeof last); const int right = strstr(last, "world-") != NULL; // a newer save of the old game must not hide yours
-        printf("save test: dug %u bricks, loads back exactly %d, damaged save set aside %d, old game's save ignored %d\n", n, same, refused && kept, right); return !(n && same && refused && kept && right);
+        printf("save test: dug %u bricks, loads back exactly %d, damaged save set aside %d, old game's save ignored %d, version 5 opens %d\n", n, same, refused && kept, right, older); return !(n && same && refused && kept && right && older);
     }
     if (!strcmp(mode, "--replay")) { // re-run a recording exactly
         FILE *f = fopen(*arg ? arg : "build/last.rec", "rb"); Input in; if (!f || !get_state(f, REC_MAGIC)) { fprintf(stderr, "no usable recording\n"); return 1; }
@@ -455,7 +468,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     }
     saving = !*mode; char last[512] = ""; last_save(last, sizeof last);
     if (!strcmp(mode, "--world")) { saving = 1; new_world((uint32_t)atoi(arg), argc > 3 ? (uint32_t)atoi(argv[3]) : 1); }
-    else if (saving && strstr(last, "world-") && load_save(last)) upload(); else new_world(LAND_RED, 1);
+    else if (saving && strstr(last, "world-") && load_save(last)) upload(); else new_world(LAND_ZANZIBAR, 1);
     if (!strcmp(mode, "--drive")) { driving = 1; run_for = 90; }
     if (!strcmp(mode, "--bench")) { run_for = *arg ? atof(arg) : 30; samples = malloc(4 << 20); }
     else record();

@@ -12,7 +12,9 @@ static const GameApi *g; static State *s, *r; static Mesh m; static Type type; s
 static void check(int ok, const char *how, ...) __attribute__((format(printf, 2, 3)));
 static void check(int ok, const char *how, ...) { if (ok || ++fails > 25) return; printf("FAIL %s, island %u-%u: ", part, s->world.kind, s->world.seed); va_list v; va_start(v, how); vprintf(how, v); va_end(v); printf("\n"); }
 static void go(uint32_t kind, uint32_t seed) { g->start(s, kind, seed); check(g->build(s, &m) == 0, "too many triangles"); }
-static float roll(float a, float b) { return a + (b - a) * (float)(rand() % 10001) / 10000; }
+// The tests' own dice: system libraries draw from rand() too, and then no two runs are alike.
+static uint32_t dice = 1; static int throw_(void) { dice ^= dice << 13; dice ^= dice >> 17; dice ^= dice << 5; return (int)(dice >> 1); } // up to RAND_MAX
+static float roll(float a, float b) { return a + (b - a) * (float)(throw_() % 10001) / 10000; }
 static float turn(float x, float z) { return atan2f(x, -z); } // the yaw that looks along (x, z)
 static void rest(int n) { Input none = {0}; for (int i = 0; i < n; i++) g->tick(s, &none); }
 
@@ -49,7 +51,7 @@ static void worlds(uint32_t kind, uint32_t seeds) {
         check(!odd && !dry_edge, "%d broken heights, %d dry spots at the edge of the world", odd, dry_edge); check(top > 12 && top < DIG_Y0 + BY * BRICK + 200, "highest point %.0f m", top); tallest = fmaxf(tallest, top);
 
         // A town that works: a port, a mine, streets, people.
-        check(t->port.half > 0, "no port"); check(t->mine.half > 0, "no mine"); check(t->nway >= 3, "only %d roads", t->nway); check(t->homes > 60 && t->jobs > 60, "%d people, %d jobs", t->homes, t->jobs); homes[0] = t->homes < homes[0] ? t->homes : homes[0]; homes[1] = t->homes > homes[1] ? t->homes : homes[1];
+        check(t->port.half > 0, "no port"); check((t->mine.half > 0) == (kind != LAND_ZANZIBAR), "a mine at home, or none abroad"); check(t->nway >= 3, "only %d roads", t->nway); check(t->homes > 60 && t->jobs > 60, "%d people, %d jobs", t->homes, t->jobs); homes[0] = t->homes < homes[0] ? t->homes : homes[0]; homes[1] = t->homes > homes[1] ? t->homes : homes[1];
         int road = 0; for (int i = 0; i < t->nway; i++) road |= t->way[i].kind == ROAD; check(road || t->mine.half <= 0, "no road to the mine");
         for (int a = 0; a < s->nblocks; a++) for (int b = a + 1; b < s->nblocks; b++) if (overlap(&s->blocks[a], &s->blocks[b], .4f)) check(0, "buildings %d and %d stand in each other at %.0f %.0f", a, b, s->blocks[a].x, s->blocks[a].z);
         int wet = 0, hang = 0, sunk = 0; for (uint32_t i = 0; i < s->ninst; i++) { const Inst *k = &s->inst[i]; const int w = s->what[i]; for (int e = 0; e < 3; e++) odd += !isfinite(k->p[e]); if (w < M_HOUSE || w > M_HALL) continue; const float y = ground_at(s, k->p[0], k->p[2]); wet += y < 1; hang += k->p[1] > y + 1; sunk += k->p[1] < y - 2.5f; }
@@ -61,7 +63,7 @@ static void worlds(uint32_t kind, uint32_t seeds) {
         for (uint32_t i = 0; i < s->ninst; i++) if (s->what[i] == M_PARASOL) { const float x = s->inst[i].p[0], z = s->inst[i].p[2]; const int sand = s->soil[(int)lrintf((z + WORLD / 2) / CELL)][(int)lrintf((x + WORLD / 2) / CELL)][0]; check(sand >= 128, "an umbrella off the sand at %.0f %.0f (%d)", x, z, sand);
             for (int k = 0; k < s->ndecks; k++) { const Deck *d = &s->decks[k]; const float dx = d->x1 - d->x0, dz = d->z1 - d->z0, l = hyp(dx, dz), f = ((x - d->x0) * dx + (z - d->z0) * dz) / l, off = fabsf((x - d->x0) * dz - (z - d->z0) * dx) / l; check(!(f > -1 && f < l + 1 && off < d->hw + 1), "an umbrella on a pier at %.0f %.0f", x, z); } }
         // No green above the snow.
-        { float line = m.pal[P_TOP][3]; int green = 0; for (uint32_t i = 0; i < s->ninst; i++) green += s->what[i] <= M_PLANTS && s->inst[i].p[1] > line + 21; check(!green, "%d plants up in the snow", green); }
+        { float line = m.pal[P_TOP][3]; int green = 0; for (uint32_t i = 0; i < s->ninst; i++) green += is_plant(s->what[i]) && s->inst[i].p[1] > line + 21; check(!green, "%d plants up in the snow", green); }
         // Things are sorted by the piece of land they stand on.
         { int lost = 0; for (int q = 0; q < NPATCH * NPATCH; q++) for (uint32_t i = s->cell[q]; i < s->cell[q + 1]; i++) lost += (int)((s->inst[i].p[2] + WORLD / 2) / (PATCH * CELL)) * NPATCH + (int)((s->inst[i].p[0] + WORLD / 2) / (PATCH * CELL)) != q; check(!lost && s->cell[NPATCH * NPATCH + 1] == s->ninst, "%d things filed in the wrong place", lost); }
         most_things = (int)s->ninst > most_things ? (int)s->ninst : most_things; most_blocks = s->nblocks > most_blocks ? s->nblocks : most_blocks; most_corners = m.nv > most_corners ? m.nv : most_corners; check(s->ninst < MAX_INST * .95 && s->nblocks < MAX_BLOCKS && s->ndecks < MAX_DECKS && t->nway <= WAYS, "nearly full: %u things, %d buildings, %d decks, %d roads", s->ninst, s->nblocks, s->ndecks, t->nway);
@@ -71,14 +73,24 @@ static void worlds(uint32_t kind, uint32_t seeds) {
             check(ground_at(s, v->x, v->z) > 0 && v->tons > 0 && v->top >= 0, "deposit %d: %.0f tonnes, %.1f m down, land %.1f m", i, v->tons, v->top, ground_at(s, v->x, v->z)); check(ore_at(s, v->x, v->y, v->z) > 0 && s->ore[b][a][v->mat - IRON] > 127, "deposit %d is not where the map shows it", i); }
         for (int k = 0; k < 3; k++) check(have[k] == RICH[kind][k], "%s: %d deposits, not %d", MAT_NAME[IRON + k], have[k], RICH[kind][k]);
 
+        // Zanzibar is the real one: its coast, its villages, a road to each of them, cloves on the hills and mangroves in the bays.
+        if (kind == LAND_ZANZIBAR) {
+            static const float LAND[8][2] = {{-440, -1700}, {-600, -400}, {-700, 330}, {0, 330}, {-60, -600}, {500, 1300}, {700, 1000}, {-540, 1000}}, SEA[6][2] = {{-1500, 300}, {600, -900}, {390, 200}, {-300, 1500}, {-1300, -1200}, {1300, 1000}};
+            for (int i = 0; i < 8; i++) check(ground_at(s, LAND[i][0], LAND[i][1]) > 0, "sea at %.0f %.0f", LAND[i][0], LAND[i][1]); for (int i = 0; i < 6; i++) check(ground_at(s, SEA[i][0], SEA[i][1]) < 0, "land at %.0f %.0f", SEA[i][0], SEA[i][1]);
+            for (int k = 0; k < VILLAGES; k++) { const Pt v = t->village[k]; float road = 1e9f; int near = 0; for (int q = 0; q < t->nway; q++) for (int e = 0; e < t->way[q].n; e++) road = fminf(road, hyp(t->way[q].x[e] - v.x, t->way[q].z[e] - v.z)); for (int b = 0; b < s->nblocks; b++) near += hyp(s->blocks[b].x - v.x, s->blocks[b].z - v.z) < 120; check((v.x || v.z) && road < 12 && near >= 4, "village %d: road %.0f m away, %d houses", k, road, near); }
+            int clove = 0, mud = 0, dhow = 0, kinds[MODELS] = {0}; for (uint32_t i = 0; i < s->ninst; i++) { const int w = s->what[i]; kinds[w]++; clove += w == M_CLOVE || w == M_CLOVE + 1; mud += w == M_MANGROVE || w == M_MANGROVE + 1; dhow += w == M_DHOW; if (w == M_DHOW) check(ground_at(s, s->inst[i].p[0], s->inst[i].p[2]) < -.4f, "a dhow on land"); }
+            printf("Zanzibar: %d clove trees, %d mangroves, %d dhows, %d houses\n", clove, mud, dhow, s->nblocks); check(clove > 3000 && mud > 500 && dhow > 30, "too few of something");
+            printf("Zanzibar: houses of each kind"); for (int k = M_STONE; k < M_DHOW; k++) printf(" %d", kinds[k]); putchar(10);
+            for (int k = M_STONE; k < M_DHOW; k++) check(kinds[k] >= (k < M_WONDERS ? 5 : 1), "a kind of house that never gets built"); } // small ones once took every place in Stone Town
+
         // The small map in the picker is the same island.
-        float at[2]; shape_sketch(kind, seed, map, at); int same = 0; for (int j = 0; j < SKETCH; j++) for (int i = 0; i < SKETCH; i++) same += (map[j][i] > 0) == (ground_at(s, (i + .5f) * WORLD / SKETCH - WORLD / 2, (j + .5f) * WORLD / SKETCH - WORLD / 2) > 0); check(same > SKETCH * SKETCH * .97, "the small map shows other land: %.1f%% the same", same * 100. / SKETCH / SKETCH); check(hyp(at[0] - s->site.harbour[0], at[1] - s->site.harbour[1]) < 160, "the small map puts the town %.0f m away", hyp(at[0] - s->site.harbour[0], at[1] - s->site.harbour[1]));
+        float at[2]; shape_sketch(kind, seed, map, at); int same = 0; for (int j = 0; j < SKETCH; j++) for (int i = 0; i < SKETCH; i++) same += (map[j][i] > 0) == (ground_at(s, ((i + .5f) / SKETCH - .5f) * land_size(kind), ((j + .5f) / SKETCH - .5f) * land_size(kind)) > 0); check(same > SKETCH * SKETCH * .97, "the small map shows other land: %.1f%% the same", same * 100. / SKETCH / SKETCH); check(hyp(at[0] - s->site.harbour[0], at[1] - s->site.harbour[1]) < 160, "the small map puts the town %.0f m away", hyp(at[0] - s->site.harbour[0], at[1] - s->site.harbour[1]));
 
         // The first look at it: over the sea, with the port in the picture and nothing in the way.
         View3 v; float q[2]; g->view(s, 1, 0, 0, &v); check(v.foot == 0 && v.eye[1] > fmaxf(ground_at(s, v.eye[0], v.eye[2]), 0) + 5, "the first look is from %.1f m above the ground", v.eye[1] - ground_at(s, v.eye[0], v.eye[2])); if (t->port.half > 0) check(cam_point(&v, t->port.x, t->port.y, t->port.z, q) && fabsf(q[0]) < 1.6f && fabsf(q[1]) < 1, "the port is not in the first picture");
 
         // Dropping in: on the ground wherever you point, also on top of the highest mountain, never inside a building.
-        for (int i = 0; i < 260; i++) { const Block *b = &s->blocks[rand() % s->nblocks]; float x = i == 0 ? px : i < 130 ? b->x + roll(-9, 9) : roll(-900, 900), z = i == 0 ? pz : i < 130 ? b->z + roll(-9, 9) : roll(-900, 900); if (ground_at(s, x, z) < .4f) continue;
+        for (int i = 0; i < 260; i++) { const Block *b = &s->blocks[throw_() % s->nblocks]; float x = i == 0 ? px : i < 130 ? b->x + roll(-9, 9) : roll(-900, 900), z = i == 0 ? pz : i < 130 ? b->z + roll(-9, 9) : roll(-900, 900); if (ground_at(s, x, z) < .4f) continue;
             g->place(s, x, z, 0, 0); const float *p = s->player.pos, y = p[1]; check(y > ground_at(s, p[0], p[2]) - .02f && y < ground_at(s, p[0], p[2]) + 9, "dropped in %.1f m above the ground at %.0f %.0f", y - ground_at(s, p[0], p[2]), x, z); check(!inside(s, p[0], p[2], -.05f), "dropped into a building at %.0f %.0f", x, z); rest(20); check(fabsf(p[1] - y) < 1.2f, "fell %.1f m after dropping in at %.0f %.0f", y - p[1], x, z); }
     }
     // Every corner of every model is a real place, and every triangle has its corners.
@@ -90,10 +102,10 @@ static void worlds(uint32_t kind, uint32_t seeds) {
 static int walk_to(float x, float z, float secs) { Player *p = &s->player; for (int t = 0; t < TICK_HZ * secs; t++) { const float dx = x - p->pos[0], dz = z - p->pos[2]; if (hyp(dx, dz) < 2.5f) return 1; Input in = {K_FWD, remainderf(turn(dx, dz) - p->yaw, 6.2831853f)}; g->tick(s, &in); } return 0; }
 static void foot(void) {
     // Ten minutes of button mashing in two towns: never under the ground, never in a building, and the same keys always end at the same place.
-    for (int land = 0; land < 2; land++) { go(land ? LAND_TOWERS : LAND_RED, 1); memcpy(r, s, sizeof *s); srand(1 + (unsigned)land); Input in = {0}; int in_walls = 0, under = 0;
+    for (int land = 0; land < 2; land++) { go(land ? LAND_TOWERS : LAND_RED, 1); memcpy(r, s, sizeof *s); dice = 1 + (uint32_t)land; Input in = {0}; int in_walls = 0, under = 0;
         for (int i = 0; i < TICK_HZ * 300; i++) {
-            if (i % 40 == 0) in.keys = rand() & (K_FWD | K_LEFT | K_RIGHT | K_RUN | K_JUMP | (i % 4000 == 0 ? K_ADMIN : 0)), in.yaw = roll(-.02f, .02f), in.pitch = roll(-.01f, .01f);
-            if (i % 6000 == 0) { const Way *a = &s->town.way[rand() % s->town.nway]; const int e = rand() % a->n; g->place(s, a->x[e], a->z[e], 0, 0); g->place(r, a->x[e], a->z[e], 0, 0); in.keys = 0; }
+            if (i % 40 == 0) in.keys = throw_() & (K_FWD | K_LEFT | K_RIGHT | K_RUN | K_JUMP | (i % 4000 == 0 ? K_ADMIN : 0)), in.yaw = roll(-.02f, .02f), in.pitch = roll(-.01f, .01f);
+            if (i % 6000 == 0) { const Way *a = &s->town.way[throw_() % s->town.nway]; const int e = throw_() % a->n; g->place(s, a->x[e], a->z[e], 0, 0); g->place(r, a->x[e], a->z[e], 0, 0); in.keys = 0; }
             g->tick(s, &in); g->tick(r, &in); const float *p = s->player.pos; check(isfinite(p[0]) && isfinite(p[1]) && isfinite(p[2]), "you are nowhere at tick %d", i);
             if (p[1] < ground_at(s, p[0], p[2]) - .02f && !under++) check(0, "tick %d: %.2f m under the ground at %.1f %.1f", i, ground_at(s, p[0], p[2]) - p[1], p[0], p[2]);
             if (!s->player.fly && inside(s, p[0], p[2], -.1f) && !in_walls++) check(0, "tick %d: inside a building at %.1f %.1f", i, p[0], p[2]);
@@ -138,11 +150,12 @@ static void dig(void) {
     { const uint64_t was = s->world.dug[EARTH]; const Block *b = NULL; for (int i = 0; i < s->nblocks && !b; i++) if (ground_at(s, s->blocks[i].x, s->blocks[i].z) > 6) b = &s->blocks[i]; const float ex = b->x + b->c * (b->hw + 1), ez = b->z + b->s * (b->hw + 1); float e[3] = {ex, ground_at(s, ex, ez) + 1.7f, ez}; s->note = 0; check(dig_strike(s, e, down, 1) == 0 && s->note == NOTE_BLOCKED, "dug under a building");
       const Site *t = &s->site; float o = 0; while (o < 200 && ground_at(s, t->harbour[0] + t->inland[0] * o, t->harbour[1] + t->inland[1] * o) < 1.2f) o += .5f; e[0] = t->harbour[0] + t->inland[0] * o; e[2] = t->harbour[1] + t->inland[1] * o; e[1] = ground_at(s, e[0], e[2]) + 1.7f; s->note = 0; check(dig_strike(s, e, down, 1) == 0 && s->note, "dug on the beach"); check(s->world.dug[EARTH] == was, "refused, but it still filled the bag"); }
     // Beside a tree you can dig. Undermined it falls, and it is still gone after a reload.
-    { int cut = 0; for (uint32_t i = 0; i < s->ninst && cut < 12; i += 97) { if (s->what[i] > M_PLANTS) continue; const float x = s->inst[i].p[0], z = s->inst[i].p[2], h = ground_at(s, x, z); if (h < 9 || inside(s, x, z, 9) || fabsf(ground_at(s, x + 3, z) - h) > 1 || fabsf(ground_at(s, x, z + 3) - h) > 1) continue;
+    { int cut = 0; for (uint32_t i = 0; i < s->ninst && cut < 12; i += 97) { if (!is_plant(s->what[i])) continue; const float x = s->inst[i].p[0], z = s->inst[i].p[2], h = ground_at(s, x, z); if (h < 9 || inside(s, x, z, 9) || fabsf(ground_at(s, x + 3, z) - h) > 1 || fabsf(ground_at(s, x, z + 3) - h) > 1) continue;
           float e[3] = {x + 1.1f, h + 1.5f, z}; check(dig_strike(s, e, down, 1) > 0, "can't dig beside the tree at %.0f %.0f (%u)", x, z, s->note); e[0] = x; for (int k = 0; k < 4 && s->inst[i].h > 0; k++) e[1] = h + 1.5f - k, dig_strike(s, e, down, 1.4f); check(s->inst[i].h == 0 && s->inst[i].c == 0 && s->inst[i].s == 0, "a tree stands on nothing at %.0f %.0f", x, z); cut++; }
       check(cut > 5, "found only %d trees", cut); Inst *was = malloc(sizeof s->inst); memcpy(was, s->inst, sizeof s->inst); g->wake(s); check(!memcmp(was, s->inst, s->ninst * sizeof *was), "trees came back after a reload"); free(was); printf("%d trees cut down\n", cut); }
     // Digging where the survey shows ore gives that ore.
-    for (uint32_t kind = 0; kind < LANDS; kind++) { go(kind, 3); int tried = 0; for (int i = 0; i < s->nveins; i++) { const Vein *v = &s->veins[i]; float low = 99; for (int q = 0; q < 9; q++) low = fminf(low, ground_at(s, v->x + (float)(q % 3 - 1) * 4, v->z + (float)(q / 3 - 1) * 4)); if (low < 3 || inside(s, v->x, v->z, 4)) continue; const uint32_t had = s->world.bag[v->mat]; const float h = ground_at(s, v->x, v->z); for (float e = h + 1; e > v->y; e -= 1) { float eye[3] = {v->x, e, v->z}; dig_strike(s, eye, down, 1.6f); } tried++; check(s->world.bag[v->mat] > had, "no %s where the survey shows it, %.0f m down", MAT_NAME[v->mat], v->top); } check(tried > 2, "only %d deposits tried", tried); }
+    for (uint32_t kind = 0; kind < LANDS; kind++) { if (kind == LAND_ZANZIBAR) continue; // nothing to dig for
+        go(kind, 3); int tried = 0; for (int i = 0; i < s->nveins; i++) { const Vein *v = &s->veins[i]; float low = 99; for (int q = 0; q < 9; q++) low = fminf(low, ground_at(s, v->x + (float)(q % 3 - 1) * 4, v->z + (float)(q / 3 - 1) * 4)); if (low < 3 || inside(s, v->x, v->z, 4)) continue; const uint32_t had = s->world.bag[v->mat]; const float h = ground_at(s, v->x, v->z); for (float e = h + 1; e > v->y; e -= 1) { float eye[3] = {v->x, e, v->z}; dig_strike(s, eye, down, 1.6f); } tried++; check(s->world.bag[v->mat] > had, "no %s where the survey shows it, %.0f m down", MAT_NAME[v->mat], v->top); } check(tried > 2, "only %d deposits tried", tried); }
     // Lots of digging must survive the drawing space filling up.
     { go(LAND_CANYON, 1); float cx = 0, cz = 0; int found = 0; for (int n = 0; n < 9000 && !found; n++) { cx = roll(-700, 700); cz = roll(-700, 700); found = 1; for (int q = 0; q < 25 && found; q++) found = ground_at(s, cx + (float)(q % 5 - 2) * 32, cz + (float)(q / 5 - 2) * 32) > 7; found = found && !inside(s, cx, cz, 75); } check(found, "nowhere to dig");
       int halves = 0; uint32_t h = m.half; for (int i = 0; i < 2600; i++) { const float t = i * .37f; float e[3] = {cx + 9 * cosf(t) * (float)(i % 7), 0, cz + 9 * sinf(t) * (float)(i % 5)}; e[1] = ground_at(s, e[0], e[2]) + 1.5f - (float)(i / 100) * .5f; dig_strike(s, e, down, 1.6f); g->update(s, &m, 0); if (m.half != h) halves++, h = m.half; }
@@ -168,12 +181,12 @@ static void camera(void) {
         // The sea refuses.
         c->goal.at[0] = s->site.bay[0] - s->site.inland[0] * 200; c->goal.at[2] = s->site.bay[1] - s->site.inland[1] * 200; c->goal.dist = 80; c->goal.tilt = 1.4f; HOLD(400); g->tick(s, &tab); check(c->mode == CAM_ABOVE && s->note == NOTE_SEA, "dropped into the sea"); }
     // Mashing for five minutes on two islands: never underground, never jumps, never inside a building, and plays back the same.
-    for (int land = 0; land < 2; land++) { go(land ? LAND_PINES : LAND_RED, 1); memcpy(r, s, sizeof *s); srand(5 + (unsigned)land); float last[3], worst = 0; g->view(s, 1, 0, 0, &v); memcpy(last, v.eye, sizeof last); int swaps = 0, under = 0, walls = 0;
+    for (int land = 0; land < 2; land++) { go(land ? LAND_PINES : LAND_RED, 1); memcpy(r, s, sizeof *s); dice = 5 + (uint32_t)land; float last[3], worst = 0; g->view(s, 1, 0, 0, &v); memcpy(last, v.eye, sizeof last); int swaps = 0, under = 0, walls = 0;
         for (int i = 0; i < TICK_HZ * 300; i++) {
-            if (i % 40 == 0) { in = (Input){.keys = (uint32_t)rand() & (K_FWD | K_BACK | K_LEFT | K_RIGHT | K_DOWN | K_TURNL | K_TURNR | (rand() % 3 ? 0 : K_GRAB)), .yaw = roll(-.015f, .015f), .pitch = roll(-.015f, .015f), .zoom = roll(-.029f, .031f), .cx = roll(-1.6f, 1.6f), .cy = roll(-1, 1)}; if (rand() % 25 == 0) in.keys |= K_SWAP; if (rand() % 20 == 0) { const Block *b = &s->blocks[rand() % s->nblocks]; in.go[0] = b->x + roll(-90, 90); in.go[1] = b->z + roll(-90, 90); in.go[2] = roll(60, 900); } }
+            if (i % 40 == 0) { in = (Input){.keys = (uint32_t)throw_() & (K_FWD | K_BACK | K_LEFT | K_RIGHT | K_DOWN | K_TURNL | K_TURNR | (throw_() % 3 ? 0 : K_GRAB)), .yaw = roll(-.015f, .015f), .pitch = roll(-.015f, .015f), .zoom = roll(-.029f, .031f), .cx = roll(-1.6f, 1.6f), .cy = roll(-1, 1)}; if (throw_() % 25 == 0) in.keys |= K_SWAP; if (throw_() % 20 == 0) { const Block *b = &s->blocks[throw_() % s->nblocks]; in.go[0] = b->x + roll(-90, 90); in.go[1] = b->z + roll(-90, 90); in.go[2] = roll(60, 900); } }
             const uint32_t was = c->mode; g->tick(s, &in); g->tick(r, &in); swaps += was != c->mode; g->view(s, 1, 0, 0, &v); check(isfinite(v.eye[0] + v.eye[1] + v.eye[2] + v.yaw + v.pitch) && fabsf(v.at[0]) <= WORLD / 2 && fabsf(v.at[2]) <= WORLD / 2, "looking at %.0f %.0f", v.at[0], v.at[2]);
             if (v.foot == 0) { const float y = fmaxf(ground_at(s, v.eye[0], v.eye[2]), 0); if (v.eye[1] < y + .5f && !under++) check(0, "tick %d: the eye is at %.1f, the ground at %.1f", i, v.eye[1], y); for (int k = 0; k < s->nblocks; k++) if (within(&s->blocks[k], v.eye[0], v.eye[2], 0) && v.eye[1] < s->blocks[k].top - 1.6f && !walls++) check(0, "tick %d: the eye is %.1f m deep in a building", i, s->blocks[k].top - v.eye[1]);
-                const float dx = v.eye[0] - last[0], dy = v.eye[1] - last[1], dz = v.eye[2] - last[2]; worst = fmaxf(worst, sqrtf(dx * dx + dy * dy + dz * dz) / (v.dist + 20)); }
+                const float dx = v.eye[0] - last[0], dy = v.eye[1] - last[1], dz = v.eye[2] - last[2]; const float jump = sqrtf(dx * dx + dy * dy + dz * dz) / (v.dist + 20); if (jump > .15f) printf("  tick %d: %.1f along, %.1f up, from %.0f m, lift %.1f to %.1f\n", i, hyp(dx, dz), dy, v.dist, c->prev.lift, c->now.lift); worst = fmaxf(worst, jump); }
             memcpy(last, v.eye, sizeof last); }
         printf("mashing: %d swaps, biggest jump in one tick %.3f of the distance\n", swaps, worst); check(swaps > 5 && worst < .2f, "%d swaps, jumped %.2f", swaps, worst); check(!memcmp(c, &r->world.cam, sizeof *c) && !memcmp(&s->player, &r->player, sizeof(Player)), "the same input ended somewhere else"); }
     { const Cam was = *c; g->wake(s); check(!memcmp(&was, c, sizeof was), "a reload moved the camera"); }
@@ -203,10 +216,11 @@ static void tidy(const Face *f, const char *where) { // every word on the screen
 static float in_the_way(const float e[3], float x, float y, float z) { // how far something stands above the straight line to a place. Below 0: clear
     float most = -1e9f; for (float t = .02f; t < .965f; t += .003f) { const float px = mixf(e[0], x, t), py = mixf(e[1], y, t), pz = mixf(e[2], z, t); float top = ground_at(s, px, pz); for (int i = 0; i < s->nblocks; i++) if (within(&s->blocks[i], px, pz, -.5f) && !within(&s->blocks[i], x, z, 1)) top = fmaxf(top, s->blocks[i].top); most = fmaxf(most, top - py); } return most;
 }
-static void menus(void) {
+static void menus(uint32_t from, uint32_t to) { // on some kinds of island; the first part also tries the mouse and the keys
     static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); int thin = 0; for (int f = 0; f < FONTS; f++) for (int e = 1; e < GLYPHS; e++) { const Glyph *q = &type.g[f][e]; uint8_t most = 0; for (int y = (int)q->v0; y < (int)q->v1; y++) for (int x = (int)q->u0; x < (int)q->u1; x++) most = picture[y][x] > most ? picture[y][x] : most; thin += most < 140 || q->adv < .1f || q->adv > 1.6f; } check(!thin, "%d letters are missing", thin);
     static const float SIZE[4][2] = {{1280, 800}, {1728, 1050}, {1180, 720}, {2056, 1290}};
-    for (uint32_t kind = 0; kind < LANDS; kind++) for (uint32_t seed = 1; seed < 3; seed++) { go(kind, seed); Cam *c = &s->world.cam; const Pose first = c->now;
+    int ever = 0;
+    for (uint32_t kind = from; kind < to; kind++) for (uint32_t seed = 1; seed < (kind == LAND_ZANZIBAR ? 2 : 3); seed++) { go(kind, seed); dice = 77 + kind * 100 + seed; Cam *c = &s->world.cam; const Pose first = c->now;
         for (int z = 0; z < 4; z++) { Face f = {.w = SIZE[z][0], .h = SIZE[z][1], .x = -1, .y = -1};
             // The title, then the island from above, then the survey, the landing pin and the picker.
             memset(&s->ui, 0, sizeof s->ui); c->now = c->prev = c->goal = first; show(f, 90, 1 / 60.f); tidy(&f, "title"); check(nwords >= 2, "no title");
@@ -219,7 +233,9 @@ static void menus(void) {
         for (int n = 0; n < 40; n++) { Pose q = {.at = {mid.x + roll(-260, 260), 0, mid.z + roll(-260, 260)}, .yaw = roll(-3.1f, 3.1f), .tilt = roll(.14f, .9f), .dist = roll(60, 600)}; q.at[1] = fmaxf(ground_at(s, q.at[0], q.at[2]), 0); c->mode = CAM_ABOVE; c->now = c->prev = c->goal = q; rest(200); show(f, 40, .1f); tidy(&f, "anywhere"); View3 v; g->view(s, 1, 0, 0, &v);
             for (int k = 0; k < 4; k++) if (PLACE[k].on) { const float up = in_the_way(v.eye, PLACE[k].x, PLACE[k].y, PLACE[k].z); const int is = said(PLACE[k].name) != NULL; shown += is; if (up > 3) { hidden++; check(!is, "'%s' shows through %.0f m of something", PLACE[k].name, up); } }
             if (n % 4 == 0) { press(f, KEY_SURVEY); show(f, 60, .1f); tidy(&f, "survey anywhere"); press(f, KEY_ESC); show(f, 40, .1f); } }
-        printf("%s %u: names shown %d times, hidden %d times\n", LAND_NAME[kind], seed, shown, hidden); check(shown > 20 && hidden > 2, "names shown %d times, hidden %d times", shown, hidden); }
+        printf("%s %u: names shown %d times, hidden %d times\n", LAND_NAME[kind], seed, shown, hidden); check(shown > 20, "names shown %d times", shown); ever += hidden; }
+    check(ever > 2 || from == LAND_ZANZIBAR, "no name was ever behind anything: this tests nothing");
+    if (from) return;
     // The mouse and the keys.
     { go(LAND_RED, 1); Cam *c = &s->world.cam; const Pose first = c->now; Face f = {.w = 1280, .h = 800, .x = -1, .y = -1}; show(f, 60, .1f); const Word *w = said("Survey"); click(f, w->x0 + 10, w->y0 - 30); check(s->ui.tool == TOOL_SURVEY, "clicking Survey does nothing"); w = said("Survey"); click(f, w->x0 + 10, w->y0 - 30); check(s->ui.tool == TOOL_NONE, "clicking Survey again does not close it");
       w = said("Port"); click(f, (w->x0 + w->x1) / 2, (w->y0 + w->y1) / 2); check(did.go[2] > 0 && hyp(did.go[0] - s->town.port.x, did.go[1] - s->town.port.z) < 60, "clicking a name does not take you there"); check(did.hot & HOT_HAND, "no hand over a name");
@@ -235,7 +251,7 @@ static void menus(void) {
 }
 
 int main(int argc, char **argv) {
-    setvbuf(stdout, NULL, _IOLBF, 0); part = argc > 1 ? argv[1] : ""; g = game_api(); s = calloc(1, sizeof *s); r = calloc(1, sizeof *r); m.v = malloc(VCAP * sizeof *m.v); m.ix = malloc(ICAP * sizeof *m.ix); srand(1);
-    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "menus")) menus(); else { printf("which part?\n"); return 2; }
+    setvbuf(stdout, NULL, _IOLBF, 0); part = argc > 1 ? argv[1] : ""; g = game_api(); s = calloc(1, sizeof *s); r = calloc(1, sizeof *r); m.v = malloc(VCAP * sizeof *m.v); m.ix = malloc(ICAP * sizeof *m.ix); dice = 1;
+    if (!strcmp(part, "worlds")) worlds(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : 2); else if (!strcmp(part, "foot")) foot(); else if (!strcmp(part, "dig")) dig(); else if (!strcmp(part, "camera")) camera(); else if (!strcmp(part, "menus")) menus(argc > 2 ? (uint32_t)atoi(argv[2]) : 0, argc > 3 ? (uint32_t)atoi(argv[3]) : LANDS); else { printf("which part?\n"); return 2; }
     if (fails) printf("%s: %d checks failed\n", part, fails); return fails > 0;
 }

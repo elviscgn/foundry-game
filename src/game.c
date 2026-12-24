@@ -4,9 +4,7 @@
 #include <string.h>
 
 float ground_at(const State *s, float x, float z) {
-    float u = (x + WORLD / 2) / CELL, w = (z + WORLD / 2) / CELL;
-    u = fminf(fmaxf(u, 0), GRID - 1.001f); w = fminf(fmaxf(w, 0), GRID - 1.001f);
-    int i = (int)u, j = (int)w; u -= i; w -= j;
+    float u, w; const int i = cell_at(x, &u), j = cell_at(z, &w);
     float a = s->h[j][i], b = s->h[j][i + 1], c = s->h[j + 1][i], d = s->h[j + 1][i + 1];
     // Same two triangles the mesh draws.
     if ((i + j) & 1) return u > w ? a + (b - a) * u + (d - b) * w : a + (c - a) * w + (d - c) * u;
@@ -141,7 +139,7 @@ static void walk(State *s, const Input *in, uint32_t hit) {
         if (y <= g || glue) { y = g; p->vy = 0; p->grounded = 1; }
         if (p->grounded && (k & K_JUMP)) { p->vy = 7.4f; p->grounded = 0; }
     }
-    float lim = WORLD / 2 - 5;
+    float lim = land_size(s->world.kind) / 2 - 5;
     p->pos[0] = fminf(fmaxf(x, -lim), lim); p->pos[2] = fminf(fmaxf(z, -lim), lim); p->pos[1] = y;
 
     // Pickaxe: hold to keep swinging, the hit lands partway through.

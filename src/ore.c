@@ -21,7 +21,7 @@ static float dry_around(const State *s, float x, float z, float r) { // the lowe
     float low = 1e9f; for (int q = 0; q < 12; q++) low = fminf(low, ground_at(s, x + cosf(q * .5236f) * r, z + sinf(q * .5236f) * r)); return low;
 }
 void ore_make(State *s) {
-    const uint32_t sd = s->world.seed * 7919 + s->world.kind * 101 + 9; const uint8_t *rich = RICH[s->world.kind]; const Yard *m = &s->town.mine; uint32_t n = 0; int left[3] = {rich[0], rich[1], rich[2]}, most = rich[1] > rich[0], first = m->half > 0; if (rich[2] > rich[most]) most = 2;
+    const uint32_t sd = s->world.seed * 7919 + s->world.kind * 101 + 9; const uint8_t *rich = RICH[s->world.kind]; const Yard *m = &s->town.mine; uint32_t n = 0; const float L = land_size(s->world.kind); int left[3] = {rich[0], rich[1], rich[2]}, most = rich[1] > rich[0], first = m->half > 0; if (rich[2] > rich[most]) most = 2;
     #define R rnd((int)n++, 5, sd)
     s->nveins = 0; memset(s->ore, 0, sizeof s->ore);
     for (int total = rich[0] + rich[1] + rich[2], k = 0; k < total && s->nveins < VEINS; k++) {
@@ -30,7 +30,7 @@ void ore_make(State *s) {
         Vein v = {.mat = (uint8_t)(IRON + a), .salt = sd + 40 + (uint32_t)s->nveins}; v.k = 1.1f + .7f * R; v.r = 34 + 34 * R; v.thick = 6 + 8 * R; v.dip = (R - .5f) * .12f; float turn = R * 3.14f, down = R, best = -1e9f, deep = 2 + 26 * down * down; v.c = cosf(turn); v.s = sinf(turn);
         if (first) { v.x = m->x - m->ox * (m->deep + 34); v.z = m->z - m->oz * (m->deep + 34); v.r = 58; v.thick = 12; v.y = m->y + 3; best = 1; }
         for (int q = 0, good = 0; q < 700 && good < 40 && !first; q++) { // the spot farthest from the others, on dry land
-            float x = (R - .5f) * WORLD * .86f, z = (R - .5f) * WORLD * .86f, h = ground_at(s, x, z), gap = 700; if (h < 4 || dry_around(s, x, z, v.r * .8f) < .8f) continue; good++;
+            float x = (R - .5f) * L * .86f, z = (R - .5f) * L * .86f, h = ground_at(s, x, z), gap = 700; if (h < 4 || dry_around(s, x, z, v.r * .8f) < .8f) continue; good++;
             for (int i = 0; i < s->nveins; i++) gap = fminf(gap, hyp(x - s->veins[i].x, z - s->veins[i].z) - s->veins[i].r); gap *= .7f + .3f * R; if (gap > best) { best = gap; v.x = x; v.z = z; v.y = fmaxf(h - deep - v.thick / 2, DIG_Y0 + 5 + v.thick / 2); } }
         first = 0; if (best < -1e8f) continue; // no room for it
         // Draw it on the map of ore, and weigh it on the way.

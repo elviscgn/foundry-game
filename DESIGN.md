@@ -32,7 +32,7 @@ You are the president of Zanzibar, in a world where it stayed independent. It is
 5. World: rivals, war, number one.
 
 ## Order of work
-One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island, then a clove farm and roads, then trucks and money, then the world map and trade, then steel, then a jet, bombs and one enemy. Start with about 5 goods. Prices must settle in a long automatic test before more are added.
+One thing at a time; nothing new until the last thing is solid: camera from above (done), then the Zanzibar island (done: 1 metre in the game is 22 real ones, and Stone Town is drawn bigger than its share so you can walk it), then a clove farm and roads, then trucks and money, then the world map and trade, then steel, then a jet, bombs and one enemy. Start with about 5 goods. Prices must settle in a long automatic test before more are added.
 
 ## Built so AI can debug it
 Everything must be checkable without a person: runs without a window, takes its own pictures, replays a real session exactly, swaps code while running. Every new system gets the same, plus a test that nothing is created or lost.

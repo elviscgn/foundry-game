@@ -1,5 +1,6 @@
 // The shape of the land: a seed and a kind of world become heights. Everything else is placed on top of this.
 #include "game.h"
+#include "home.h"
 #include "noise.h"
 #include <dispatch/dispatch.h>
 #include <stdlib.h>
@@ -41,6 +42,7 @@ static void river(Plan *p, float x, float z, float tx, float tz, float w) { // w
 static float coast(const Plan *, float, float);
 static void make_plan(Plan *p, uint32_t kind, uint32_t seed) {
     memset(p, 0, sizeof *p); p->seed = seed * 131 + kind * 7919; p->kind = kind; const uint32_t s = p->seed;
+    if (kind == LAND_ZANZIBAR) { p->hx = HOME_X - HOME_HX; p->hz = HOME_Z; p->nx = 1; p->px = HOME_X; p->pz = HOME_Z; p->bx = p->hx; p->bz = p->hz; p->port = -1; return; } // Stone Town looks west, and its port lies to the north
     #define R01(i) rnd(i, 0, s + 500)
     #define SPAN(i, a, b) mixf(a, b, R01(i))
     // The harbour faces roughly towards the sun, so the town is lit from the front when you look at it from the sea.
@@ -201,29 +203,32 @@ static void rain(float *h, int n, float cell, int drops, float strength, uint32_
     }
 }
 
+static float shape_at(const Plan *p, float x, float z) { return p->kind == LAND_ZANZIBAR ? home_shape(x, z, p->seed) : shape(p, x, z); }
 void shape_sketch(uint32_t kind, uint32_t seed, float out[SKETCH][SKETCH], float town[2]) {
     Plan *p = malloc(sizeof *p); make_plan(p, kind, seed); town[0] = p->hx + p->nx * 60; town[1] = p->hz + p->nz * 60;
-    dispatch_apply(SKETCH, DISPATCH_APPLY_AUTO, ^(size_t j) { for (int i = 0; i < SKETCH; i++) out[j][i] = shape(p, (i + .5f) * WORLD / SKETCH - WORLD / 2, ((int)j + .5f) * WORLD / SKETCH - WORLD / 2); });
+    const float L = land_size(kind); dispatch_apply(SKETCH, DISPATCH_APPLY_AUTO, ^(size_t j) { for (int i = 0; i < SKETCH; i++) out[j][i] = shape_at(p, (i + .5f) * L / SKETCH - L / 2, ((int)j + .5f) * L / SKETCH - L / 2); });
     free(p);
 }
 void shape_land(State *s) {
     Plan *p = malloc(sizeof *p); make_plan(p, s->world.kind, s->world.seed);
-    dispatch_apply(GRID, DISPATCH_APPLY_AUTO, ^(size_t j) { for (int i = 0; i < GRID; i++) s->h[j][i] = shape(p, i * CELL - WORLD / 2, (int)j * CELL - WORLD / 2); });
-    static const float wet[LANDS] = {[LAND_RED] = .35f, [LAND_CHAIN] = .5f, [LAND_VOLCANO] = 1, [LAND_CANYON] = .3f, [LAND_TOWERS] = .3f, [LAND_PINES] = 1};
-    enum { HALF_N = (GRID + 1) / 2 }; float *before = malloc(sizeof(float) * HALF_N * HALF_N), *after = malloc(sizeof(float) * HALF_N * HALF_N);
-    for (int j = 0; j < HALF_N; j++) for (int i = 0; i < HALF_N; i++) before[j * HALF_N + i] = after[j * HALF_N + i] = s->h[j * 2][i * 2];
-    rain(after, HALF_N, CELL * 2, 60000, wet[p->kind], p->seed + 77);
-    for (int j = 0; j < GRID; j++) for (int i = 0; i < GRID; i++) { // add only what the rain changed, so fine detail stays
+    const int O = land_from(p->kind); dispatch_apply(GRID, DISPATCH_APPLY_AUTO, ^(size_t j) { for (int i = 0; i < GRID; i++) s->h[j][i] = i < O || (int)j < O || i >= GRID - O || (int)j >= GRID - O ? -24 : shape_at(p, i * CELL - WORLD / 2, (int)j * CELL - WORLD / 2); });
+    static const float wet[LANDS] = {[LAND_RED] = .35f, [LAND_CHAIN] = .5f, [LAND_VOLCANO] = 1, [LAND_CANYON] = .3f, [LAND_TOWERS] = .3f, [LAND_PINES] = 1, [LAND_ZANZIBAR] = .7f};
+    const int N = GRID - 2 * O, HALF_N = (N + 1) / 2; float *before = malloc(sizeof(float) * (size_t)(HALF_N * HALF_N)), *after = malloc(sizeof(float) * (size_t)(HALF_N * HALF_N));
+    for (int j = 0; j < HALF_N; j++) for (int i = 0; i < HALF_N; i++) before[j * HALF_N + i] = after[j * HALF_N + i] = s->h[O + j * 2][O + i * 2];
+    rain(after, HALF_N, CELL * 2, p->kind == LAND_ZANZIBAR ? 130000 : 60000, wet[p->kind], p->seed + 77);
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { // add only what the rain changed, so fine detail stays
         int a = i >> 1, b = j >> 1, a1 = a + (i & 1), b1 = b + (j & 1);
         #define CH(u, v) (after[(v) * HALF_N + (u)] - before[(v) * HALF_N + (u)])
-        s->h[j][i] += (CH(a, b) + CH(a1, b) + CH(a, b1) + CH(a1, b1)) / 4;
+        s->h[O + j][O + i] += (CH(a, b) + CH(a1, b) + CH(a, b1) + CH(a1, b1)) / 4;
     }
     free(before); free(after);
     // Low spots the sea can't reach would show as puddles. Find what is connected to the open sea and fill the rest.
-    uint8_t *sea = calloc(GRID, GRID); int *todo = malloc(sizeof(int) * GRID * GRID), n = 0; float *h = s->h[0];
-    for (int i = 0; i < GRID; i++) { const int e[4] = {i, (GRID - 1) * GRID + i, i * GRID, i * GRID + GRID - 1}; for (int k = 0; k < 4; k++) if (h[e[k]] < 0 && !sea[e[k]]) { sea[e[k]] = 1; todo[n++] = e[k]; } }
-    while (n) { int a = todo[--n], x = a % GRID, z = a / GRID; const int e[4] = {x ? a - 1 : a, x < GRID - 1 ? a + 1 : a, z ? a - GRID : a, z < GRID - 1 ? a + GRID : a}; for (int k = 0; k < 4; k++) if (h[e[k]] < 0 && !sea[e[k]]) { sea[e[k]] = 1; todo[n++] = e[k]; } }
-    for (int i = 0; i < GRID * GRID; i++) if (h[i] < .3f && !sea[i]) { int x = i % GRID, z = i / GRID, wet = (x && sea[i - 1]) || (x < GRID - 1 && sea[i + 1]) || (z && sea[i - GRID]) || (z < GRID - 1 && sea[i + GRID]); if (h[i] < 0 || !wet) h[i] = fmaxf(h[i], wet ? .12f : .3f); }
+    uint8_t *sea = calloc(GRID, GRID); int *todo = malloc(sizeof(int) * GRID * GRID), n = 0; float *h = s->h[0]; const int E = GRID - 1 - O;
+    #define WET(q) do { const int at = (q); if (h[at] < 0 && !sea[at]) { sea[at] = 1; todo[n++] = at; } } while (0)
+    for (int i = O; i <= E; i++) { WET(O * GRID + i); WET(E * GRID + i); WET(i * GRID + O); WET(i * GRID + E); }
+    while (n) { const int a = todo[--n], x = a % GRID, z = a / GRID; if (x > O) WET(a - 1); if (x < E) WET(a + 1); if (z > O) WET(a - GRID); if (z < E) WET(a + GRID); }
+    #undef WET
+    for (int z = O; z <= E; z++) for (int x = O; x <= E; x++) { const int i = z * GRID + x; if (h[i] >= .3f || sea[i]) continue; const int wet = (x > O && sea[i - 1]) || (x < E && sea[i + 1]) || (z > O && sea[i - GRID]) || (z < E && sea[i + GRID]); if (h[i] < 0 || !wet) h[i] = fmaxf(h[i], wet ? .12f : .3f); }
     free(sea); free(todo);
     s->site = (Site){.harbour = {p->hx, p->hz}, .inland = {p->nx, p->nz}, .plain = {p->px, p->pz}, .bay = {p->bx, p->bz}, .port = p->port}; if (p->kind == LAND_VOLCANO) { s->site.crater[0] = p->hill[0].x; s->site.crater[1] = p->hill[0].z; s->site.crater[2] = p->hill[0].r * .105f; }
     free(p);

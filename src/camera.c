@@ -4,8 +4,8 @@
 #include <string.h>
 
 #define NEAREST 9.0f
-#define FARTHEST 1700.0f
-#define EDGE (WORLD / 2 - 40) // how far from the middle you can look
+#define FARTHEST (s->world.kind == LAND_ZANZIBAR ? 3600.0f : 1700.0f)
+#define EDGE (land_size(s->world.kind) / 2 - 40) // how far from the middle you can look
 #define SWAP_TIME 0.8f    // seconds to fly down to your feet or back up
 #define EYE 1.68f
 
@@ -134,8 +134,8 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     // Never let the eye sink into a hill or a house.
     float eye[3], pitch, need = 0; orbit(n, eye, &pitch); eye[1] -= n->lift;
     for (int i = 0; i < 5; i++) need = fmaxf(need, dry(s, eye[0] + (i == 1) * 3 - (i == 2) * 3, eye[2] + (i == 3) * 3 - (i == 4) * 3) + 2.2f - eye[1]);
-    for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; float dx = eye[0] - b->x, dz = eye[2] - b->z;
-        if (fabsf(dx * b->c + dz * b->s) < b->hw + 1.5f && fabsf(-dx * b->s + dz * b->c) < b->hd + 1.5f) need = fmaxf(need, dry(s, b->x, b->z) + b->top + 1.5f - eye[1]); }
+    for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; float dx = eye[0] - b->x, dz = eye[2] - b->z, off = fmaxf(fabsf(dx * b->c + dz * b->s) - b->hw, fabsf(-dx * b->s + dz * b->c) - b->hd) - 1.5f;
+        need = fmaxf(need, b->top + 1.5f - eye[1] - 2.5f * fmaxf(off, 0)); } // start climbing before the wall, so it never jumps to the roof
     n->lift += (need - n->lift) * (1 - expf(-(need > n->lift ? 14 : 3) * dt)); n->lift = fmaxf(n->lift, need - 1.5f);
     return 0;
 }

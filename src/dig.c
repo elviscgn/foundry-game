@@ -140,7 +140,7 @@ static int column(State *s, Mesh *m, int cx, int cz, uint32_t cap) { // 0: out o
         }
     }
     if (nv == first && !c->count) return 1; // next to a hole, but whole
-    if (!c->first) m->dug[m->ndug++] = (uint16_t)(cz * BX + cx);
+    if (!c->first) m->dug[m->ndug++] = (uint32_t)(cz * BX + cx);
     *c = (Span){first, nv - first};
     m->used += nv - first; return 1;
 }

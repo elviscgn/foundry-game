@@ -88,7 +88,7 @@ static void leaves(B *b, const Lobe *l, V3 mid, float lo, float hi, int n, float
     }
 }
 static void broadleaf(Mesh *m, int id, float tall, float wide, float flat, int nl, uint32_t seed, float size, uint32_t bark, float stem) {
-    B b; begin(&b, m, id, tall > 3 ? 85 : 55, tall > 3 ? 380 : 190, tall > 3 ? 850 : 650, tall > 3 ? 4000 : 0); uint32_t s = seed; Lobe L[8]; const float base = tall * stem; V3 mid = v3(0, base + (tall - base) * .28f, 0);
+    const float near = id >= M_CLOVE ? .65f : 1; B b; begin(&b, m, id, (tall > 3 ? 85 : 55) * near, (tall > 3 ? 380 : 190) * near, tall > 3 ? 850 : 650, tall > 3 ? 4000 : 0); uint32_t s = seed; Lobe L[8]; const float base = tall * stem; V3 mid = v3(0, base + (tall - base) * .28f, 0);
     for (int i = 0; i < nl; i++) { float a = 6.2832f * i / fmaxf(nl - 1, 1) + rr(&s, -.3f, .3f), q = i ? wide * rr(&s, .46f, .60f) : 0, r = wide * (i ? rr(&s, .44f, .58f) : .62f), h = i ? rr(&s, .30f, .62f) : .68f; L[i] = (Lobe){v3(cosf(a) * q, base + (tall - base) * h, sinf(a) * q), v3(r, r * flat, r)}; }
     float lo = base - .1f * tall, hi = tall * 1.02f;
     for (int l = 0; l < (tall > 3 ? 4 : 3); l++) {
@@ -177,6 +177,7 @@ void models_build(Mesh *m) {
     broadleaf(m, M_TREE, 8.4f, 4.3f, .74f, 6, 101, 1.15f, 0x7b5a42, .34f); broadleaf(m, M_TREE + 1, 10.6f, 4.0f, .86f, 6, 102, 1.15f, 0x8a6a4e, .40f); broadleaf(m, M_TREE + 2, 6.4f, 3.5f, .80f, 5, 103, 1.0f, 0x7b5a42, .30f);
     broadleaf(m, M_BUSH, 1.7f, 1.55f, .84f, 3, 111, .62f, 0x7b5a42, 0); broadleaf(m, M_BUSH + 1, 2.4f, 1.9f, .86f, 4, 112, .70f, 0x7b5a42, 0);
     broadleaf(m, M_ACACIA, 6.6f, 4.7f, .26f, 5, 121, .85f, 0x8b6a4c, .74f); broadleaf(m, M_ACACIA + 1, 5.0f, 3.6f, .30f, 4, 122, .80f, 0x8b6a4c, .70f);
+    broadleaf(m, M_CLOVE, 7.6f, 2.5f, 1.25f, 5, 201, .95f, 0x8f7a62, .16f); broadleaf(m, M_CLOVE + 1, 6.2f, 2.2f, 1.2f, 4, 202, .90f, 0x8f7a62, .16f); broadleaf(m, M_MANGROVE, 4.6f, 3.3f, .62f, 5, 211, .85f, 0x6b5340, .30f); broadleaf(m, M_MANGROVE + 1, 3.4f, 2.6f, .66f, 4, 212, .80f, 0x6b5340, .26f);
     pine(m, M_PINE, 11.5f, 3.1f, 131); pine(m, M_PINE + 1, 8.6f, 2.6f, 132);
     fern(m, M_FERN, 9, 1.7f, .95f, .30f, 141); fern(m, M_FERN + 1, 8, 2.9f, 1.25f, .44f, 142);
     rock(m, M_ROCK, 1.5f, 1.05f, 1.2f, 0, 151); rock(m, M_ROCK + 1, 1.2f, 1.25f, 1.35f, 1, 152); rock(m, M_ROCK + 2, 1.9f, .8f, 1.3f, 1, 153); rock(m, M_ROCK + 3, 1.0f, 1.8f, 1.1f, 1, 154); rock(m, M_ROCK + 4, 1.3f, .9f, 1.5f, 0, 155);

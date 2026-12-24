@@ -7,7 +7,7 @@ enum {
     M_ACACIA = 8,      // 2
     M_PINE = 10,       // 2
     M_FERN = 12,       // 2
-    M_PLANTS = 13,     // up to here
+    M_PLANTS = 13,     // up to here, and from M_CLOVE on
     M_ROCK = 14,       // 5
     M_CLOUD = 19,      // 3
     M_ISLE = 22,       // 3, far away
@@ -20,5 +20,13 @@ enum {
     M_HALL = 46, M_STALL, M_LAMP, M_CRANE, M_SHIP, M_COASTER, M_BOX,
     M_SHED = 53,       // 2
     M_TANK = 55, M_PARASOL, M_BAR, M_SAIL, M_BOAT, M_CAR, M_TRUCK, M_BUS, M_MAST, M_LIGHT, M_HEAD, M_ORE, M_PORTAL,
+    // Zanzibar.
+    M_STONE = 68,      // 10: tall coral houses
+    M_WONDERS = 78, M_FORT, M_MOSQUE,
+    M_SWAHILI = 81,    // 4: village houses
+    M_DHOW = 85,
+    M_CLOVE = 86,      // 2
+    M_MANGROVE = 88,   // 2
     M_END
 };
+static inline int is_plant(int m) { return m <= M_PLANTS || m >= M_CLOVE; }

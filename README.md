@@ -1,6 +1,6 @@
 # Foundry
 
-Start poor on a small island, end up running the world. C and Metal, built for one M1 Mac.
+Start poor on Zanzibar, end up running the world. C and Metal, built for one M1 Mac.
 
 Run it: `./play`
 
@@ -14,7 +14,7 @@ Run it: `./play`
 | Tab | Drop in where the cursor points, and back up again |
 | 1 | Survey: see the ore underground |
 | 2 | Walk: click where you want to land |
-| 3 | Islands: pick another kind of world |
+| 3 | Islands: home, or another kind of world |
 | Click a name | Fly there |
 | Esc | Close what is open |
 | H | Hide the menus |
@@ -36,5 +36,9 @@ Cmd-F is full screen, Cmd-Q quits.
 
 - Edit anything in `src/` except `host.m`, or `shaders/scene.metal`, while it runs and it changes live.
 - Every island saves itself to `saves/` every 20 seconds and when you quit, and the last one you played opens next time. `./build/foundry --world 2 7` opens Volcano number 7.
-- `make test`: tests with memory checkers on, four parts at a time. One part: `./build/test menus` (or `foot`, `dig`, `camera`, `worlds KIND HOW_MANY`).
-- `./build/foundry --shots`: pictures into `build/shots`, with drawing time and how readable the letters are. `--shots folder kind seed above,port 1280x800` for some of them. `--bench 30`: smoothness. `--drive`: the game plays itself with real clicks and keys and checks what they did (opens a window for half a minute). `--replay build/previous.rec`: re-run a past session.
+- `make test`: tests with memory checkers on, four parts at a time. One part: `./build/test menus FROM TO` (or `foot`, `dig`, `camera`, `worlds KIND HOW_MANY`).
+- `./build/foundry --shots`: pictures into `build/shots`, with drawing time and how readable the letters are. `--shots folder kind seed above,port 1280x800` for some of them. `--bench 30`: smoothness. `--drive`: the game plays itself with real clicks and keys and checks what they did (opens a window for 40 seconds, and works behind other windows). `--replay build/previous.rec`: re-run a past session.
+
+**Map data.** `assets/zanzibar.bin` is made by `tools/zanzibar.c` from two free maps:
+- Heights: Copernicus DEM GLO-30. © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.
+- Land cover: ESA WorldCover 2021 v200, CC BY 4.0. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.

@@ -1,5 +1,6 @@
 // The menus, drawn straight onto the world: no boxes, white letters, thin lines, one red.
 #include "game.h"
+#include "home.h"
 #include "noise.h"
 #include <stdarg.h>
 #include <stdio.h>
@@ -7,7 +8,7 @@
 
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0 }; // DEEP: what a bright sky is multiplied with
 enum { LEFT, MIDDLE, RIGHT };
-enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 80, W_BACK, W_NEXT, W_SHUT }; // who uses which number in Ui.warm
+enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
 typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken; } Pen; // k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
 
@@ -84,6 +85,7 @@ static void places(Pen *p) {
     if (t->mine.half > 0) label(p, W_PLACE + 3, t->mine.x - t->mine.ox * 16, t->mine.y + 16, t->mine.z - t->mine.oz * 16, 130, WHITE, "Mine", NULL, 0, 1);
     if (t->hall.x || t->hall.z) label(p, W_PLACE + 6, t->hall.x, ground_at(p->s, t->hall.x, t->hall.z) + 13, t->hall.z, 110, WHITE, "Your house", NULL, 0, 1);
     if (t->light.x || t->light.z) label(p, W_PLACE + 9, t->light.x, ground_at(p->s, t->light.x, t->light.z) + 19, t->light.z, 130, WHITE, "Lighthouse", NULL, 0, 1);
+    if (p->s->world.kind == LAND_ZANZIBAR) for (int i = 0; i < VILLAGES; i++) if (t->village[i].x || t->village[i].z) label(p, W_VILLAGE + i * 3, t->village[i].x, ground_at(p->s, t->village[i].x, t->village[i].z) + 7, t->village[i].z, 190, WHITE, HOME_VILLAGE[i].name, NULL, 0, 1);
 }
 
 // ---- survey: what lies underground ----
@@ -105,23 +107,24 @@ static void worlds(Pen *p) {
     if (f->key == KEY_UP) u->kind = (u->kind + LANDS - 1) % LANDS;
     if (f->key == KEY_DOWN) u->kind = (u->kind + 1) % LANDS;
     // The list.
-    const float x = 60 * k, step = 62 * k, y0 = H / 2 - step * 2.5f + 34 * k, slide = (1 - u->worlds) * -30 * k; say(p, F_TEXT, 16, x + slide, y0 - 70 * k, LEFT, WHITE, .8f, "Pick an island to start on");
-    for (int i = 0; i < LANDS; i++) { const float y = y0 + i * step; const int on = u->kind == (uint32_t)i, in = over(p, 0, y - 42 * k, x + 380 * k, y + 19 * k); const float o = warm(p, W_LAND + i * 2, on), w = warm(p, W_LAND + i * 2 + 1, in); if (in && f->click) u->kind = (uint32_t)i;
+    const float x = 60 * k, step = 62 * k, y0 = H / 2 - step * 3 + 34 * k, slide = (1 - u->worlds) * -30 * k; say(p, F_TEXT, 16, x + slide, y0 - 70 * k, LEFT, WHITE, .8f, "Pick an island to start on");
+    for (int n = 0; n < LANDS; n++) { const float y = y0 + n * step; const int i = (n + LAND_ZANZIBAR) % LANDS, on = u->kind == (uint32_t)i, // home comes first
+        in = over(p, 0, y - 42 * k, x + 380 * k, y + 19 * k); const float o = warm(p, W_LAND + i * 2, on), w = warm(p, W_LAND + i * 2 + 1, in); if (in && f->click) u->kind = (uint32_t)i;
         disc(p, x + 6 * k + slide, y - 13 * k, 6 * k * o, 0, RED, o); say(p, F_BIG, 40, x + slide + 28 * k * o, y, LEFT, WHITE, .52f + .30f * w * (1 - o) + .48f * o, "%s", LAND_NAME[i]); }
     // Its map, drawn from the same numbers as the real thing.
-    const float gy = H - 54 * k, lx = cx - 197 * k, rx = cx + 65 * k; const int left = over(p, lx - 22 * k, gy - 22 * k, lx + 22 * k, gy + 22 * k), right = over(p, rx - 22 * k, gy - 22 * k, rx + 22 * k, gy + 22 * k);
-    if (f->key == KEY_RIGHT || (right && f->click)) u->seed = u->seed % 9999 + 1;
-    if (f->key == KEY_LEFT || (left && f->click)) u->seed = u->seed > 1 ? u->seed - 1 : 9999;
+    const float gy = H - 54 * k, lx = cx - 197 * k, rx = cx + 65 * k; const int one = u->kind == LAND_ZANZIBAR, left = !one && over(p, lx - 22 * k, gy - 22 * k, lx + 22 * k, gy + 22 * k), right = !one && over(p, rx - 22 * k, gy - 22 * k, rx + 22 * k, gy + 22 * k);
+    if (!one && (f->key == KEY_RIGHT || (right && f->click))) u->seed = u->seed % 9999 + 1;
+    if (one) u->seed = 1; else if (f->key == KEY_LEFT || (left && f->click)) u->seed = u->seed > 1 ? u->seed - 1 : 9999;
     const uint32_t want = u->kind * 100000 + u->seed + 1; if (u->drawn != want) { u->drawn = want; u->map = 0; shape_sketch(u->kind, u->seed, s->sketch, s->sketch_at); p->d->map = 1; }
     u->map = fminf(u->map + f->dt / 1.3f, 1); Quad *q = quad(p, Q_MAP, cx - M / 2, cy - M / 2, cx + M / 2, cy + M / 2, WHITE, 1); q->tex[2] = q->tex[3] = 1; q->p = 1 - (1 - u->map) * (1 - u->map);
-    const float tx = cx + s->sketch_at[0] / WORLD * M, ty = cy + s->sketch_at[1] / WORLD * M, pop = ramp(.25f, .6f, u->map); disc(p, tx, ty, 9 * k * pop, 0, NAVY, .6f * pop); disc(p, tx, ty, 6 * k * pop, 0, RED, pop);
+    const float tx = cx + s->sketch_at[0] / land_size(u->kind) * M, ty = cy + s->sketch_at[1] / land_size(u->kind) * M, pop = ramp(.25f, .6f, u->map); disc(p, tx, ty, 9 * k * pop, 0, NAVY, .6f * pop); disc(p, tx, ty, 6 * k * pop, 0, RED, pop);
     char name[40]; land_name(u->kind, u->seed, name); float y = cy + M / 2 + 30 * k; say(p, F_BIG, 34, cx, y, MIDDLE, WHITE, 1, "%s", name);
     // What lies in its ground.
     float w = 0; for (int m = 0; m < 3; m++) w += wide(p, F_TEXT, 15, MAT_NAME[IRON + m]) + 8 * k + (RICH[u->kind][m] ? RICH[u->kind][m] * 12 * k : wide(p, F_TEXT, 15, "none")) + (m < 2 ? 28 * k : 0);
     float e = cx - w / 2; y += 32 * k; for (int m = 0; m < 3; m++) { const int n = RICH[u->kind][m]; e += say(p, F_TEXT, 15, e, y, LEFT, WHITE, .95f, "%s", MAT_NAME[IRON + m]) + 8 * k; for (int i = 0; i < n; i++, e += 12 * k) disc(p, e + 4 * k, y - 5 * k, 4.4f * k, 0, SHINE[m], 1); if (!n) e += say(p, F_TEXT, 15, e, y, LEFT, WHITE, .7f, "none"); e += 28 * k; }
     // Which one of its kind, and go.
-    y = gy; const float back = warm(p, W_BACK, left), on = warm(p, W_NEXT, right); disc(p, lx, y, 19 * k, 1.5f * k, WHITE, .55f + .45f * back); icon(p, I_BACK, lx - k, y, 20, WHITE, 1); disc(p, rx, y, 19 * k, 1.5f * k, WHITE, .55f + .45f * on); icon(p, I_NEXT, rx + k, y, 20, WHITE, 1);
-    say(p, F_BOLD, 16, (lx + rx) / 2, y + 5.5f * k, MIDDLE, WHITE, 1, "Island %u", u->seed); const int here = u->kind == s->world.kind && u->seed == s->world.seed; const char *go = here ? "You are here" : "Go here"; const float gw = wide(p, F_BOLD, 16, go) + 48 * k, gx = rx + 46 * k; const int in = over(p, gx, y - 22 * k, gx + gw, y + 22 * k); const float g = warm(p, W_GO, in);
+    y = gy; const float back = warm(p, W_BACK, left), on = warm(p, W_NEXT, right); if (!one) { disc(p, lx, y, 19 * k, 1.5f * k, WHITE, .55f + .45f * back); icon(p, I_BACK, lx - k, y, 20, WHITE, 1); disc(p, rx, y, 19 * k, 1.5f * k, WHITE, .55f + .45f * on); icon(p, I_NEXT, rx + k, y, 20, WHITE, 1); }
+    say(p, F_BOLD, 16, (lx + rx) / 2, y + 5.5f * k, MIDDLE, WHITE, 1, one ? "Your country" : "Island %u", u->seed); const int here = u->kind == s->world.kind && u->seed == s->world.seed; const char *go = here ? "You are here" : "Go here"; const float gw = wide(p, F_BOLD, 16, go) + 48 * k, gx = rx + 46 * k; const int in = over(p, gx, y - 22 * k, gx + gw, y + 22 * k); const float g = warm(p, W_GO, in);
     if (here) round_box(p, gx, y - 21 * k, gx + gw, y + 21 * k, 21 * k, 1.5f * k, WHITE, .55f + .45f * g); else round_box(p, gx - g * 2 * k, y - (21 + g) * k, gx + gw + g * 2 * k, y + (21 + g) * k, 22 * k, 0, RED, 1); say(p, F_BOLD, 16, gx + gw / 2, y + 5.5f * k, MIDDLE, WHITE, 1, "%s", go);
     if (u->leave == 0 && ready && ((in && f->click) || f->key == KEY_ENTER)) { if (here) u->tool = TOOL_NONE; else u->leave = 1e-3f; }
     const int shut = over(p, W - 74 * k, 22 * k, W - 26 * k, 70 * k); const float c = warm(p, W_SHUT, shut); disc(p, W - 50 * k, 46 * k, 21 * k, 1.5f * k, WHITE, .55f + .45f * c); icon(p, I_CLOSE, W - 50 * k, 46 * k, 20, WHITE, 1); if (shut && f->click) u->tool = TOOL_NONE;
@@ -178,6 +181,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
 
     // The name of the island: first across the whole view, then in its corner.
     p->a = base * (1 - ramp(0, .6f, u->worlds)) * (1 - ramp(0, .5f, foot)) * (1 - u->leave); { const float big = fminf(112, W * .82f / fmaxf(wide(p, F_BIG, 1, name) * 1, 1e-3f)), size = mixf(big, 34, settle), w = wide(p, F_BIG, size, name); p->slow = u->open < 2.4f ? u->open - .35f : -1; say(p, F_BIG, size, mixf(W / 2 - w / 2, 30 * k, settle), mixf(H * .50f, 52 * k, settle), LEFT, WHITE, 1, "%s", name); p->slow = -1;
-        say(p, F_TEXT, mixf(24, 15, settle), mixf(W / 2 - wide(p, F_TEXT, 24, LAND_NAME[s->world.kind]) / 2, 31 * k, settle), mixf(H * .50f + 46 * k, 74 * k, settle), LEFT, WHITE, .95f * ramp(.9f, 1.5f, u->open), "%s", LAND_NAME[s->world.kind]); }
+        const char *what = s->world.kind == LAND_ZANZIBAR ? "Your country" : LAND_NAME[s->world.kind];
+        say(p, F_TEXT, mixf(24, 15, settle), mixf(W / 2 - wide(p, F_TEXT, 24, what) / 2, 31 * k, settle), mixf(H * .50f + 46 * k, 74 * k, settle), LEFT, WHITE, .95f * ramp(.9f, 1.5f, u->open), "%s", what); }
     dims_first(p, &layer); p->a = 1; if (f->debug && *f->debug) say(p, F_TEXT, 13, W / 2, 20 * k, MIDDLE, WHITE, 1, "%s", f->debug);
 }

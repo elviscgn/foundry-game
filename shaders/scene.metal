@@ -110,6 +110,7 @@ static float band(float x, float a, float b, float w) { // of a pattern that rep
 }
 constant uint BOXES[8] = {0xe0452e, 0x1b8f9c, 0xf0ae2c, 0x23508c, 0xe6e0d2, 0xe8702a, 0x4a8f56, 0x8f3b32};
 struct Face { float3 c; float glass; }; // glass: how much of it mirrors the sky
+constant uint PAINT[6] = {0x4f7a5c, 0x6b4a33, 0x3f7f86, 0x7d8f8a, 0x86563a, 0x51708c}, DOOR[4] = {0x6b4426, 0x4a6f63, 0x3d6f86, 0x7a3b26}; // shutters and shop doors
 static Face face(float3 c, float2 q, float2 w, uint style, uint seed) {
     uint st = style & 127; float2 at = floor(q); uint2 cell = uint2(int2(at) + 64); float blur = saturate(max(w.x, w.y) * 2.2 - 0.2), r = h1(cell, seed), r2 = h1(cell, seed + 7u); Face o = {c, 0};
     const float3 white = float3(0.88, 0.85, 0.78), room = float3(0.030, 0.075, 0.095), cloth = float3(0.62, 0.55, 0.44);
@@ -124,6 +125,28 @@ static Face face(float3 c, float2 q, float2 w, uint style, uint seed) {
         if (st == W_SHOP) { float sign = band(q.x, 0.07, 0.93, w.x) * band(q.y, 0.755, 0.93, w.y); uint k = uint(h1(uint2(cell.x, 1), seed) * 7.99); float word = band(q.x, 0.16, 0.18 + 0.60 * r2, w.x) * band(q.x * 11, 0.18, 0.82, w.x * 11) * band(q.y, 0.80, 0.885, w.y); o.c = mix(o.c, hex(BOXES[k]) * 0.95, sign); o.c = mix(o.c, k == 4 ? float3(0.05, 0.12, 0.16) : white, word); }
         o.c = mix(o.c, in, pane); o.glass = pane * (st == W_GLASS ? 1.0 : 0.62) * (0.75 + 0.5 * mix(r2, 0.5, blur)); return o;
     }
+    if (st == W_SHUTTER) { // a tall window with louvred shutters: open, closed or missing, under a stone hood
+        const float3 paint = hex(PAINT[uint(h1(uint2(5, 9), seed) * 5.99)]) * (0.82 + 0.3 * r2); const bool round = h1(uint2(3, 4), seed) < 0.45; const float2 p = q - at;
+        const float top = round ? 0.74 + 0.085 * sqrt(max(0.0, 1 - (p.x - 0.5) * (p.x - 0.5) / 0.0324)) : 0.80, hole = band(q.x, 0.32, 0.68, w.x) * band(q.y, 0.16, top, w.y), rim = band(q.x, 0.28, 0.72, w.x) * band(q.y, 0.13, top + 0.035, w.y);
+        const float slats = 1 - 0.34 * (1 - smoothstep(0.2, 0.6, w.y * 26)) * smoothstep(0.35, 0.65, abs(fract(q.y * 26) - 0.5) * 2) - 0.10 * smoothstep(0.2, 0.6, w.y * 26), split = 1 - 0.5 * band(q.x, 0.494, 0.506, w.x), rail = band(q.y, 0.455, 0.485, w.y); const float3 leaf = paint * mix(slats, 1.05, rail);
+        o.c = mix(c, c * 0.62, 0.55 * band(q.x, 0.27, 0.75, w.x) * band(q.y, 0.085, 0.13, w.y)); o.c = mix(o.c, white * 0.94, rim);
+        if (r < 0.34) o.c = mix(o.c, leaf * split, hole); // closed
+        else if (r > 0.94) o.c = mix(o.c, c * 0.72, hole); // walled up long ago
+        else { float3 in = mix(room * 0.7, cloth * (0.55 + 0.5 * r2), r2 < 0.35 ? 0.75 * band(q.x, 0.32, 0.41 + 0.2 * r2, w.x) : 0); const float bars = band(q.x, 0.494, 0.506, w.x) + band(q.y, 0.60, 0.612, w.y); in = mix(in, paint * 0.8, saturate(bars)); in *= 1 - 0.5 * band(q.y, top - 0.06, top, w.y); o.c = mix(o.c, in, hole); o.glass = 0.35 * hole * (1 - saturate(bars));
+            const float side = band(q.x, 0.13, 0.305, w.x) + (r > 0.46 ? band(q.x, 0.695, 0.87, w.x) : 0); o.c = mix(o.c, o.c * 0.62, saturate(band(q.x, 0.15, 0.325, w.x) + band(q.x, 0.715, 0.89, w.x) * float(r > 0.46)) * band(q.y, 0.13, 0.72, w.y) * (1 - rim)); o.c = mix(o.c, leaf, saturate(side) * band(q.y, 0.16, 0.74, w.y)); }
+        return o;
+    }
+    if (st == W_ARCH) { // the ground floor: arches with shops, doors or nothing behind them
+        const float2 p = q - at; const float top = 0.52 + 0.27 * sqrt(max(0.0, 1 - (p.x - 0.5) * (p.x - 0.5) / 0.1156)), hole = band(q.x, 0.16, 0.84, w.x) * band(q.y, 0, top, w.y), rim = band(q.x, 0.10, 0.90, w.x) * band(q.y, 0, top + 0.055, w.y) * step(0.0, 0.17 - (p.x - 0.5) * (p.x - 0.5));
+        if (r < 0.30) { const float hw = band(q.x, 0.36, 0.64, w.x) * band(q.y, 0.42, 0.74, w.y); o.c = mix(c, white * 0.9, band(q.x, 0.33, 0.67, w.x) * band(q.y, 0.39, 0.77, w.y)); o.c = mix(o.c, room * (1 + 3 * band(q.x * 9, 0, 0.25, w.x * 9)), hw); return o; } // a small barred window
+        o.c = mix(c, c * 1.16, rim); float3 in; const float planks = 0.85 + 0.25 * mix(h1(uint2(uint(q.x * 12), 3), seed), 0.5, saturate(w.x * 12));
+        if (r < 0.66) { in = hex(DOOR[uint(r2 * 3.99)]) * planks * (1 - 0.6 * band(q.x, 0.493, 0.507, w.x)) * (1 - 0.35 * band(q.y, 0.50, 0.53, w.y)); }
+        else { in = room * 0.6 + float3(0.10, 0.055, 0.02) * saturate(1 - q.y * 1.2); const float2 s = q * float2(1, 7); const uint row = uint(int(floor(s.y)) + 64); const float n = 5 + 9 * h1(uint2(row, 1), seed + 3u), u = q.x * n; const uint g = uint(int(floor(u)) + 64); // three shelves: sacks, bolts of cloth, tins
+            const float tall = 0.45 + 0.38 * h1(uint2(g, row), seed + 5u), near = 1 - saturate(max(w.x * n, w.y * 7) - 0.3); const float3 goods = mix(float3(0.34, 0.24, 0.13), hex(BOXES[uint(h1(uint2(g, row), seed + 3u) * 7.99)]), 0.42) * (0.34 + 0.25 * h1(uint2(row, g), seed)); const float shelf = band(q.x, 0.18, 0.82, w.x) * band(q.y, 0.0, 0.43, w.y);
+            in = mix(in, goods, 0.9 * near * shelf * band(fract(u), 0.07, 0.93, w.x * n) * band(fract(s.y), 0.0, tall, w.y * 7)); in = mix(in, float3(0.22, 0.12, 0.06), shelf * band(fract(s.y), 0.88, 1.0, w.y * 7)); in *= 1 - 0.5 * band(q.y, top - 0.10, top, w.y); }
+        o.c = mix(o.c, in, hole); return o;
+    }
+    if (st == W_THATCH) { o.c = mix(float3(0.42, 0.29, 0.13), float3(0.50, 0.39, 0.22), h1(uint2(7, 7), seed)); const float n = 9, y = q.y * n, k = saturate(w.y * n * 1.2 - 0.2); const float straw = h1(uint2(int2(floor(float2(q.x * 26, y))) + 64), seed); o.c *= (0.80 + 0.36 * mix(straw, 0.5, saturate(max(w.x * 26, w.y * n) - 0.3))) * mix(0.62 + 0.55 * fract(y + 0.25 * straw), 0.90, k); return o; }
     if (st == W_SHEET) { float k = 1 - smoothstep(0.12, 0.45, w.x * 7); o.c *= (1 + 0.17 * k * cos(q.x * 6.2832 * 7)) * (1 - 0.22 * band(q.x, 0, 0.012, w.x)) * (0.95 + 0.10 * mix(h1(uint2(cell.x, 3), seed), 0.5, blur)); }
     else if (st == W_PLANK) { float y = q.y * 7, k = saturate(w.y * 7 * 1.2 - 0.2); o.c *= (0.90 + 0.20 * mix(h1(uint2(cell.x, uint(int(floor(y)) + 64)), seed), 0.5, k)) * (1 - 0.45 * band(y, 0, 0.10, w.y * 7)); }
     else if (st == W_TILE) { float2 a = q * float2(7, 4), wa = w * float2(7, 4); a.x += 0.5 * (int(floor(a.y)) & 1); float k = saturate(max(wa.x, wa.y) * 1.2 - 0.2), arch = sin(3.1416 * fract(a.x)); o.c *= (0.86 + 0.28 * mix(h1(uint2(int2(floor(a)) + 64), seed), 0.5, k)) * mix(0.74 + 0.40 * arch, 0.99, k) * (1 - 0.42 * band(a.y, 0.84, 1.0, wa.y)); }
@@ -144,6 +167,14 @@ static float3 slabs(float2 p, float px, constant Frame &f, float mid, float smal
     return float3(0.50, 0.46, 0.40) * (0.90 + 0.18 * small + 0.12 * fine + 0.12 * one - 0.22 * smoothstep(0.10, 0.24, mid)) * (1 - 0.35 * seam);
 }
 static float3 thing(float3 c, float3 w, constant Frame &f, float k) { return haze(blueprint(c, w.xz, f), w, f, k); } // anything that stands on the land
+static float3 aged(float3 c, float2 p, float px, float bare, float up, uint seed, texture2d<float> noise) { // lime plaster over coral stone: stained by rain, damp at the foot, fallen off in places. bare 1: no plaster left
+    const float row = floor(p.y / 0.42), shift = h1(uint2(uint(int(row) + 4096), 5), 3) * 0.9; float2 g = float2((p.x + shift) / (0.55 + 0.3 * h1(uint2(uint(int(row) + 4096), 6), 3)), p.y / 0.42); const float far = saturate(px * 3.2 - 0.25), r = h1(uint2(int2(floor(g)) + 4096), 9); const float2 e = abs(fract(g) - 0.5) * 2;
+    const float joint = smoothstep(0.80, 0.97, max(e.x, e.y)) * (1 - far); const float3 stone = mix(c * 0.74, float3(0.36, 0.29, 0.20), 0.45) * (0.78 + 0.42 * mix(r, 0.5, far)) * (1 - 0.38 * joint);
+    const float a = noise.sample(rep, p / 13 + seed * 0.37).g, b = noise.sample(rep, p / 8 + seed * 0.11).b, lost = a * 0.75 + b * 0.25 + 0.07 * smoothstep(0.35, 0.0, up), fallen = max(bare, smoothstep(0.665, 0.68, lost));
+    c = mix(c * (1 - 0.10 * smoothstep(0.56, 0.66, lost)), stone, fallen);
+    const float run = noise.sample(rep, float2(p.x / 9, p.y / 60) + seed * 0.23).b; c *= 1 - 0.13 * smoothstep(0.45, 0.80, run); // rain
+    return mix(c, c * float3(0.60, 0.62, 0.52), 0.55 * smoothstep(0.30, 0.0, up + 0.25 * (b - 0.5)) * (1 - bare * 0.4));
+}
 fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> noise [[texture(5)]], texture2d<float> detail [[texture(6)]]) {
     float3 n = normalize(float3(i.n)), c = float3(i.col); float d = dot(n, f.sun.xyz); float2 wide = max(fwidth(i.uv), 1e-4);
     if (i.mat == MAT_CLOUD) { // no shadows: they are kilometres away
@@ -164,7 +195,11 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
     if (i.mat == MAT_SLAB) { float2 p = i.w.xz; c = slabs(p, max(length(fwidth(p)) * 0.6, 1e-3), f, noise.sample(rep, float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 73).b - 0.5, noise.sample(rep, p / 17).b - 0.5, noise.sample(rep, p / 3.1).b - 0.5); }
     if (i.mat == MAT_ROCK) { float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; c *= 0.86 + 0.30 * detail.sample(rep, q / 9).g; }
     float glass = i.mat == MAT_GLASS ? 1 : 0;
-    if (i.mat == MAT_WALL) { Face q = face(c, i.uv, wide, i.style, i.seed); c = q.c * (0.93 + 0.13 * noise.sample(rep, float2(i.w.x + i.w.z, i.w.y) / 19).g); glass = q.glass; }
+    if (i.mat == MAT_WALL) {
+        const uint st = i.style & 127; const float2 at = float2(i.w.x * n.z - i.w.z * n.x, i.w.y); if (st >= W_SHUTTER && st <= W_CORAL) c = aged(c, at, max(length(fwidth(i.w)) * 0.7, 1e-3), st == W_CORAL ? 1.0 : 0.0, i.uv.y, i.seed, noise);
+        Face q = face(c, i.uv, wide, i.style, i.seed); c = q.c * (0.93 + 0.13 * noise.sample(rep, float2(i.w.x + i.w.z, i.w.y) / 19).g); glass = q.glass;
+        if (st == W_SHEET || st == W_THATCH) { const float a = noise.sample(rep, i.w.xz / 23).g, b = noise.sample(rep, i.w.xz / 5.3).b; c = mix(c, st == W_SHEET ? float3(0.24, 0.085, 0.035) : c * 0.62, (st == W_SHEET ? 0.60 : 0.5) * smoothstep(0.54, 0.74, a * 0.55 + b * 0.45)); } // rust, and damp straw
+    }
     float3 r = c * (SUN * saturate(d) * s + ambient(n, f) * float(i.ao));
     if (glass > 0) { float fr = (0.13 + 0.75 * pow(1 - saturate(dot(e, n)), 4.0)) * glass; float3 b = reflect(-e, n); float down = saturate(-b.y * 1.6); b.y = abs(b.y); r = mix(r, mix(sky(b, f) * 0.85, float3(0.10, 0.19, 0.20), down), fr); r += SUN * s * pow(saturate(dot(b, f.sun.xyz)), 120.0) * 1.4 * glass * (1 - down); }
     if (i.mat == MAT_GLOW) r = c * 1.5;

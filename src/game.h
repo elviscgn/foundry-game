@@ -18,11 +18,20 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch, axe; uint32_t fly, groun
 } Player;
 
 #define TICK_HZ 120
-#define STATE_VERSION 5
+#define STATE_VERSION 6
 #define SWING_HIT 15u // ticks
 #define SWING_LEN 42u
 
-enum { LAND_RED, LAND_CHAIN, LAND_VOLCANO, LAND_CANYON, LAND_TOWERS, LAND_PINES, LANDS };
+enum { LAND_RED, LAND_CHAIN, LAND_VOLCANO, LAND_CANYON, LAND_TOWERS, LAND_PINES, LAND_ZANZIBAR, LANDS };
+
+// Generated islands fill the middle 2 km of the map; around them is deep sea.
+#define ISLE 1025
+static inline int land_from(uint32_t kind) { return kind == LAND_ZANZIBAR ? 0 : (GRID - ISLE) / 2; } // the first row and column that can hold land; the last is as far from the other edge
+static inline float land_size(uint32_t kind) { return (GRID - 1 - 2 * land_from(kind)) * CELL; } // metres across
+
+static inline int cell_at(float x, float *u) { // which cell of the grid, and how far into it. Counted from the corner of the middle part, so that a wider sea never changes an island by a rounding
+    const int O = (GRID - ISLE) / 2; x = (x + (ISLE - 1) / 2 * CELL) / CELL; int i = (int)x - (x < 0); i = i < -O ? -O : i > GRID - 2 - O ? GRID - 2 - O : i; x -= (float)i; *u = x < 0 ? 0 : x > 1 ? 1 : x; return i + O;
+}
 
 // The camera above the island. Only floats in Pose: they are blended one by one.
 #define CAM_FOV 0.76f
@@ -33,7 +42,7 @@ typedef struct { float eye[3], at[3], yaw, pitch, fov, foot, dist; } View3;
 
 // What you have dug. Only 8 m bricks you touched take space; the rest is just the island's shape.
 #define BRICK 8
-#define BX 256
+#define BX 512
 #define BY 24
 #define BRICKS 16384
 #define DIG_Y0 -24 // lowest layer, metres
@@ -57,7 +66,7 @@ typedef struct { uint32_t first, count; } Span;
 typedef struct { Span lod[MLOD]; float far[MLOD], r, top; } Model; // far: where each level of detail ends, in metres
 
 #define MODELS 128
-#define MAX_INST 90000u
+#define MAX_INST 170000u
 #define VCAP 1900000u
 #define ICAP 1400000u
 #define DYN_HALF 640000u // dug land is rebuilt into one half while the other may still be on screen
@@ -71,7 +80,7 @@ typedef struct { float plane[5][4]; int planes; float eye[3], zoom, clear; int s
 typedef struct {
     Vtx *v; uint32_t *ix; uint32_t nv, nix;                     // models
     Model model[MODELS]; uint32_t nmodel, hand;                 // hand: the pickaxe
-    uint32_t fx_count, half, used, ndug; uint16_t dug[BX * BX]; Span col[BX * BX]; // dug land, by 8 m column
+    uint32_t fx_count, half, used, ndug; uint32_t dug[BX * BX]; Span col[BX * BX]; // dug land, by 8 m column
     uint8_t noise[NOISE][NOISE][4], detail[NOISE][NOISE][4]; float pal[PALETTE][4];
 } Mesh;
 
@@ -82,16 +91,17 @@ typedef struct { float x, z, hw, hd, c, s, top; } Block;        // a building yo
 enum { DECK_QUAY, DECK_PIER, DECK_BRIDGE };
 typedef struct { float x0, z0, x1, z1, hw, y0, y1; int kind; } Deck; // something flat you can walk on
 #define WAYS 28
+#define VILLAGES 11 // on Zanzibar
 #define WAYP 260
 typedef struct { float x[WAYP], y[WAYP], z[WAYP], hw; uint8_t air[WAYP]; int n, kind; } Way; // the middle of a road, a point every few metres. air: a bridge starts here
 typedef struct { float x, z, r; } Cross;                                                    // where roads meet: no lines are painted within r
 typedef struct { float x, z, ax, az, ox, oz, y, half, deep; } Yard; // a levelled rectangle: middle of its front edge, the way along it, the way out of it, height, half its length, how far it goes back
-typedef struct { Way way[WAYS]; int nway; Cross cross[96]; int ncross; Yard port, mine; Pt top, hall, light; int homes, jobs; } Town; // half is 0 when there is no such yard. top: the best lookout, where the mast stands. Places at 0, 0 were not built
+typedef struct { Way way[WAYS]; int nway; Cross cross[96]; int ncross; Yard port, mine; Pt top, hall, light; int homes, jobs; Pt village[VILLAGES]; } Town; // half is 0 when there is no such yard. top: the best lookout, where the mast stands. Places at 0, 0 were not built
 typedef struct { float x, z, y, r, k, c, s, thick, dip, top, tons; uint32_t salt; uint8_t mat; } Vein; // a deposit: middle, size, k times narrower than long, turned by c and s. top: metres down to it
 #define VEINS 16
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
 enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
-#define MAX_BLOCKS 400
+#define MAX_BLOCKS 1800
 #define MAX_DECKS 24
 
 // ---- letters and menus ----
@@ -108,7 +118,7 @@ enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8 }; // the mouse i
 typedef struct { uint32_t n; int hot, drop, start, map; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
 enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS };
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
-typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[96], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+typedef struct { float open, survey, worlds, reach, from[2], leave, map, warm[128], known[KNOWS]; uint32_t tool, kind, seed, drawn, hidden; } Ui; // open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 typedef struct {
     Player player; World world;                // saved
