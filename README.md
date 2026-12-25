@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/banner.jpg" alt="Foundry: take the poorest country on Earth to number 1" width="100%"></p>
 
-You run **Zanzibar**, the poorest of 48 countries. You have $66,000, one fishing boat and 7,330 people to feed. Start with fish or with wheat: build a fishery or a farm, link it to the port, and sell what your people don't eat. With work and food your town grows house by house. Then take orders from abroad, and climb the ranking one country at a time.
+You run **Zanzibar**, the poorest of 48 countries. You have $66,000, one fishing boat and a village of 200 people to feed. Start with fish or with wheat: build a fishery or a farm, link it to the port, and sell what your people don't eat. With work and food the village grows into a city, house by house. Then sell to the world, and climb the ranking one country at a time.
 
 The other 47 don't wait for you. They trade, get rich, go broke and fight wars over what's in the ground.
 
@@ -40,6 +40,14 @@ The island is limestone, so you can make your own cement. Your town takes it fir
 
 Then send people to school. The more of them have been, the more every factory makes, and soon you can build a machine works that turns your steel into machines worth several times as much.
 
+## Sell on a real market
+
+<img src="docs/market.jpg" alt="The market: pick a good, see its price, and sell it with one click" width="100%">
+
+47 countries bid for what you make and offer what you need, each at their own price. Sell at the best price with one click, or name your own and wait. Flood the market with canned fish and the price drops, so sooner or later you have to make something harder. Your factories buy their own ore and fuel.
+
+Click any building to upgrade it. There are ten levels, each dearer than the last.
+
 ## See who buys what
 
 <img src="docs/books.jpg" alt="The trade page: imports flow in from the left, exports flow out to the right, and all 48 flags" width="100%">
@@ -48,7 +56,9 @@ What you buy flows in, what you sell flows out. Every one of the 48 countries ha
 
 ## Climb from 48th
 
-<img src="docs/ranking.jpg" alt="The ranking: GDP per person of all 48 countries, with a graph" width="100%">
+<img src="docs/ranking.jpg" alt="The ranking of all 48 countries, with a graph" width="100%">
+
+Compare all 48 by GDP per person, GDP, people, skills, exports or army.
 
 ## Play it
 
@@ -90,7 +100,7 @@ That puts **Foundry** in the Applications folder of your home folder. Click it l
 | Tab | Drop in where the cursor points, and back up again |
 | M | The Earth: 1 Earth, 2 Countries, 3 Minerals, 4 Blueprint, 5 Flat map. M again goes home |
 | B | Build: fisheries, a wheat farm, a steel mill, an industrial zone, power, roads, boats, a crane, a railway, a cement works, schools, a machine works. New things turn up as you grow (Zanzibar) |
-| O | Orders from other countries (Zanzibar) |
+| O | The market, and big orders from other countries (Zanzibar) |
 | P, F | Stop the days, or make them go 2 or 4 times faster |
 | 1 | Survey: see the ore underground |
 | 2 | Walk: click where you want to land |

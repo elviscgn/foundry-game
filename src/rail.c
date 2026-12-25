@@ -6,7 +6,7 @@ int rail_serves(const State *s, int k) { const Rail *r = &s->world.trade.rail; c
 int32_t rail_load(const Rail *r, int raw) { int32_t n = 0; for (int k = 0; k < WORKS; k++) n += raw ? r->raw[k] : r->cans[k]; return n; }
 static int32_t wanted(const State *s, int32_t give[WORKS]) { // what lies at the port for the buildings at the station, shared out fairly, a few tonnes at a time
     const Play *p = &s->world.play; int32_t ore = deals_mix(s), parts = deals_parts(s), fish = p->raw - play_keeps(s), all = 0, room[WORKS]; for (int i = 0; i < LORRIES; i++) if (p->lorry[i].on) { if (p->works[p->lorry[i].works].size == MILL) ore -= p->lorry[i].space; else if (p->works[p->lorry[i].works].size == FORGE) parts -= p->lorry[i].space; else fish -= p->lorry[i].space; }
-    for (int k = 0; k < WORKS; k++) give[k] = 0, room[k] = rail_serves(s, k) && !only_sends(p->works[k].size) ? play_room(&p->works[k]) : 0;
+    for (int k = 0; k < WORKS; k++) give[k] = 0, room[k] = rail_serves(s, k) && !only_sends(p->works[k].size) ? play_room(p, k) : 0;
     for (int more = 1; more && all < WAGONS * WAGON;) { more = 0; for (int k = 0; k < WORKS && all < WAGONS * WAGON; k++) { int32_t *from = p->works[k].size == MILL ? &ore : p->works[k].size == FORGE ? &parts : &fish; if (room[k] - give[k] < 3000 || *from < 3000) continue; give[k] += 3000; *from -= 3000; all += 3000; more = 1; } } return all;
 }
 static int32_t ready(const State *s) { int32_t n = 0; for (int k = 0; k < WORKS; k++) if (rail_serves(s, k)) n += s->world.play.works[k].cans; return n; } // what waits at the station

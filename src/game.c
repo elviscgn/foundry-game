@@ -53,7 +53,7 @@ static void wake(State *s) {
     world_make(s); play_ready(s); abroad_wake(s); dig_wake(s); cam_ready(s); globe_ready(s);
 }
 static void start(State *s, uint32_t kind, uint32_t seed) {
-    float known[KNOWS]; memcpy(known, s->ui.known, sizeof known); memset(s, 0, offsetof(State, version)); memcpy(s->ui.known, known, sizeof known); s->world.kind = kind % LANDS; s->world.seed = seed; wake(s);
+    float known[KNOWS]; memcpy(known, s->ui.known, sizeof known); memset(s, 0, offsetof(State, version)); memcpy(s->ui.known, known, sizeof known); s->world.kind = kind % LANDS; s->world.seed = seed; s->world.food.village = 1; wake(s);
     const Site *t = &s->site; player_place(s, t->harbour[0] + t->inland[0] * 40, t->harbour[1] + t->inland[1] * 40, atan2f(t->inland[0], -t->inland[1]), -.05f); s->world.cam = (Cam){0}; cam_ready(s); // you start above
 }
 static int build(State *s, Mesh *m) {

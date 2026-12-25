@@ -396,7 +396,8 @@ fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float
         const float2 s = i.half_ * 2, p = i.uv * s; const float u = i.uv.x, m = u * u * (3 - 2 * u), y = mix(i.t.x, i.t.y, m), h = mix(i.t.z, i.t.w, m), lean = 6 * u * (1 - u) * (i.t.y - i.t.x) / s.x, d = (p.y - y);
         const float wave = pow(0.5 + 0.5 * sin(p.x / 26 - i.p * 3.2), 3.0); c = c * (0.62 + 0.20 * smoothstep(h, -h, d)) + float3(0.30, 0.34, 0.38) * wave * 0.55 * saturate(1 - abs(d) / max(h, 0.5)); return float4(mix(under.rgb, c, a * saturate((h - abs(d)) / sqrt(1 + lean * lean) * view.z + 0.5) * saturate((i.q - u) * 12)), 1); }
     if (i.kind == Q_AREA) { const float hgt = i.half_.y * 2, y = i.uv.y * hgt, top = mix(i.t.x, i.t.y, i.uv.x); return float4(mix(under.rgb, c, a * saturate((y - top) * view.z + 0.5) * (0.10 + 0.90 * saturate((hgt - y) / max(i.p, 1.0)))), 1); }
-    if (i.kind == Q_TEXT) a *= saturate((letters.sample(flat_smp, i.uv).r - 0.5) * 2 * LETTER_REACH * i.p * view.z + 0.5) * (1 - view.w);
+    if (i.kind == Q_SOFT) { const float2 d = abs(i.at) - i.half_ + i.q + i.p; const float s = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - i.p, e = 1 - smoothstep(-i.q, i.q, s); a *= e * e; } // the shadow of a card
+    else if (i.kind == Q_TEXT) a *= saturate((letters.sample(flat_smp, i.uv).r - 0.5) * 2 * LETTER_REACH * i.p * view.z + 0.5) * (1 - view.w);
     else if (i.kind == Q_GLOW) { // right around a letter nothing may be brighter than this. What is dark enough already stays as it is
         float e = smoothstep(0.0, 0.62, letters.sample(flat_smp, i.uv).r * 2), m = 1 - (1 - min(1.0, i.q / max(dot(under.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-3))) * e * a; return float4(under.rgb * m + c * (1 - m), 1); }
     else if (i.kind == Q_DIM) { // white letters need dark ground: take away only the light that is too much
