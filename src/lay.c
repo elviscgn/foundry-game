@@ -29,6 +29,20 @@ static int meets(const Block *a, const Block *b) { // two rectangles that lie on
     return fabsf(dx * a->c + dz * a->s) < a->hw + b->hw * c + b->hd * n && fabsf(-dx * a->s + dz * a->c) < a->hd + b->hw * n + b->hd * c && fabsf(dx * b->c + dz * b->s) < b->hw + a->hw * c + a->hd * n && fabsf(-dx * b->s + dz * b->c) < b->hd + a->hw * n + a->hd * c;
 }
 
+// ---- industrial zones: a street with level plots on both sides ----
+#define PITCH (2 * YARD_X + 4)            // from one plot to the next along the street
+#define PLOT_OUT (HW + 1.2f + YARD_Z)     // from the middle of the street to the middle of a plot
+int zone_plot(const Zone *z, int i, float *x, float *y, float *turn) { // the middle of plot i, and which way its gate looks. 0: there is none
+    if (!z->on || i >= 2 * z->rows || !(z->plots >> i & 1)) return 0; const float along = 7 + YARD_X + (float)(i / 2) * PITCH, side = i & 1 ? -PLOT_OUT : PLOT_OUT; *x = z->x + z->dx * along - z->dz * side; *y = z->z + z->dz * along + z->dx * side; const float g = i & 1 ? -1 : 1; *turn = atan2f(-z->dz * g, -z->dx * g); return 1;
+}
+int zone_taken(const Play *p, float x, float z) { for (int k = 0; k < WORKS; k++) if (p->works[k].on && hyp(p->works[k].x - x, p->works[k].z - z) < 6) return k + 1; return 0; }
+int zone_at(const Play *p, float x, float z, int *plot) { // the zone whose plot this is in, from 1
+    for (int k = 0; k < ZONES; k++) for (int i = 0; i < 2 * p->zone[k].rows; i++) { float px, pz, turn; if (!zone_plot(&p->zone[k], i, &px, &pz, &turn)) continue; const float dx = x - px, dz = z - pz, c = cosf(turn), s = sinf(turn); if (fabsf(dx * c + dz * s) < YARD_X + 2 && fabsf(-dx * s + dz * c) < YARD_Z + 2) { if (plot) *plot = i; return k + 1; } } return 0;
+}
+int zone_free(const Play *p, int k, int *first) { int n = 0; float x, z, t; for (int i = 2 * p->zone[k].rows - 1; i >= 0; i--) if (zone_plot(&p->zone[k], i, &x, &z, &t) && !zone_taken(p, x, z)) { n++; if (first) *first = i; } return n; } // plots with nothing on them yet
+#define FREE_PLOTS(P) for (int zk = 0; zk < ZONES; zk++) for (int zi = 0; zi < 2 * (P)->zone[zk].rows; zi++) for (float zx, zz, zt, zo = zone_plot(&(P)->zone[zk], zi, &zx, &zz, &zt) && !zone_taken(P, zx, zz); zo; zo = 0)
+
+static float off_built(const State *s, float x, float z), off_lot(const void *me, float x, float z);
 // ---- where a building can stand ----
 static int fits(const State *s, float x, float z, float turn, float hx, float hz) { // a whole yard, on this spot
     float lo = 1e9f, hi = -1e9f; int why = SITE_OK;
@@ -37,11 +51,13 @@ static int fits(const State *s, float x, float z, float turn, float hx, float hz
     if (why) return why; if (hi - lo > 9 * hyp(hx, hz) / hyp(YARD_X, YARD_Z)) return SITE_STEEP;
     const Block me = {x, z, hx, hz, cosf(turn), sinf(turn), 0}; for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; if (hyp(b->x - x, b->z - z) > 32 + hyp(b->hw, b->hd)) continue; for (int e = 0; e < 9; e++) { float px, pz; local(atan2f(b->s, b->c), b->x, b->z, (float)(e % 3 - 1) * b->hw, (float)(e / 3 - 1) * b->hd, &px, &pz); if (within(&me, px, pz, 1)) return SITE_TAKEN; local(turn, x, z, (float)(e % 3 - 1) * hx, (float)(e / 3 - 1) * hz, &px, &pz); if (within(b, px, pz, 1)) return SITE_TAKEN; } }
     for (int k = 0; k < WORKS; k++) if (s->world.play.works[k].on) { const Lot l = works_lot(&s->world.play.works[k]); const Block b = lot_block(&l, 0); if (meets(&me, &b)) return SITE_TAKEN; }
+    FREE_PLOTS(&s->world.play) { const Block b = {zx, zz, YARD_X, YARD_Z, cosf(zt), sinf(zt), 0}; if (meets(&me, &b)) return SITE_TAKEN; }
     for (int i = 0; i < s->nblocks; i++) if (hyp(s->blocks[i].x - x, s->blocks[i].z - z) < 14) return SITE_TAKEN;
     const int a = (int)((x + WORLD / 2) / (PATCH * CELL)), b = (int)((z + WORLD / 2) / (PATCH * CELL)); if (a < 1 || b < 1 || a >= NPATCH - 1 || b >= NPATCH - 1 || s->opened[b][a]) return SITE_TAKEN;
     return SITE_OK;
 }
 int lay_site(const State *s, float x, float z, float *turn) {
+    int i; const Play *p = &s->world.play; const int in = zone_at(p, x, z, &i); if (in) { float px, pz; zone_plot(&p->zone[in - 1], i, &px, &pz, turn); return hyp(px - x, pz - z) > 1 || zone_taken(p, px, pz) ? SITE_TAKEN : SITE_OK; } // a plot is ready: level, and with its gate on the street
     const Near r = near_road(s, x, z, 400); if (r.way < 0) return SITE_FAR; // the gate looks at the nearest road, along or straight at it
     float fx = r.x - x, fz = r.z - z, l = hyp(fx, fz); if (l < 1) { fx = -r.dz; fz = r.dx; l = 1; } const float side = fx * -r.dz + fz * r.dx > 0 ? 1 : -1; if (l < 90) { fx = -r.dz * side; fz = r.dx * side; } else { fx /= l; fz /= l; }
     *turn = atan2f(-fx, fz); return fits(s, x, z, *turn, YARD_X, YARD_Z);
@@ -71,6 +87,7 @@ static int find_way(const State *s, const Order *o, const Works *yet, Road *out,
     #define SHUT(bx, bz, hw, hd, c, sn, more) do { const Block B = {bx, bz, hw, hd, c, sn, 0}; const float r = hyp(hw, hd) + more; for (int j = (int)fmaxf((bz - r - z0) / SQ, 0); j <= (int)fminf((bz + r - z0) / SQ, SIDE - 1); j++) for (int i = (int)fmaxf((bx - r - x0) / SQ, 0); i <= (int)fminf((bx + r - x0) / SQ, SIDE - 1); i++) if (within(&B, x0 + (i + .5f) * SQ, z0 + (j + .5f) * SQ, more)) shut[j * SIDE + i] = 1; } while (0)
     for (int k = 0; k < s->nblocks; k++) { const Block *b = &s->blocks[k]; if (fabsf(b->x - x0 - SIDE * SQ / 2.f) < SIDE * SQ / 2.f + 30 && fabsf(b->z - z0 - SIDE * SQ / 2.f) < SIDE * SQ / 2.f + 30) SHUT(b->x, b->z, b->hw, b->hd, b->c, b->s, HW + 1.2f); }
     for (int k = 0; k < WORKS; k++) if (p->works[k].on) { const Works *w = &p->works[k]; SHUT(w->x, w->z, YARD_X, YARD_Z, cosf(w->turn), sinf(w->turn), HW + 1); }
+    FREE_PLOTS(p) SHUT(zx, zz, YARD_X, YARD_Z, cosf(zt), sinf(zt), HW - .5f);
     if (yet) SHUT(yet->x, yet->z, YARD_X, YARD_Z, cosf(yet->turn), sinf(yet->turn), HW + 1);
     const int start = AT(ax, az); int goal = AT(ex, ez), n = 0; shut[start] = 0;
     if (shut[goal]) { float best = 1e9f; int g = -1; for (int r = 1; r < 12; r++) for (int j = -r; j <= r; j++) for (int i = -r; i <= r; i++) { const int q = goal + j * SIDE + i; if (q < 0 || q >= SIDE * SIDE || shut[q]) continue; const float d = hyp(i, j); if (d < best) { best = d; g = q; } } if (g < 0) return SITE_TAKEN; goal = g; ex = x0 + (g % SIDE + .5f) * SQ; ez = z0 + (g / SIDE + .5f) * SQ; }
@@ -91,7 +108,20 @@ static int find_way(const State *s, const Order *o, const Works *yet, Road *out,
     if (!out->joined) { const float d = quay_out(s, x[c - 1], z[c - 1]); (void)d; }
     out->n = (uint16_t)c; for (int i = 1; i < c; i++) *metres += hyp(x[i] - x[i - 1], z[i] - z[i - 1]); return c < 2 || *metres < 6 ? SITE_ROAD : SITE_OK;
 }
-int lay_find(const State *s, const Order *o, Road *out, float *metres) { return find_way(s, o, NULL, out, metres); }
+int lay_find(const State *s, const Order *o, Road *out, float *metres) {
+    const Play *p = &s->world.play; const int in = o->who < WORKS && p->works[o->who].on ? zone_at(p, p->works[o->who].x, p->works[o->who].z, NULL) : 0; if (!in) return find_way(s, o, NULL, out, metres);
+    const Zone *z = &p->zone[in - 1]; const Road *r = &p->road[z->road]; static Road other; int why = SITE_FAR; float best = 1e9f; out->n = 0; *metres = 0; // a building in a zone: one road from an end of its street, for all of them
+    for (int e = 0; e < 2; e++) { const int i = e ? r->n - 1 : 0; float m; const Order q = {.what = DO_ROAD, .who = WORKS, .x = o->x, .z = o->z, .u = r->x[i], .v = r->z[i]}; const int w = find_way(s, &q, NULL, &other, &m); if (w != SITE_OK) { if (best > 1e8f) why = w; continue; } const float ex = other.x[other.n - 1] - r->x[0], ez = other.z[other.n - 1] - r->z[0]; if (other.joined && fabsf(-ex * z->dz + ez * z->dx) < 1 && ex * z->dx + ez * z->dz > -1 && ex * z->dx + ez * z->dz < hyp(r->x[r->n - 1] - r->x[0], r->z[r->n - 1] - r->z[0]) + 1) continue; if (m < best) best = m, *out = other, *metres = m, why = SITE_OK; }
+    return why;
+}
+int lay_street_of(const State *s, const Order *o, Zone *out, Road *r, float *metres) { // an industrial street from x, z towards u, v, as far as the land allows
+    float x = o->x, z = o->z; memset(out, 0, sizeof *out); r->n = 0; r->joined = 0; r->works = WORKS; *metres = 0; const Near n = near_road(s, x, z, 40); if (n.way >= 0) x = n.x, z = n.z; float dx = o->u - x, dz = o->v - z; const float l = hyp(dx, dz); if (l < 20) return SITE_FAR; dx /= l; dz /= l;
+    *out = (Zone){.on = 1, .rows = (uint8_t)clampf((l + 20) / PITCH, 1, 8), .x = x, .z = z, .dx = dx, .dz = dz}; int why = SITE_OK; const int rows = out->rows; const float end = 7 + (float)rows * PITCH;
+    float open = end; for (float d = 0; d <= end; d += 4) { const float px = x + dx * d, pz = z + dz * d, h = high(s, px, pz); int no = h < 1.1f ? SITE_WET : quay_out(s, px, pz) < 6 ? SITE_ROAD : off_built(s, px, pz) < HW + 1 ? SITE_TAKEN : 0; if (!no && d > (n.way >= 0 ? 26 : 0) && near_road(s, px, pz, 12).d < HW + 1) no = SITE_ROAD; for (int i = 0; !no && i < s->nblocks; i++) if (within(&s->blocks[i], px, pz, HW + 1)) no = SITE_TAKEN; if (no) { why = no; open = d - 6; break; } }
+    out->rows = (uint8_t)clampf((open - 7 + 2) / PITCH, 0, 8); int most = 0;
+    for (int i = 0; i < 2 * out->rows; i++) { float px, pz, t; out->plots |= 1u << i; zone_plot(out, i, &px, &pz, &t); int no = fits(s, px, pz, t, YARD_X, YARD_Z); for (int e = 0; !no && e < 9; e++) { float ex, ez; local(t, px, pz, (float)(e % 3 - 1) * YARD_X, (float)(e / 3 - 1) * YARD_Z, &ex, &ez); if (off_built(s, ex, ez) < 2) no = SITE_TAKEN; } if (no) out->plots &= ~(1u << i), why = why ? why : no; else most = i / 2 + 1; }
+    out->rows = (uint8_t)most; if (!most) return why ? why : SITE_FAR; const int c = (int)((7 + (float)most * PITCH) / 4) + 1; for (int i = 0; i < c; i++) r->x[i] = x + dx * 4 * (float)i, r->z[i] = z + dz * 4 * (float)i; r->n = (uint16_t)c; *metres = 4 * (float)(c - 1); return SITE_OK;
+}
 int lay_reach(const State *s, float x, float z, float turn, float *metres) { // could the lorries get out of a building here, and how long would its road to the harbour be? With the building in its own way, as it will be
     static Road r; const Yard *y = &s->town.port; const Works w = {.on = 1, .x = x, .z = z, .turn = turn}; const Order o = {.what = DO_ROAD, .who = WORKS, .x = y->x - y->ox * 53 - y->ax * 8, .z = y->z - y->oz * 53 - y->az * 8}; return find_way(s, &o, &w, &r, metres);
 }
@@ -125,7 +155,7 @@ static int crowded(const State *s, float x, float z, float turn, float hx, float
     for (int k = 0; k < t->nstreet; k++) { const Way *a = &t->street[k].all; for (int i = 0; i < a->n; i++) if (within(&me, a->x[i], a->z[i], a->hw + 6)) return 1; } return 0;
 }
 static float off_built(const State *s, float x, float z) { // metres to the nearest yard you built: works, fields, plants
-    float d = 1e9f; for (int k = 0; k < WORKS; k++) if (s->world.play.works[k].on) { const Works *w = &s->world.play.works[k]; const Lot l = works_lot(w); d = fminf(d, off_lot(&l, x, z)); if (w->size == FARM) for (int e = 0; e < PLOTS; e++) if (s->field[e].on) { const Lot f = {s->field[e].x, s->field[e].z, w->turn, 0, YARD_X, YARD_Z}; d = fminf(d, off_lot(&f, x, z)); } }
+    float d = 1e9f; FREE_PLOTS(&s->world.play) { const Lot l = {zx, zz, zt, 0, YARD_X, YARD_Z}; d = fminf(d, off_lot(&l, x, z)); } for (int k = 0; k < WORKS; k++) if (s->world.play.works[k].on) { const Works *w = &s->world.play.works[k]; const Lot l = works_lot(w); d = fminf(d, off_lot(&l, x, z)); if (w->size == FARM) for (int e = 0; e < PLOTS; e++) if (s->field[e].on) { const Lot f = {s->field[e].x, s->field[e].z, w->turn, 0, YARD_X, YARD_Z}; d = fminf(d, off_lot(&f, x, z)); } }
     for (int k = 0; k < PLANTS; k++) if (s->world.trade.power.plant[k].on) { const Lot l = plant_lot(&s->world.trade.power.plant[k]); d = fminf(d, off_lot(&l, x, z)); } return d;
 }
 int lay_free(const State *s, int home) { // could this house be built now? Nothing of yours is in its way, nor on the piece of street it needs
@@ -240,7 +270,7 @@ void lay_cables(State *s) {
         float out = leaves(&a, dx, dz), in = l - leaves(&b, -dx, -dz); int n = 1; if (in - out > 9) n = 2 + (int)((in - out) / 43); else out = in = (out + in) / 2; if (n > POSTS - 2) n = POSTS - 2;
         int m = 0; for (int k = 0; k < s->nblocks && m < 400; k++) { const Block *q = &s->blocks[k]; const float px = q->x - a.x, pz = q->z - a.z, r = hyp(q->hw, q->hd) + 19, along = px * dx + pz * dz; if (along > -r && along < l + r && fabsf(-px * dz + pz * dx) < r) near[m++] = k; }
         for (int j = 0; j < n; j++) for (int e = 0; e < ASIDE; e++) { const float t = n == 1 ? out : mixf(out, in, (float)j / (float)(n - 1)), x = a.x + dx * t - dz * SIDE_STEP[e], z = a.z + dz * t + dx * SIDE_STEP[e]; at[j][e] = (Pt){x, z}; const float h = high(s, x, z); hy[j][e] = fmaxf(h, 0) + HANGS;
-            float c = fabsf(SIDE_STEP[e]) * .5f + (h < .6f ? 60 : 0); if (near_road(s, x, z, 5).d < 1.1f) c += 400; for (int k = 0; k < m; k++) if (within(&s->blocks[near[k]], x, z, .9f)) { c += 400; break; } for (int k = 0; k < WORKS; k++) if (s->world.play.works[k].on) { const Lot y = works_lot(&s->world.play.works[k]); if (off_lot(&y, x, z) < .4f) c += 400; }
+            float c = fabsf(SIDE_STEP[e]) * .5f + (h < .6f ? 60 : 0); if (near_road(s, x, z, 5).d < 1.1f) c += 400; for (int k = 0; k < m; k++) if (within(&s->blocks[near[k]], x, z, .9f)) { c += 400; break; } for (int k = 0; k < WORKS; k++) if (s->world.play.works[k].on) { const Lot y = works_lot(&s->world.play.works[k]); if (off_lot(&y, x, z) < .4f) c += 400; } FREE_PLOTS(&s->world.play) { const Lot y = {zx, zz, zt, 0, YARD_X, YARD_Z}; if (off_lot(&y, x, z) < .4f) c += 400; }
             if (!j) { cost[j][e] = c; continue; } cost[j][e] = 1e9f;
             for (int q = 0; q < ASIDE; q++) { const float bend = SIDE_STEP[e] - SIDE_STEP[q]; float v = cost[j - 1][q] + c + bend * bend * .06f; if (v >= cost[j][e]) continue; const float ox = at[j - 1][q].x, oz = at[j - 1][q].z, span = hyp(x - ox, z - oz); for (float d = 2; d < span; d += 3) { const float f = d / span, px = mixf(ox, x, f), pz = mixf(oz, z, f), y = mixf(hy[j - 1][q], hy[j][e], f) - 4 * f * (1 - f) * span * .03f; for (int k = 0; k < m; k++) if (s->blocks[near[k]].top > y - .8f && within(&s->blocks[near[k]], px, pz, .7f)) { v += 25; break; } }
                 if (v < cost[j][e]) cost[j][e] = v, from[j][e] = q; } }
@@ -248,6 +278,9 @@ void lay_cables(State *s) {
         hook(s, w->a, o->x[1], o->z[1], &o->x[0], &o->y[0], &o->z[0]); hook(s, w->b, o->x[n], o->z[n], &o->x[n + 1], &o->y[n + 1], &o->z[n + 1]); }
 }
 void lay_crane(State *s) { const Yard *y = &s->town.port; const float turn = atan2f(-y->ox, y->oz); for (int e = 0; e < 4 && s->nblocks < MAX_BLOCKS; e++) { float x, z; quay_at(s, y->half * -.22f + (e & 1 ? 7.5f : -7.5f), 11 + (e & 2 ? 8 : -8), &x, &z); s->blocks[s->nblocks++] = (Block){x, z, 1.4f, 1.6f, cosf(turn), sinf(turn), y->y + 20}; } } // its four feet
+void lay_zone(State *s, int road) { // the plots along a street that was just laid
+    const Play *p = &s->world.play; for (int k = 0; k < ZONES; k++) if (p->zone[k].on && p->zone[k].road == road) { const Way *a = &s->town.way[s->town.nway - 1]; for (int i = 0; i < 2 * p->zone[k].rows; i++) { Lot l = {.hx = YARD_X, .hz = YARD_Z}; if (!zone_plot(&p->zone[k], i, &l.x, &l.z, &l.turn)) continue; float gx, gz, f, best = 1e9f; local(l.turn, l.x, l.z, 0, YARD_Z, &gx, &gz); for (int e = 0; e < a->n - 1; e++) { const float d = to_piece(a->x, a->z, e, gx, gz, &f); if (d < best) best = d, l.y = mixf(a->y[e], a->y[e + 1], f); } lay_yard(s, &l); } }
+}
 void lay_loops(State *s) {
     for (int k = 0; k < WORKS; k++) { Works *w = &s->world.play.works[k]; Loop *o = &s->loop[k]; memset(o, 0, sizeof *o); w->linked = 0; if (!w->on || !search(s, w)) continue;
         w->linked = (uint8_t)lay_round(s, w, o); }
@@ -255,7 +288,7 @@ void lay_loops(State *s) {
 void lay_wake(State *s) { // after loading: everything again, in the order it was built
     Play *p = &s->world.play; const Power *w = &s->world.trade.power; int craned = 0; memset(s->fresh, 0, sizeof s->fresh);
     int done = 0; grow_again(s, done); for (uint32_t i = 0; i <= p->nlaid; i++) { for (int k = 0; k < PLANTS; k++) if (w->plant[k].on && (w->plant[k].after == i || (i == p->nlaid && w->plant[k].after > i))) lay_plant(s, k, 0), grow_again(s, ++done); if (i == p->nlaid) break;
-        if (p->laid[i] == CRANE_LAID) { lay_crane(s); craned = 1; } else if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100); grow_again(s, ++done); } grow_again(s, 1 << 20);
+        if (p->laid[i] == CRANE_LAID) { lay_crane(s); craned = 1; } else if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100), lay_zone(s, p->laid[i] - 100); grow_again(s, ++done); } grow_again(s, 1 << 20);
     if (p->ship.crane && !craned) lay_crane(s); /* saved before cranes were in the list */ lay_loops(s); lay_cables(s);
 }
 

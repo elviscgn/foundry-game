@@ -52,6 +52,7 @@ int deals_sellers(const State *s, int g, int32_t kg, Seller out[3]) { // the fas
 }
 
 // ---- offers ----
+static void stock_up(State *s);
 static int buyer(State *s, int g) { // one of those who pay best. Steel goes to armies first
     const Nations *n = &s->world.earth.n; int best = 1; double most = -1; for (int i = 1; i < NATIONS; i++) { int busy = 0; for (int k = 0; k < OFFERS; k++) busy |= s->world.trade.offer[k].on && s->world.trade.offer[k].who == i; for (int k = 0; k < DEALS; k++) busy |= s->world.trade.deal[k].on && s->world.trade.deal[k].who == i; if (busy) continue;
         const double v = fmin(nations_pays(n, i, g) / nations_price(g), 3) * (g == G_STEEL && fights(n, i) ? 1.6 : 1) * (.7 + .6 * roll(s, 1000) / 1000.); if (v > most) { most = v; best = i; } }
@@ -87,6 +88,7 @@ int deals_order(State *s, const Order *o) {
 void deals_tick(State *s) {
     Trade *t = &s->world.trade; Play *p = &s->world.play; if (!s->world.earth.n.made) return;
     if (p->tick % 30 == 0) for (int k = 0; k < OFFERS; k++) { if (t->offer[k].on && p->tick >= t->offer[k].until) t->offer[k].on = 0, t->again[k] = p->tick + 240; if (!t->offer[k].on && p->tick >= t->again[k]) offer(s, k); }
+    if (p->tick % (6 * HOUR) == 0 && !p->strike) stock_up(s);
     for (int i = 0; i < DEALS; i++) { Deal *d = &t->deal[i]; if (d->on && p->tick >= d->until && !(p->ship.spare[1] == i + 1 && p->ship.box > 0 && d->sent + p->ship.box >= d->kg)) { if (p->ship.spare[1] == i + 1) p->ship.spare[1] = 0; end(s, d); } }
     for (int k = 0; k < CARGOES; k++) { Cargo *c = &t->cargo[k]; if (c->on && c->sunk && p->tick >= c->since + (c->at - c->since) * 2 / 3) { c->on = 0; t->sunk[c->good] += c->kg; play_makes(p, -(double)c->cost); tell(s, NEWS_SUNK, k); } }
 }
@@ -107,16 +109,28 @@ int deals_lift(State *s) { // the next box, up on the rope
     Deal *d = &t->deal[next]; const int g = d->good; int32_t *have = g == G_CAN ? &p->cans : &t->stock[g], left = d->kg - d->sent, kg = left < BOX_BIG ? left : BOX_BIG; if (kg > *have) { if (*have < 1000 && h->t < 1200) return 0; kg = *have; }
     t->hang = g == G_CAN ? kg * p->can_price : t->worth[g] * kg / *have; if (g != G_CAN) t->worth[g] -= t->hang; *have -= kg; h->box = kg; h->spare[0] = (uint8_t)(g + 1); h->spare[1] = (uint8_t)(next + 1); return 1;
 }
-int32_t deals_loose(const State *s) { // wheat on the quay that no order asks for: what your farm grew and nobody here eats
-    int64_t n = s->world.trade.stock[G_WHEAT]; for (int i = 0; i < DEALS; i++) { const Deal *d = &s->world.trade.deal[i]; if (d->on && d->good == G_WHEAT) n -= d->kg - d->sent; } return n > 0 ? (int32_t)n : 0;
+static int32_t loose_of(const State *s, int g) { int64_t n = s->world.trade.stock[g]; for (int i = 0; i < DEALS; i++) { const Deal *d = &s->world.trade.deal[i]; if (d->on && d->good == g) n -= d->kg - d->sent; } return n > 0 ? (int32_t)n : 0; }
+int32_t deals_loose(const State *s) { return loose_of(s, G_WHEAT) + loose_of(s, G_STEEL); } // on the quay, and no order asks for it: wheat that nobody here eats, and steel
+double deals_price(const State *s, int g) { // cents for a kilo that nobody has ordered
+    if (g != G_STEEL) return WHEAT_SELL; const Nations *n = &s->world.earth.n; double all = 0; for (int i = 1; i < NATIONS; i++) all += nations_pays(n, i, g); return all / (NATIONS - 1) * 100 * STEEL_SHARE;
+}
+static void stock_up(State *s) { // the mills in your zones buy their own ore and fuel, for two and a half days, as long as there is something to earn
+    Trade *t = &s->world.trade; Play *p = &s->world.play; int32_t mills = 0, ore = t->stock[G_ORE] / ORE_FOR, fuel = t->stock[G_FUEL] / FUEL_FOR; for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (w->on && w->linked && !w->rise && w->size == MILL) { mills += zone_at(p, w->x, w->z, NULL) > 0; ore += w->raw / MIX; fuel += w->raw / MIX; } } if (!mills) return;
+    for (int i = 0; i < DEALS; i++) if (t->deal[i].on && (t->deal[i].good == G_FUEL || t->deal[i].good == G_ORE)) { const int32_t kg = t->deal[i].kg - t->deal[i].sent; if (t->deal[i].good == G_ORE) ore -= kg / ORE_FOR; else fuel -= kg / FUEL_FOR; }
+    int slot = 0; for (int k = 0; k < CARGOES; k++) if (t->cargo[k].on) { if (t->cargo[k].good == G_ORE) ore += t->cargo[k].kg / ORE_FOR; if (t->cargo[k].good == G_FUEL) fuel += t->cargo[k].kg / FUEL_FOR; }
+    const int32_t port = p->ship.crane ? 140000 : 12000, all = mills * MILL_HOUR * 60, want = all < port ? all : port; if (loose_of(s, G_STEEL) > port) return; // no more than the crane can lift, and nothing while steel piles up on the quay
+    Seller a[3], b[3]; const int n = deals_sellers(s, G_ORE, 1000 * ORE_FOR * 10, a), m = deals_sellers(s, G_FUEL, 1000 * FUEL_FOR * 10, b); int o = -1, f = -1; for (int i = 0; i < n; i++) if (!a[i].risk && (o < 0 || a[i].cost < a[o].cost)) o = i; for (int i = 0; i < m; i++) if (!b[i].risk && (f < 0 || b[i].cost < b[f].cost)) f = i;
+    if (o < 0 || f < 0 || (double)(a[o].cost + b[f].cost) / 10000 > deals_price(s, G_STEEL) - 15) return; // nothing to earn today
+    for (int g = 0; g < 2; g++) { const Seller *q = g ? &b[f] : &a[o]; int32_t kg = want - (g ? fuel : ore); if (kg < want / 4) continue; const int64_t have = p->cash - ZONE_KEEPS; const double each = (double)q->cost / 10000; if (kg * each > (double)have / 2) kg = (int32_t)((double)have / 2 / each); kg = kg / 1000 * 1000; if (have <= 0 || kg < 2000) continue; while (slot < CARGOES - 2 && t->cargo[slot].on) slot++; if (slot >= CARGOES - 2) return; // two places stay free for what you buy yourself
+        const int64_t cost = (int64_t)(kg * each); const int good = g ? G_FUEL : G_ORE; kg *= g ? FUEL_FOR : ORE_FOR; play_spend(p, cost); t->cargo[slot] = (Cargo){.on = 1, .from = q->who, .good = (uint8_t)good, .kg = kg, .cost = cost, .since = p->tick, .at = p->tick + q->ticks}; t->bought[good] += kg; }
 }
 int deals_sell(State *s, int32_t least) { // a box of that wheat, for whoever comes by
-    Trade *t = &s->world.trade; Ship *h = &s->world.play.ship; int32_t kg = deals_loose(s); if (kg < least) return 0; if (kg > BOX_BIG) kg = BOX_BIG; t->hang = t->worth[G_WHEAT] * kg / t->stock[G_WHEAT]; t->worth[G_WHEAT] -= t->hang; t->stock[G_WHEAT] -= kg; h->box = kg; h->spare[0] = G_WHEAT + 1; h->spare[1] = LOOSE; return 1;
+    Trade *t = &s->world.trade; Ship *h = &s->world.play.ship; const int g = loose_of(s, G_STEEL) > loose_of(s, G_WHEAT) ? G_STEEL : G_WHEAT; int32_t kg = loose_of(s, g); if (kg < least) return 0; if (kg > BOX_BIG) kg = BOX_BIG; t->hang = t->worth[g] * kg / t->stock[g]; t->worth[g] -= t->hang; t->stock[g] -= kg; h->box = kg; h->spare[0] = (uint8_t)(g + 1); h->spare[1] = LOOSE; return 1;
 }
 int64_t deals_land(State *s) { // it is down: on the quay, or in the ship. Returns what you were paid: part of it when you say yes, the rest with every box
     Trade *t = &s->world.trade; Play *p = &s->world.play; Ship *h = &p->ship; const int g = h->spare[0] - 1, i = h->spare[1] - 1; int64_t got = 0;
     if (h->box < 0) { t->stock[g] -= h->box; t->worth[g] += t->hang; if (!deals_due(s, 0)) tell(s, NEWS_LANDED_IN, g); }
-    else if (h->spare[1] == LOOSE) { got = play_earn(p, (int64_t)h->box * WHEAT_SELL); p->sold += got; t->sent[g] += h->box; play_makes(p, (double)got - t->hang); }
+    else if (h->spare[1] == LOOSE) { got = play_earn(p, (int64_t)(h->box * deals_price(s, g))); p->sold += got; t->sent[g] += h->box; play_makes(p, (double)got - t->hang); }
     else if (i < 0) { if (g == G_CAN) p->cans += h->box; else { t->stock[g] += h->box; t->worth[g] += t->hang; } } // the order ended while it hung there: back on the quay
     else { Deal *d = &t->deal[i]; const int64_t rest = d->pay - d->early, had = rest * d->sent / d->kg; d->sent += h->box; got = play_earn(p, rest * d->sent / d->kg - had); t->sent[g] += h->box; if (g == G_CAN) p->shipped += h->box; const double part = (double)d->pay * h->box / d->kg; play_makes(p, part - t->hang); t->profit += (int64_t)(part - t->hang);
         if (d->sent >= d->kg) { t->earned += d->pay; t->done++; over(s, d); tell(s, NEWS_DONE, d->pay); } }

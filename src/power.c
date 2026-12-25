@@ -16,6 +16,7 @@ static void join(uint8_t *g, int a, int b) { const uint8_t x = g[a], y = g[b]; i
 void power_supply(const State *s, Supply *o) {
     const Power *p = &s->world.trade.power; const Play *y = &s->world.play; memset(o, 0, sizeof *o); for (int i = 0; i < ENDS; i++) o->net[i] = o->plan[i] = (uint8_t)i;
     for (int i = 0; i < WIRES; i++) { const Wire *w = &p->wire[i]; if (!w->on) continue; join(o->plan, w->a, w->b); if (!w->rise) join(o->net, w->a, w->b); }
+    int one[ZONES] = {0}; for (int k = 0; k < WORKS; k++) { const int z = y->works[k].on && y->works[k].size != FARM ? zone_at(y, y->works[k].x, y->works[k].z, NULL) : 0; if (!z) continue; if (one[z - 1]) join(o->plan, one[z - 1] - 1, k), join(o->net, one[z - 1] - 1, k); else one[z - 1] = k + 1; } // a zone has its own cable: one line brings power to all of it
     for (int i = 0; i < PLANTS; i++) { const Plant *q = &p->plant[i]; if (!q->on) continue; o->coming[o->plan[WORKS + i]] += PLANT_KW; o->made[o->net[WORKS + i]] += gives(s, i); }
     for (int k = 0; k < WORKS; k++) { const float kw = power_need(s, k); o->wanted[o->plan[k]] += kw; if (!y->works[k].rise) o->need[o->net[k]] += kw * (y->works[k].raw > 0 || y->works[k].size == FARM ? 1 : RESTS); }
     for (int k = 0; k < ENDS; k++) { const float made = o->made[o->net[k]], need = o->need[o->net[k]]; o->all_coming += o->coming[k]; o->all_wanted += o->wanted[k]; o->share[k] = k < WORKS && power_need(s, k) <= 0 ? 1 : made <= 0 ? 0 : need <= made ? 1 : made / need; }

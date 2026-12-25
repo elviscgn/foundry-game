@@ -5,7 +5,7 @@
 #define HOUR 150
 #define BOATS 6      // as many as there are berths
 #define SHOALS 4
-#define WORKS 6      // fisheries, one warehouse and one mill
+#define WORKS 24     // everything you build that makes something
 #define HOUSEHOLD 40 // people who come with every new house: poor and crowded
 #define PEOPLE_A_JOB 25 // so many live from one job in what you built
 #define HUNGRY .12f // nobody moves to a town that is hungrier than this
@@ -13,13 +13,15 @@
 enum { GROW_YES, GROW_NO_WORK, GROW_HUNGRY, GROW_FULL };
 #define HOMES 480    // room for houses in the home town
 #define VILLAGES 11  // on Zanzibar
-#define LORRIES 24
-#define ROADS 24     // roads you drew
+#define ZONES 4
+#define LORRIES 64
+#define ROADS 40     // roads you drew
 #define ROADP 240    // points along one, 4 m apart
 #define LOOPP 3600   // points along the round trip of a lorry, 2 m apart
 
 // What you can tell your country to do. The buttons send these, recordings keep them, and nothing else changes the country.
-enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT, DO_STORE, DO_TAKE, DO_BUY, DO_MILL, DO_MORE, DO_FARM, DO_SEEN, DO_GENERATOR, DO_SOLAR, DO_LINE };
+enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT, DO_STORE, DO_TAKE, DO_BUY, DO_MILL, DO_MORE, DO_FARM, DO_SEEN, DO_GENERATOR, DO_SOLAR, DO_LINE, DO_ZONE, DO_LOOKED };
+enum { T_FISHERY, T_BIGGER, T_FARM, T_MILL, T_ZONE, T_BOAT, T_GENERATOR, T_SOLAR, T_LINE, T_ROAD, T_CRANE, TRAY }; // the cards of the Build menu, and their bits in Play.open
 typedef struct { uint32_t what, who; float x, z, u, v; } Order;
 
 enum { IDLE, READY, LEAVING, SAILING, FISHING, HOMEWARD, DOCKING, UNLOADING }; // a boat
@@ -29,11 +31,12 @@ enum { SMALL = 1, BIG, STORE, MILL, FARM }; // the size of a fishery, or it is t
 typedef struct { uint8_t on, size, linked, short_of; float x, z, turn, y; int32_t raw, cans, coming, rise, made; } Works; // short_of: 1 fish, 2 people, 3 money, 4 room, 5 power. coming: fish on its way here. rise: ticks until it is built
 enum { AT_WORKS, TO_PORT, AT_PORT, TO_WORKS };
 typedef struct { uint8_t on, doing, works, spare; float at, speed; int32_t raw, cans, space, wait; } Lorry; // at: metres along the round trip. space: how much fish it has been promised at the harbour
+typedef struct { uint8_t on, road, rows, spare; float x, z, dx, dz; uint32_t plots; } Zone; // a street for factories only. x, z: where it starts. d: which way it runs. rows: pairs of plots along it. plots: a bit for each one that fits, both sides of row 0 first. road: the street itself, in road[]
 typedef struct { uint8_t works, joined; uint16_t n; float x[ROADP], z[ROADP]; } Road;
 enum { AWAY, ARRIVING, AT_QUAY, DEPARTING };
 typedef struct { uint8_t doing, crane, spare[2]; int32_t t, cans, wheat, box, hold; int64_t paid; } Ship; // box: what hangs on the rope, below zero is wheat coming ashore. hold: ticks until the next box. crane: 0 while it is still the old wooden derrick, then the seconds left to build it, plus 1. spare: for what orders bring and take, the good plus 1, and the order plus 1
 
-enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT, NEWS_GROWN, NEWS_TAKEN, NEWS_BOUGHT, NEWS_LANDED_IN, NEWS_SUNK, NEWS_DONE, NEWS_LATE, NEWS_MORE, NEWS_WALKED, NEWS_PLANT, NEWS_LINE };
+enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT, NEWS_GROWN, NEWS_TAKEN, NEWS_BOUGHT, NEWS_LANDED_IN, NEWS_SUNK, NEWS_DONE, NEWS_LATE, NEWS_MORE, NEWS_WALKED, NEWS_PLANT, NEWS_LINE, NEWS_OPEN, NEWS_ZONE };
 enum { AIM_FISHERY, AIM_POWER, AIM_LINE, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_MORE, AIM_FARM, AIM_BOAT, AIM_BIGGER, AIM_CRANE, AIM_SELL, AIM_ORDER, AIM_BUY, AIM_MILL, AIM_START, AIMS }; // what to do next, one thing at a time
 enum { STEP_NONE, STEP_WAIT, STEP_BUY, STEP_STEEL, STEP_ORE, STEP_FUEL, STEP_FISHERY, STEP_ROAD, STEP_POWER }; // what an order needs from you now
 #define SELL_AIM 10000000 // cents sold abroad: the first big goal
@@ -49,7 +52,8 @@ typedef struct {
     // Counted for ever, for the tests and the aims. Fish and wheat never appear or vanish without a line here.
     int64_t landed, eaten, rotted, canned, tinned, shipped, bought, baked, caught_small, sold;
     int64_t today[2], day[2]; // money in and out, without what you build: today so far, and the last whole day
-    Road road[ROADS];
+    Road road[ROADS]; Zone zone[ZONES];
+    uint32_t open, fresh; // which cards the Build menu shows, a bit each, and which of them you haven't looked at
 } Play;
 
 // Food for the villages. Lorries bring fish from the harbour to the warehouse, and each village has a van that fetches its share there.
@@ -72,6 +76,10 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define COST_CRANE 4800000
 #define COST_BOAT 2200000
 #define COST_ROAD 6000 // for a metre
+#define COST_STREET 12000 // the same for an industrial street, with its plots levelled
+#define STEEL_SHARE .65 // of what the world pays for steel, when nobody has ordered it
+#define ZONE_KEEPS 2000000 // cents the mills leave in the treasury when they buy ore
+#define HANDS_IN 8 // one in so many people can work in what you built
 #define COST_COUNTRY 206000 // a day: teachers, nurses, the harbour, your own house
 #define BOX_BIG 5000 // ore, fuel, steel and wheat hang in bigger boxes than cans
 #define SHIP_IN 2400 // ticks for a ship to sail in, or out

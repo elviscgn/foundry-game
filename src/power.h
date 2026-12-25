@@ -1,9 +1,9 @@
 // Electricity: plants make it, lines carry it, and everyone on the same lines shares what there is. Plain numbers only, because the first part is saved.
 #pragma once
 #include <stdint.h>
-#define PLANTS 10
-#define WIRES 24
-#define ENDS (6 + PLANTS)     // what a line can hang on: your buildings first (WORKS), then the plants
+#define PLANTS 24
+#define WIRES 64
+#define ENDS (24 + PLANTS)    // what a line can hang on: your buildings first (WORKS), then the plants
 #define POSTS 18              // the most points along one line
 #define PLANT_KW 100          // what one plant makes: enough for a fishery, a warehouse and a farm
 #define CLOUDY .25f           // what is left of the sun in a storm

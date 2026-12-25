@@ -67,7 +67,7 @@ That puts **Foundry** in the Applications folder of your home folder. Click it l
 | With a mouse: wheel, right-drag | Zoom, move |
 | Tab | Drop in where the cursor points, and back up again |
 | M | The Earth: 1 Earth, 2 Countries, 3 Minerals, 4 Blueprint, 5 Flat map. M again goes home |
-| B | Build: fisheries, a wheat farm, a steel mill, roads, fishing boats, a crane (Zanzibar) |
+| B | Build: fisheries, a wheat farm, a steel mill, an industrial zone, power, roads, boats, a crane. New things turn up as you grow (Zanzibar) |
 | O | Orders from other countries (Zanzibar) |
 | P, F | Stop the days, or make them go 2 or 4 times faster |
 | 1 | Survey: see the ore underground |
