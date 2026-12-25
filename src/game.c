@@ -165,6 +165,7 @@ static void tick(State *s, const Input *in) {
 static void view(State *s, float a, float look_x, float look_y, View3 *v) { cam_view(s, a, look_x, look_y, v); globe_view(s, a, v); }
 static int update(State *s, Mesh *m, int slot, float ahead) { // ahead: how far the picture is past the last step, in steps
     int changed = dig_update(s, m), rise = 0; live(s, m, slot, ahead); for (int i = 0; i < WORKS; i++) rise += s->world.play.works[i].on ? s->world.play.works[i].rise : 0; for (int i = 0; i < PLANTS; i++) rise += s->world.trade.power.plant[i].on ? s->world.trade.power.plant[i].rise : 0; for (int i = 0; i < WIRES; i++) rise += s->world.trade.power.wire[i].on ? s->world.trade.power.wire[i].rise : 0;
+    for (int i = 0; i < s->town.nhome; i++) { const Home *h = &s->town.home[i]; rise += h->is && h->born && s->world.play.tick - h->born < RISES ? 61 : 0; }
     if (rise != s->rising && (!rise || rise < s->rising - 60 || rise > s->rising)) s->rising = rise, changed = 1; // what is being built throws a longer shadow twice a second
     Vtx *v = m->v + fx_first(slot); uint32_t n = 0;
     for (int i = 0; i < 48; i++) { const Chip *c = &s->chips[i]; if (!c->life) continue;

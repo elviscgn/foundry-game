@@ -17,7 +17,7 @@ void power_supply(const State *s, Supply *o) {
     const Power *p = &s->world.trade.power; const Play *y = &s->world.play; memset(o, 0, sizeof *o); for (int i = 0; i < ENDS; i++) o->net[i] = o->plan[i] = (uint8_t)i;
     for (int i = 0; i < WIRES; i++) { const Wire *w = &p->wire[i]; if (!w->on) continue; join(o->plan, w->a, w->b); if (!w->rise) join(o->net, w->a, w->b); }
     for (int i = 0; i < PLANTS; i++) { const Plant *q = &p->plant[i]; if (!q->on) continue; o->coming[o->plan[WORKS + i]] += PLANT_KW; o->made[o->net[WORKS + i]] += gives(s, i); }
-    for (int k = 0; k < WORKS; k++) { const float kw = power_need(s, k); o->wanted[o->plan[k]] += kw; if (!y->works[k].rise) o->need[o->net[k]] += kw * (y->works[k].raw > 0 || y->works[k].size == STORE || y->works[k].size == FARM ? 1 : RESTS); }
+    for (int k = 0; k < WORKS; k++) { const float kw = power_need(s, k); o->wanted[o->plan[k]] += kw; if (!y->works[k].rise) o->need[o->net[k]] += kw * (y->works[k].raw > 0 || y->works[k].size == FARM ? 1 : RESTS); }
     for (int k = 0; k < ENDS; k++) { const float made = o->made[o->net[k]], need = o->need[o->net[k]]; o->all_coming += o->coming[k]; o->all_wanted += o->wanted[k]; o->share[k] = k < WORKS && power_need(s, k) <= 0 ? 1 : made <= 0 ? 0 : need <= made ? 1 : made / need; }
 }
 static float room(const Supply *u, int net) { return u->coming[net] - u->wanted[net]; } // what a net will have left over
@@ -31,7 +31,7 @@ int power_lack(const State *s, const Supply *u, int k) {
     int a, b; return power_link(s, u, k, &a, &b) > 0 ? LACK_LINE : u->coming[u->plan[k]] > 0 ? LACK_MORE : LACK_PLANT;
 }
 int power_first(const State *s, const Supply *u, int *lack) { // the building that needs you most: factories stand still without power, a warehouse and a farm only go slower. -1: all is well
-    int at = -1; *lack = LACK_NONE; for (int pass = 0; pass < 2 && at < 0; pass++) for (int k = 0; k < WORKS && at < 0; k++) { const int size = s->world.play.works[k].size, hand = size == STORE || size == FARM; if (hand != pass) continue; const int l = power_lack(s, u, k); if (l) at = k, *lack = l; }
+    int at = -1; *lack = LACK_NONE; for (int pass = 0; pass < 2 && at < 0; pass++) for (int k = 0; k < WORKS && at < 0; k++) { const int size = s->world.play.works[k].size, hand = size == FARM; if (hand != pass) continue; const int l = power_lack(s, u, k); if (l) at = k, *lack = l; }
     return at;
 }
 int power_plants(const State *s) { int n = 0; for (int i = 0; i < PLANTS; i++) n += s->world.trade.power.plant[i].on; return n; }

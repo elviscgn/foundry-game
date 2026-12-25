@@ -126,7 +126,12 @@ typedef struct { float x0, z0, x1, z1, hw, y0, y1; int kind; } Deck; // somethin
 typedef struct { float x[WAYP], y[WAYP], z[WAYP], hw; uint8_t air[WAYP]; int n, kind; } Way; // the middle of a road, a point every few metres. air: a bridge starts here
 typedef struct { float x, z, r; } Cross;                                                    // where roads meet: no lines are painted within r
 typedef struct { float x, z, ax, az, ox, oz, y, half, deep; } Yard; // a levelled rectangle: middle of its front edge, the way along it, the way out of it, height, half its length, how far it goes back
-typedef struct { Way way[WAYS]; int nway, nbare; Cross cross[96]; int ncross; Yard port, mine; Pt top, hall, light; int homes, jobs; Pt village[VILLAGES]; } Town; // half is 0 when there is no such yard. top: the best lookout, where the mast stands. Places at 0, 0 were not built. nbare: the first so many ways are only dirt
+#define ROWS_HOME 8 // streets of the home town along the shore, and those across
+#define STREETS (ROWS_HOME + 8)
+typedef struct { Way all; int root, lo, hi, from, to, at[ROWS_HOME], by[ROWS_HOME]; } Street; // a street of the home town, in the same slot as its way. all: its whole length, once the town has grown. lo up to hi: the points that are open now, from up to to: those that always are. root: where the avenue crosses it, or -1. at, by: of a street across, the point where it meets each row, and that row's own point there, or -1
+typedef struct { float x, y, z, turn, far; uint32_t born, a, b; int16_t street, point; uint8_t is, kind, was; } Home; // room for one house, beside a point of its street. far: how late its turn comes. is: it stands, since born. kind, was: what stands there, and what stood there before it was built bigger
+typedef struct { int street, a, b; } Reach; // a piece of a street, between two of its points
+typedef struct { Way way[WAYS]; int nway, nbare; Cross cross[96]; int ncross; Yard port, mine; Pt top, hall, light, heart; int homes, jobs; Street street[STREETS]; int nstreet, nrow, avenue; Home home[HOMES]; int nhome, stood, full; } Town; // heart: the middle of the home town. stood: how many of its houses stand. // half is 0 when there is no such yard. top: the best lookout, where the mast stands. Places at 0, 0 were not built. nbare: the first so many ways are only dirt
 typedef struct { float x, z, y, r, k, c, s, thick, dip, top, tons; uint32_t salt; uint8_t mat; } Vein; // a deposit: middle, size, k times narrower than long, turned by c and s. top: metres down to it
 #define VEINS 16
 typedef struct { float p[3], v[3]; uint32_t col, life; } Chip;
@@ -153,7 +158,7 @@ enum { INDUSTRY, ENERGY, LOGISTICS, DRAWERS }; // the parts of the Build menu //
 enum { LET_GO, PRESSED, TURNING, GLIDING, NORTHWARD }; // what a press on the land has become
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
 typedef struct { float open, calm, survey, worlds, reach, from[2], leave, map, warm[464], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS]; uint32_t deal, fresh, skip, skip_n, tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t drawer, tray, tied; float asked[2], asked_m; int asked_n; // the last place you pointed at for a building, and metres of road or power line from there. asked_m under 0: nothing gets out
-    int tie[2]; float cards; uint32_t spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; float press[4], spin; uint32_t drag; } Ui; // drag: PRESSED and so on. press: where that began, and where it was a moment ago. spin: how fast it turns.  drawer: the open part of the Build menu. cards: 0 to 1 while its cards come in. tied: 1 + where a new power line starts. tie: the two ends of the line you could build. shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road, 3 those of a power line. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+    int tie[2]; float cards; float start[4]; uint32_t start_for, start_size, spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; float press[4], spin; uint32_t drag; } Ui; // drag: PRESSED and so on. press: where that began, and where it was a moment ago. spin: how fast it turns.  drawer: the open part of the Build menu. cards: 0 to 1 while its cards come in. tied: 1 + where a new power line starts. tie: the two ends of the line you could build. shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road, 3 those of a power line. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 #define PLOTS 5
 typedef struct { float x, y, z; int on; } Field; // the farm's wheat, where the land beside it is free
@@ -174,11 +179,11 @@ typedef struct {
     uint16_t brick[BY][BX][BX];                // 0: untouched
     uint8_t dirty[BX][BX];                     // 8 m columns to redraw
     Chip chips[48]; uint32_t nextchip, note, note_at;
-    Loop loop[WORKS], round[VILLAGES]; Field field[PLOTS]; Cable cable[WIRES]; int rising; uint32_t follow; /* the boat the camera goes along with, from 1. 0: none */ Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
+    Loop loop[WORKS]; Field field[PLOTS]; Cable cable[WIRES]; int rising; uint32_t follow; /* the boat the camera goes along with, from 1. 0: none */ Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
 } State;
 #define SAVED offsetof(State, world.dig) // plus the bricks in use
 
-typedef struct { int lazy, spots, fish, sun; uint32_t next; Pt spot[8]; float road[8]; } Pilot; // a pretend player, for tests and pictures. lazy: seconds to think between orders. fish: it never trades. sun: it builds solar fields, not generators
+typedef struct { int lazy, spots, fish, sun, farm; uint32_t next; Pt spot[8]; float road[8]; } Pilot; // a pretend player, for tests and pictures. lazy: seconds to think between orders. fish: it never trades. sun: it builds solar fields, not generators. farm: it starts with wheat
 typedef struct {
     size_t layout;
     void (*start)(State *, uint32_t kind, uint32_t seed); // a new world
@@ -215,9 +220,10 @@ void scene_patch(State *, int a, int b);
 Order pilot(Pilot *, const State *);
 void play_ready(State *), play_tick(State *, const Order *), live(State *, Mesh *, int slot, float ahead), live_ready(State *); int live_plan(const State *, float half[2]); // play.c, live.c
 void abroad_wake(State *), abroad_tick(State *, const Order *), play_news(Play *, int what, int64_t much); float world_gdp(const State *, int country), play_gdp_first(const State *); // abroad.c
-void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay_loops(State *), lay_crane(State *), roads_paint(State *, int j0, int j1);
+int town_open(State *), lay_free(const State *, int home), grow_wants(const State *), grow_why(const State *), grow_model(const Home *, float *tall, uint32_t tick); void town_path(const Town *, const Home *, Reach out[3]), grow_wake(State *), grow_hour(State *), lay_house(State *, int home), lay_street(State *, int street, int from, int to);
+void grow_again(State *, int built); void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay_loops(State *), lay_crane(State *), roads_paint(State *, int j0, int j1);
 enum { SITE_OK, SITE_WET, SITE_STEEP, SITE_TAKEN, SITE_ROAD, SITE_FAR };
-void lay_farmland(const State *, Pt *at, float *road, int n);
+int lay_farmland(const State *, Pt spot[8], float road[8]);
 int lay_spots(const State *, Pt spot[8], float road[8]);
 int lay_reach(const State *, float x, float z, float turn, float *metres);
 int lay_plot(const State *, int kind, float x, float z, float *turn); void lay_plant(State *, int plant, int new_), lay_cables(State *);
@@ -228,7 +234,7 @@ void power_supply(const State *, Supply *), power_hour(State *, const Supply *),
 float power_wants(int size), power_need(const State *, int k), power_link(const State *, const Supply *, int k, int *a, int *b); double power_bill(const State *, const Supply *);
 int deals_order(State *, const Order *), deals_most(const Trade *), deals_running(const Trade *), deals_sellers(const State *, int good, int32_t kg, Seller out[3]), deals_due(const State *, uint32_t in), deals_wait(const State *), deals_lift(State *), deals_step(const State *, int deal), deals_aim(const State *, int *deal), play_mill(const Play *);
 int32_t play_cans(const State *), deals_missing(const State *, int good), deals_cans(const State *, const Deal *offer), deals_mix(const State *), deals_load(State *, int32_t kg); int64_t deals_land(State *); uint32_t deals_sea(int who); void deals_tick(State *), deals_steel(State *, int32_t kg), deals_smelt(State *, Works *, float share);
-int play_store(const Play *), play_farm(const Play *), deals_call(const State *), deals_open(const State *), lay_fields(const State *, float x, float z), play_fed(const State *, int *all); float play_live(const State *, int village); int play_room(const Works *), play_hands(const Play *), play_aim(const State *), play_box_time(const Play *), play_ship_wants(const Play *); float play_wheat_days(const State *), play_gdp(const State *);
+int play_hands(const Play *), deals_sell(State *, int32_t least); int32_t play_waits(const State *), deals_loose(const State *); int play_farm(const Play *), deals_call(const State *), deals_open(const State *), lay_fields(const State *, float x, float z);  int play_room(const Works *), play_aim(const State *), play_box_time(const Play *), play_ship_wants(const Play *); float play_wheat_days(const State *), play_gdp(const State *);
 void quay_at(const State *, float along, float back, float *x, float *z);
 void scene_see(const State *, const Mesh *, const Eye *, uint32_t *list, uint32_t first, Scene *);
 extern const char *const LAND_NAME[LANDS], *const LAND_SAYS[LANDS];
@@ -236,7 +242,7 @@ void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very is
 // letters.c, ui.c
 void letters_make(Type *, uint8_t *picture);
 void desk(void *pen, int part, float y), atlas(void *pen), front(void *pen, float in), rank(void *pen, float in), orders(void *pen, float in), orders_list(void *pen), desk_plan(void *pen, uint32_t what), desk_step(void *pen, int deal); void orders_open(Ui *, int deal); const char *dollars(char out[32], double cents); int good_art(int good); const char *nth(char out[16], int n); // 48th
-const char *desk_port(const State *, char out[80]); void desk_village(void *pen, int village);
+const char *desk_port(const State *, char out[80]); void desk_town(void *pen);
 void ui_draw(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 // game.c, dig.c, camera.c
 float ground_at(const State *, float x, float z);

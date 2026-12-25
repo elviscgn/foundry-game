@@ -1,4 +1,4 @@
-// Zanzibar: the houses, the fort, the mosque and your own house in Stone Town, and the villages.
+// Zanzibar: the houses, the fort, the mosque and your own house in Stone Town, and the huts around it.
 // Every model stands at 0 with its front towards +z.
 #include "parts.h"
 #include "models.h"
@@ -102,7 +102,7 @@ void stone_build(Mesh *m) {
         float y = volume(&b, (Vol){-7, -6, 7, 6, 0, 1, 5.6f, 2.8f, W_SHUTTER, W_SHUTTER, .2f, .8f, MAT_SOLID, 0}); hoods(&b, -7, -6, 7, 6, 0, 1, 5.6f, 2.8f); teeth(&b, -7, -6, 7, 6, y + .76f, 1.4f, .5f); const int n = d ? d > 1 ? 5 : 8 : 14; cyl(&b, -.5f, -1, 3, 3, y, y + 1.2f, n, WHITE, MAT_SOLID, 0); for (int i = 0; i < 4; i++) { float a = i * .39f, c = a + .39f; cyl(&b, -.5f, -1, 3.1f * cosf(a), 3.1f * cosf(c), y + 1.2f + 3.1f * sinf(a), y + 1.2f + 3.1f * sinf(c), n, 0x3f8f86, MAT_SOLID, 0); }
         cyl(&b, 5.2f, 4.2f, 1.45f, 1.15f, 0, 17, n, WHITE, MAT_SOLID, 0); cyl(&b, 5.2f, 4.2f, 1.3f, 1.8f, 16.4f, 17.3f, n, CREAM, MAT_SOLID, 1); cyl(&b, 5.2f, 4.2f, .85f, .8f, 17.3f, 20.4f, n, WHITE, MAT_SOLID, 0); cyl(&b, 5.2f, 4.2f, 1.1f, .05f, 20.4f, 23.4f, n, 0x3f8f86, MAT_SOLID, 0); carved_door(&b, -2, 6, 2, 3.2f); } DONE(9.4f, 24);
 
-    for (int k = 0; k < 4; k++) { // village houses: lime or bare coral, palm thatch or rusty tin, always a porch
+    for (int k = 0; k < 4; k++) { // huts: lime or bare coral, palm thatch or rusty tin, always a porch
         static const struct { float hw, hd, high, porch; int tin, bare; } H[4] = {{5.2f, 3.6f, 2.9f, 2.0f, 0, 0}, {5.6f, 3.4f, 2.9f, 1.8f, 1, 0}, {3.9f, 3.1f, 2.5f, 1.3f, 0, 1}, {6.2f, 3.8f, 3.0f, 2.1f, 1, 1}}; const float w = H[k].hw, h = H[k].hd, y = H[k].high, o = H[k].porch; const int face = H[k].bare ? W_CORAL : W_LIME;
         begin(&b, m, M_SWAHILI + k, 110, 420, 5000, 0); LEVELS(3) { level(&b);
         walls(&b, -w, -h, w, h, -3, 0, 1, 1, 1, face, face, .75f); walls(&b, -w, -h, w, h, 0, y, 2, 2, 1, face, face, 1); if (H[k].tin) gable(&b, -w, -h, w, h + o, y - .1f, 1.9f, .5f, W_SHEET | W_B, gray(.95f), MAT_PAINT); else hip(&b, -w, -h, w, h + o, y - .15f, 3.0f, .75f, W_THATCH);

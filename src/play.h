@@ -6,6 +6,12 @@
 #define BOATS 6      // as many as there are berths
 #define SHOALS 4
 #define WORKS 6      // fisheries, one warehouse and one mill
+#define HOUSEHOLD 40 // people who come with every new house: poor and crowded
+#define PEOPLE_A_JOB 25 // so many live from one job in what you built
+#define HUNGRY .12f // nobody moves to a town that is hungrier than this
+#define RISES 420 // ticks until a house stands
+enum { GROW_YES, GROW_NO_WORK, GROW_HUNGRY, GROW_FULL };
+#define HOMES 480    // room for houses in the home town
 #define VILLAGES 11  // on Zanzibar
 #define LORRIES 24
 #define ROADS 24     // roads you drew
@@ -27,8 +33,8 @@ typedef struct { uint8_t works, joined; uint16_t n; float x[ROADP], z[ROADP]; } 
 enum { AWAY, ARRIVING, AT_QUAY, DEPARTING };
 typedef struct { uint8_t doing, crane, spare[2]; int32_t t, cans, wheat, box, hold; int64_t paid; } Ship; // box: what hangs on the rope, below zero is wheat coming ashore. hold: ticks until the next box. crane: 0 while it is still the old wooden derrick, then the seconds left to build it, plus 1. spare: for what orders bring and take, the good plus 1, and the order plus 1
 
-enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT, NEWS_VILLAGE, NEWS_TAKEN, NEWS_BOUGHT, NEWS_LANDED_IN, NEWS_SUNK, NEWS_DONE, NEWS_LATE, NEWS_MORE, NEWS_WALKED, NEWS_PLANT, NEWS_LINE };
-enum { AIM_FISHERY, AIM_POWER, AIM_LINE, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_STORE, AIM_MORE, AIM_FARM, AIM_BOAT, AIM_BIGGER, AIM_CRANE, AIM_SELL, AIM_ORDER, AIM_BUY, AIM_MILL, AIMS }; // what to do next, one thing at a time
+enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT, NEWS_GROWN, NEWS_TAKEN, NEWS_BOUGHT, NEWS_LANDED_IN, NEWS_SUNK, NEWS_DONE, NEWS_LATE, NEWS_MORE, NEWS_WALKED, NEWS_PLANT, NEWS_LINE };
+enum { AIM_FISHERY, AIM_POWER, AIM_LINE, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_MORE, AIM_FARM, AIM_BOAT, AIM_BIGGER, AIM_CRANE, AIM_SELL, AIM_ORDER, AIM_BUY, AIM_MILL, AIM_START, AIMS }; // what to do next, one thing at a time
 enum { STEP_NONE, STEP_WAIT, STEP_BUY, STEP_STEEL, STEP_ORE, STEP_FUEL, STEP_FISHERY, STEP_ROAD, STEP_POWER }; // what an order needs from you now
 #define SELL_AIM 10000000 // cents sold abroad: the first big goal
 
@@ -49,7 +55,7 @@ typedef struct {
 // Food for the villages. Lorries bring fish from the harbour to the warehouse, and each village has a van that fetches its share there.
 enum { AT_STORE, TO_VILLAGE, AT_VILLAGE, TO_STORE };
 typedef struct { uint8_t doing, fed, spare[2]; float at, speed; int32_t fish, wait; } Van; // fed: it has been there at least once
-typedef struct { Van van[VILLAGES]; int32_t stock[VILLAGES]; float hunger[VILLAGES]; int32_t own, bread, quay, spare[509]; } Food; // stock: fish that lies in each village. own: of the wheat at the harbour, what your farm grew: nobody abroad is paid for it. bread: all it ever gave the bakeries. quay: all it ever put on the quay for orders
+typedef struct { Van van[VILLAGES]; int32_t stock[VILLAGES]; float hunger[VILLAGES]; int32_t own, bread, quay, grown; float growing; uint32_t stands[HOMES / 32]; uint16_t order[HOMES], after[HOMES]; int32_t spare[12]; } Food; // order: the houses as they went up, after: how much you had built by then. // stock: fish that lies in each village. own: of the wheat at the harbour, what your farm grew: nobody abroad is paid for it. bread: all it ever gave the bakeries. quay: all it ever put on the quay for orders
 
 // Worked out again after loading: the way every lorry drives, from the fishery to the harbour and back, as one closed line.
 typedef struct { int n; float len, port; float x[LOOPP], z[LOOPP], y[LOOPP], v[LOOPP]; } Loop; // port: where along it the fish is loaded. v: how fast a lorry may go there
@@ -59,7 +65,7 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define CASH_FIRST 6600000 // what you start with: enough for the first fishery, its power and a road to the port
 #define COST_STORE 600000
 #define COST_FARM 1500000
-#define FARM_DAY 4080 // kilos of wheat in a day: your people eat about a quarter
+#define FARM_DAY 8400 // kilos of wheat in a day with power: your people eat about an eighth, the rest is sold
 #define FARM_FULL 40000 // with this much on the quay and bread for days, the farm rests
 #define COST_BIGGER 6500000
 #define CRANE_LAID 99
@@ -70,6 +76,8 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define BOX_BIG 5000 // ore, fuel, steel and wheat hang in bigger boxes than cans
 #define SHIP_IN 2400 // ticks for a ship to sail in, or out
 #define WHEAT_LOAD 20000 // comes by ship before the bread runs out
+#define LOOSE 255 // in the place of an order: this box is for nobody in particular
+#define WHEAT_SELL 34 // a kilo of your own that is over
 #define WHEAT_COST 35 // a kilo, paid abroad as the bread is sold
 #define HOLD 8000 // what a boat brings home
 #define BOAT_A_DAY 3800 // what one boat lands in a day, there and back again
@@ -77,8 +85,6 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define CLOVES 16500 // an hour: what cloves and visitors bring the people
 #define PEOPLE_EAT 0.42f // kilograms a day
 #define FISH_A_DAY(people) ((people) * PEOPLE_EAT * .667f * .6f) // what they want to buy from the harbour: their own small boats catch a third of all they eat, and bread is the rest
-#define VILLAGE_PART .04f // of all the people live in each village, the rest in Stone Town beside the harbour
-#define STORE_ROOM 3000 // of fish on ice in the warehouse
 #define BOAT_VIEW 110 // how near the camera comes to a boat you pick
 #define KEEP_DAYS 3.4f // so much fish stays at the harbour for the people before trucks take any: a boat is away for two days, and a storm can hold it up for one more
 #define BREAD_MOST .7f // bread alone fills nobody: without fish at the harbour people go hungry

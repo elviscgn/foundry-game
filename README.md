@@ -1,12 +1,12 @@
 <p align="center"><img src="docs/banner.jpg" alt="Foundry: take the poorest country on Earth to number 1" width="100%"></p>
 
-You run **Zanzibar**, the poorest of 48 countries. You have $66,000, one fishing boat and 7,330 people to feed. Build your first factory, give it power, link it to the port, and your first cans are sold within a minute. Then feed every village, take orders from abroad, and climb the ranking one country at a time.
+You run **Zanzibar**, the poorest of 48 countries. You have $66,000, one fishing boat and 7,330 people to feed. Start with fish or with wheat: build a fishery or a farm, link it to the port, and sell what your people don't eat. With work and food your town grows house by house. Then take orders from abroad, and climb the ranking one country at a time.
 
 The other 47 don't wait for you. They trade, get rich, go broke and fight wars over what's in the ground.
 
 ## How you make money
 
-<img src="docs/money.svg" alt="Boats catch fish, your people eat first, the warehouse feeds the villages, the fishery cans the rest, trucks carry the cans to the port, and ships buy them" width="100%">
+<img src="docs/money.svg" alt="Boats catch fish, your people eat first, the fishery cans the rest, trucks carry the cans to the port, and ships buy them" width="100%">
 
 You build it, and it runs itself. If something is holding you up, that step turns red and says why.
 

@@ -8,11 +8,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MID = 72, LINE = 2 * MID + 1, ROWS = 4, SIDE = 15 }; // the shore is sampled every 4 m, MID each way; a side street every SIDE samples
+enum { MID = 72, LINE = 2 * MID + 1, ROWS = 6, SIDE = 15 }; // the shore is sampled every 4 m, MID each way; a side street every SIDE samples
 #define STEP 4.0f
 #define PAVED 2.4f // width of a pavement
-static const float ROW_AT[2][ROWS] = {{30, 82, 134, 184}, {30, 104, 178, 250}}; // on Zanzibar further apart, with alleys between them: streets along the shore: metres from the waterline
-static const int REACH[ROWS] = {64, 47, 37, 27};   // how far each may go, in samples
+static const float ROW_AT[2][ROWS] = {{30, 82, 134, 184, 1e4f, 1e4f}, {30, 104, 178, 250, 324, 398}}; // on Zanzibar further apart, with alleys between them: streets along the shore: metres from the waterline
+static const int REACH[2][ROWS] = {{64, 47, 37, 27, 0, 0}, {64, 62, 62, 62, 62, 62}};   // how far each may go, in samples
 
 typedef struct { State *s; Make *w; Town *t; uint32_t kind, sd; Pt line[LINE], in[LINE]; int lo[ROWS], hi[ROWS], rows, side; uint32_t paint; float beach; int out; } Plan; // out: the first road that leaves town, or 0 // side: 1 when the port is towards higher samples. beach: from deep water to the waterline. paint: the colour of the last house, so that neighbours differ
 
@@ -25,7 +25,8 @@ static float high(const Plan *p, float x, float z) { return field(&p->s->h[0][0]
 static float steep(const Plan *p, float x, float z, float r) { return hyp(high(p, x + r, z) - high(p, x - r, z), high(p, x, z + r) - high(p, x, z - r)) / (2 * r); }
 static Pt spot(const Plan *p, float i, float v) { // sample i along the shore, v metres from the waterline
     i = clampf(i, 0, LINE - 1.001f); int k = (int)i; float f = i - k; Pt a = p->line[k], b = p->line[k + 1], n = p->in[k], m = p->in[k + 1]; v -= ROW[0];
-    return (Pt){mixf(a.x, b.x, f) + mixf(n.x, m.x, f) * v, mixf(a.z, b.z, f) + mixf(n.z, m.z, f) * v};
+    const Pt q = {mixf(a.x, b.x, f) + mixf(n.x, m.x, f) * v, mixf(a.z, b.z, f) + mixf(n.z, m.z, f) * v}; const float w = p->kind == LAND_ZANZIBAR ? ramp(20, ROW[1] - ROW[0], v) : 0; if (w <= 0) return q;
+    const Pt o = p->line[MID], u = p->in[MID]; const float along = (i - MID) * STEP; return (Pt){mixf(q.x, o.x + u.x * v - u.z * along, w), mixf(q.z, o.z + u.z * v + u.x * along, w)}; // behind the front the streets run straight: along a bent shore they would squeeze together
 }
 #define NODES(cx, cz, r) for (int j = (int)fmaxf(ceilf(((cz) - (r) + WORLD / 2) / CELL), 0); j <= (int)fminf(((cz) + (r) + WORLD / 2) / CELL, GRID - 1); j++) for (int i = (int)fmaxf(ceilf(((cx) - (r) + WORLD / 2) / CELL), 0); i <= (int)fminf(((cx) + (r) + WORLD / 2) / CELL, GRID - 1); i++) // land corners near a spot
 
@@ -52,7 +53,7 @@ static int land_for(const Plan *p, int i, float v) {
     return h < 70 && steep(p, q.x, q.z, 8) < .34f && field(p->w->sea, q.x, q.z) > 9 + p->beach ? GOOD : BAD;
 }
 static int run(const Plan *p, int k, int dir) { // how far row k can go this way. It may cross a river.
-    int i = MID; const int stop = MID + dir * REACH[k];
+    int i = MID; const int stop = MID + dir * (p->kind == LAND_ZANZIBAR && k && dir == p->side ? 30 : REACH[p->kind == LAND_ZANZIBAR][k]); // the land behind the port is for fields
     while (i != stop) {
         int g = land_for(p, i + dir, ROW[k]); if (g == GOOD) { i += dir; continue; } if (g == BAD) break;
         int j = i + dir, n = 0, room = 0; while (j != stop && n < 15 && land_for(p, j, ROW[k]) == WET) { j += dir; n++; } while (room < 9 && j + dir * room != stop && land_for(p, j + dir * room, ROW[k]) == GOOD) room++;
@@ -64,13 +65,13 @@ static Way *way(Plan *p, int kind, float hw) { if (p->t->nway >= WAYS) return NU
 static void go(Way *a, Pt q) { if (a->n < WAYP) { a->x[a->n] = q.x; a->z[a->n++] = q.z; } }
 static void meet(Plan *p, Pt q, float r) { if (p->t->ncross < 96) p->t->cross[p->t->ncross++] = (Cross){q.x, q.z, r}; }
 static void streets(Plan *p) {
-    for (p->rows = 0; p->rows < ROWS; p->rows++) { int k = p->rows; if (k && land_for(p, MID, ROW[k]) != GOOD) break; p->lo[k] = run(p, k, -1); p->hi[k] = run(p, k, 1); if (k && p->hi[k] - p->lo[k] < 2 * SIDE - 4) break; }
+    for (p->rows = 0; p->rows < (p->kind == LAND_ZANZIBAR ? ROWS : 4); p->rows++) { int k = p->rows; if (k && land_for(p, MID, ROW[k]) != GOOD) break; p->lo[k] = run(p, k, -1); p->hi[k] = run(p, k, 1); if (k && p->hi[k] - p->lo[k] < 2 * SIDE - 4) break; }
     for (int k = 0; k < p->rows; k++) { Way *a = way(p, STREET, k ? 3.7f : 4.5f); for (int i = p->lo[k]; i <= p->hi[k]; i++) go(a, spot(p, i, ROW[k])); }
     for (int j = -4; j <= 4; j++) { // side streets; the avenue in the middle stops at the president's house
         int i = MID + j * (p->kind == LAND_ZANZIBAR ? 12 : SIDE), last = 0; while (last + 1 < p->rows && i > p->lo[last + 1] - 2 && i < p->hi[last + 1] + 2 && (j || !last)) { int ok = 1; for (float v = ROW[last]; v <= ROW[last + 1]; v += 6) ok &= land_for(p, i, v) == GOOD; if (!ok) break; last++; }
-        if (p->kind == LAND_ZANZIBAR && j != p->side) continue; // the palace and the fort stand where the others would be. This one ties the whole island to the port
+        if (p->kind == LAND_ZANZIBAR && j != p->side && j > -2 && j < 2) continue; // the palace and the fort stand there
         if (!last || i < p->lo[0] || i > p->hi[0]) continue;
-        Way *a = way(p, STREET, j ? 3.5f : 5.4f); if (!a) break; for (float v = ROW[0]; v < ROW[last] + 1; v += (ROW[1] - ROW[0]) / 13) go(a, spot(p, i, v)); if (p->kind == LAND_ZANZIBAR) go(a, spot(p, i, ROW[last])); for (int k = 0; k <= last; k++) meet(p, spot(p, i, ROW[k]), j ? 5.2f : 6.6f);
+        Way *a = way(p, STREET, j ? 3.5f : 5.4f); if (!a) break; if (j == p->side) p->t->avenue = p->t->nway - 1; for (float v = ROW[0]; v < ROW[last] + 1; v += (ROW[1] - ROW[0]) / 13) go(a, spot(p, i, v)); if (p->kind == LAND_ZANZIBAR) go(a, spot(p, i, ROW[last])); for (int k = 0; k <= last; k++) meet(p, spot(p, i, ROW[k]), j ? 5.2f : 6.6f);
     }
 }
 
@@ -129,10 +130,6 @@ static void road_from(Plan *p, Pt e, const Yard *y) { // the cheapest way from a
 }
 
 static void mine_road(Plan *p) { const Yard *y = &p->t->mine; if (y->half > 0) road_from(p, yard_at(y, 0, -4), y); }
-static void home_roads(Plan *p) { // to every village, each joining the roads already there
-    p->out = p->t->nway; for (int k = 0; k < VILLAGES; k++) { const float X = HOME_VILLAGE[k].x, Z = HOME_VILLAGE[k].z; Pt e = {0, 0}; float d = 1e9f; for (int q = 0; q < 1600; q++) { float x = X + (q % 40 - 20) * 8, z = Z + (q / 40 - 20) * 8, f = hyp(x - X, z - Z); if (f < d && field(p->w->shore, x, z) > 26 && high(p, x, z) > 1.8f) { d = f; e = (Pt){x, z}; } }
-        p->t->village[k] = e; if (d < 1e8f && p->t->nway < WAYS) road_from(p, e, NULL); }
-}
 
 // ---- levelling ----
 static void profile(Plan *p, Way *a) { // the road's own height, and where it needs a bridge
@@ -264,13 +261,54 @@ static void home_buildings(Plan *p) { // the old quarter, the poor houses round 
     const int I = (int)(2 * HOME_HX / 1.4f), J = (int)(2 * HOME_HZ / 1.4f); for (int j = 0; j < J; j++) for (int i = 0; i < I; i++) { // as close as they fit: what is left between them is the alleys
         float x = HOME_X - HOME_HX + i * 1.4f, z = HOME_Z - HOME_HZ + j * 1.4f; if (old_town(p, x, z) > 0 || field(p->w->built, x, z) > .62f || field(p->w->road, x, z) < 7) continue;
         const uint32_t h = hash2(i, j, sd + 84); const float turn = 1.1f * fbm(x / 190, z / 190, sd + 85, 1) + 1.5708f * (h & 3); colours(p, n, &a, &b); n += (uint32_t)build_one(p, M_STONE + (int)(h >> 8) % 10, x, z, turn, a, b, 0) || build_one(p, M_STONE + SMALL[h >> 16 & 3], x, z, turn, a, b, 0) || ((h >> 20 & 7) > 5 && build_one(p, M_STONE + 4, x, z, turn, a, b, 0)); }
-    const float S = 15; const int N = (int)(WORLD / S); for (int j = 2; j < N - 2; j++) for (int i = 2; i < N - 2; i++) {
-        float x = (i + .2f + .6f * rnd(i, j, sd + 86)) * S - WORLD / 2, z = (j + .2f + .6f * rnd(i, j, sd + 87)) * S - WORLD / 2; if (high(p, x, z) < 1.6f || port_out(p, x, z) < PORT_ROOM || (home_town(x, z) < 4 && old_town(p, x, z) < 5)) continue; const float town = ramp(6, -10, home_town(x, z));
-        float near = 1e9f; for (int k = 0; k < VILLAGES; k++) near = fminf(near, hyp(x - p->t->village[k].x, z - p->t->village[k].z) * (1 + .5f * noise(x / 40, z / 40, sd + 92)));
-        const float road = field(p->w->road, x, z), here = .62f * ramp(105, 45, near) + .75f * ramp(.22f, .75f, home_cover(x, z, HOUSES)) + (road < 34 ? .16f * ramp(-.05f, .1f, fbm(x / 130, z / 130, sd + 88, 2)) : 0) + town * (.10f + .75f * ramp(-.12f, .22f, fbm(x / 70, z / 70, sd + 94, 2))) * ramp(PORT_ROOM, PORT_ROOM + 60, port_out(p, x, z)); if (rnd(i, j, sd + 89) > here || p->s->nblocks > MAX_BLOCKS - 60) continue;
-        const uint32_t h = hash2(i, j, sd + 90); static const uint8_t WHICH[8] = {0, 2, 1, 0, 3, 2, 1, 0}; colours(p, h >> 4, &a, &b); if (build_one(p, M_SWAHILI + WHICH[h & 7], x, z, 2.2f * fbm(x / 200, z / 200, sd + 91, 2) + 1.5708f * (h >> 8 & 3), a, b, 0)) NODES(x, z, 13) { int e = j * GRID + i; p->w->built[e] = fmaxf(p->w->built[e], .5f); } }
     p->t->homes = HOME_PEOPLE; p->t->jobs = HOME_JOBS;
     #undef FACE
+}
+// ---- how the home town grows ----
+static void home_streets(Plan *p) { // the whole length of every street, and where they cross. What is open of them follows the houses
+    Town *t = p->t; t->nrow = p->rows; for (t->nstreet = 0; t->nstreet < STREETS && t->nstreet < t->nway && t->way[t->nstreet].kind == STREET; t->nstreet++) t->street[t->nstreet] = (Street){.all = t->way[t->nstreet], .root = -1, .from = -1, .to = -1};
+    for (int c = t->nrow; c < t->nstreet; c++) for (int r = 0; r < ROWS_HOME; r++) { Street *a = &t->street[c]; a->at[r] = a->by[r] = -1; if (r >= t->nrow) continue; const Way *u = &a->all, *v = &t->street[r].all; float d = 5; for (int i = 0; i < u->n; i++) for (int j = 0; j < v->n; j++) { const float l = hyp(u->x[i] - v->x[j], u->z[i] - v->z[j]); if (l < d) d = l, a->at[r] = i, a->by[r] = j; } }
+    Street *m = &t->street[t->avenue], *f = &t->street[0]; for (int r = 0; r < t->nrow; r++) t->street[r].root = m->by[r]; m->root = m->from = m->to = m->at[0];
+    f->from = f->to = f->root; const Pt see[2] = {spot(p, MID, ROW[0]), t->nway > t->nstreet ? (Pt){t->way[t->nstreet].x[0], t->way[t->nstreet].z[0]} : spot(p, MID, ROW[0])}; // in front of the palace, and to the port
+    for (int k = 0; k < 2; k++) { int at = 0; float d = 1e9f; for (int i = 0; i < f->all.n; i++) { const float l = hyp(f->all.x[i] - see[k].x, f->all.z[i] - see[k].z); if (l < d) d = l, at = i; } if (at - 2 < f->from) f->from = at > 2 ? at - 2 : 0; if (at + 2 > f->to) f->to = at + 2 < f->all.n ? at + 2 : f->all.n - 1; }
+}
+#define LOT_HW 7.2f
+#define LOT_FRONT 7.4f
+#define LOT_BACK 5.2f
+static int lot_fits(const Plan *p, float x, float z, float c, float n) {
+    float lo = 1e9f, hi = -1e9f; if (port_out(p, x, z) < PORT_ROOM || old_town(p, x, z) < 10) return 0;
+    for (float v = -LOT_BACK; v <= LOT_FRONT + .01f; v += (LOT_BACK + LOT_FRONT) / 6) for (float u = -LOT_HW; u <= LOT_HW + .01f; u += LOT_HW / 3) { const float X = x + u * c - v * n, Z = z + u * n + v * c, h = high(p, X, Z); lo = fminf(lo, h); hi = fmaxf(hi, h); if (h < 1.6f || field(p->w->built, X, Z) > .62f || field(p->w->road, X, Z) < 1.5f || field(p->w->sea, X, Z) < 13 + p->beach) return 0; }
+    return hi - lo < 5.2f;
+}
+static int sooner(const void *a, const void *b) { const float x = ((const Home *)a)->far, y = ((const Home *)b)->far; return (x > y) - (x < y); }
+static void home_lots(Plan *p) { // room for houses on both sides of every street, the nearest to the middle of town first
+    enum { MOST = 1200 }; Town *t = p->t; Home *all = calloc(MOST, sizeof *all); int n = 0; const Street *m = &t->street[t->avenue]; const int mid = m->at[1] >= 0 ? (m->at[0] + m->at[1]) / 2 : m->at[0]; t->heart = (Pt){m->all.x[mid], m->all.z[mid]};
+    for (int k = 0; k < t->nstreet; k++) for (int side = -1; side <= 1; side += 2) { const Street *st = &t->street[k]; const Way *a = &st->all; if (k < t->nrow && st->root < 0) continue; float total = 0; for (int i = 0; i < a->n - 1; i++) total += hyp(a->x[i + 1] - a->x[i], a->z[i + 1] - a->z[i]);
+        for (float at = 5; at < total - 4 && n < MOST;) { Pt q, d; const int e = way_at(a, at, &q, &d); if (e < 0) { at += 5; continue; } const float off = a->hw + PAVED + .35f + LOT_FRONT + 2.5f * rnd((int)at, k * 2 + (side > 0), p->sd + 95), sx = -d.z * side, sz = d.x * side, x = q.x + sx * off, z = q.z + sz * off, turn = turn_to(-sx, -sz) + .16f * (rnd((int)at, k, p->sd + 96) - .5f), c = cosf(turn), s = sinf(turn);
+            int ok = lot_fits(p, x, z, c, s); for (int i = 0; i < n && ok; i++) ok = hyp(all[i].x - x, all[i].z - z) > (all[i].street == k ? 14.2f : 17); if (!ok) { at += 3; continue; }
+            const float y = mixf(high(p, x - LOT_FRONT * s, z + LOT_FRONT * c), high(p, x, z), .35f); Home *h = &all[n]; *h = (Home){.x = x, .y = y, .z = z, .turn = turn, .street = (int16_t)k, .point = (int16_t)e}; h->far = hyp(x - t->heart.x, z - t->heart.z) * (.85f + .3f * noise(x / 60, z / 60, p->sd + 97)) + 26 * rnd(n, 9, p->sd + 98); colours(p, (uint32_t)n, &h->a, &h->b); n++;
+            NODES(x, z, 20) { const float X = i * CELL - WORLD / 2 - x, Z = j * CELL - WORLD / 2 - z, u = X * c + Z * s, v = -X * s + Z * c, eu = fabsf(u) - LOT_HW, ev = fmaxf(v - LOT_FRONT, -LOT_BACK - v), out = eu > 0 && ev > 0 ? hyp(eu, ev) : fmaxf(eu, ev); if (out < 5) p->s->h[j][i] = mixf(p->s->h[j][i], y - .06f, ramp(5, 1.2f, out) * ramp(.4f, 2.6f, p->w->road[j * GRID + i])); }
+            at += 2 * LOT_HW + .8f + 2.4f * rnd((int)at, k, p->sd + 99); } }
+    qsort(all, (size_t)n, sizeof *all, sooner); t->nhome = n < HOMES ? n : HOMES; memcpy(t->home, all, (size_t)t->nhome * sizeof *all); free(all); for (int i = 0; i < HOMES_FIRST && i < t->nhome; i++) t->home[i].is = 1;
+}
+static void widen(Street *a, int i) { if (i < 0) return; if (i < a->lo) a->lo = i; if (i > a->hi) a->hi = i; }
+void town_path(const Town *t, const Home *h, Reach out[3]) { // the pieces of street a house needs: its own, the row it hangs on, and the avenue
+    const Street *a = &t->street[h->street], *m = &t->street[t->avenue]; const int last = a->all.n - 1, i = h->point, end = i < a->root ? (i > 1 ? i - 1 : 0) : i + 2 < last ? i + 2 : last; for (int k = 0; k < 3; k++) out[k] = (Reach){-1, 0, 0};
+    int row = h->street < t->nrow ? h->street : -1; if (row >= 0) out[0] = (Reach){h->street, a->root, end}; else if (h->street == t->avenue) { out[0] = (Reach){h->street, m->at[0], end}; return; }
+    else { for (int r = 0; r < t->nrow; r++) if (a->at[r] >= 0 && t->street[r].root >= 0 && (row < 0 || a->at[r] <= i)) row = r; if (row < 0) return; const int up = i >= a->at[row]; out[0] = (Reach){h->street, a->at[row], up ? (i + 2 < last ? i + 2 : last) : i > 1 ? i - 1 : 0}; out[1] = (Reach){row, t->street[row].root, a->by[row]}; }
+    out[2] = (Reach){t->avenue, m->at[0], m->at[row]};
+}
+int town_open(State *s) { // streets reach as far as the houses that stand. 1 when any of them grew
+    Town *t = &s->town; int grew = 0; int was[STREETS]; for (int k = 0; k < t->nstreet; k++) { Street *a = &t->street[k]; was[k] = t->way[k].n; a->lo = a->from < 0 ? 1 << 20 : a->from; a->hi = a->from < 0 ? -1 : a->to; }
+    for (int i = 0; i < t->nhome; i++) if (t->home[i].is) { Reach r[3]; town_path(t, &t->home[i], r); for (int k = 0; k < 3; k++) if (r[k].street >= 0) widen(&t->street[r[k].street], r[k].a), widen(&t->street[r[k].street], r[k].b); }
+    for (int k = 0; k < t->nstreet; k++) { const Street *a = &t->street[k]; Way *o = &t->way[k]; const int n = a->hi > a->lo ? a->hi - a->lo + 1 : 0; o->n = n; if (n == was[k]) { if (!n) continue; } else grew = 1;
+        if (n) { const size_t z = (size_t)n * sizeof(float); memcpy(o->x, a->all.x + a->lo, z); memcpy(o->y, a->all.y + a->lo, z); memcpy(o->z, a->all.z + a->lo, z); memcpy(o->air, a->all.air + a->lo, (size_t)n); } }
+    return grew;
+}
+static void road_far(Plan *p) { // how far every corner of the land is from a road, once more: only from what is open
+    float *road = p->w->road; for (int q = 0; q < GRID * GRID; q++) road[q] = 99; const Yard *y = &p->t->port; float t;
+    for (int k = 0; k < p->t->nway; k++) { const Way *a = &p->t->way[k]; for (int e = 0; e < a->n - 1; e++) { if (a->air[e]) continue; NODES((a->x[e] + a->x[e + 1]) / 2, (a->z[e] + a->z[e + 1]) / 2, a->hw + 14) { const int q = j * GRID + i; road[q] = fminf(road[q], fmaxf(along(a, e, i * CELL - WORLD / 2, j * CELL - WORLD / 2, &t) - a->hw, 0)); } } }
+    if (y->half > 0) NODES(y->x, y->z, y->half + y->deep + 8) { const float o = yard_out(y, i * CELL - WORLD / 2, j * CELL - WORLD / 2); if (o < 8) road[j * GRID + i] = fminf(road[j * GRID + i], fmaxf(o, 0)); }
 }
 static void buildings(Plan *p) {
     if (p->kind == LAND_ZANZIBAR) { home_buildings(p); return; }
@@ -355,12 +393,12 @@ static void landmarks(Plan *p) { // a mast on a hill, a lighthouse where the bay
 
 void town_make(State *s, Make *w) {
     Plan *p = calloc(1, sizeof *p); *p = (Plan){.s = s, .w = w, .t = &s->town, .kind = s->world.kind, .sd = w->seed + 4000, .side = s->site.port > 0 ? 1 : -1, .paint = 9}; for (int i = 0; i < GRID * GRID; i++) w->road[i] = 99;
-    measure_beach(p); streets(p); plan_port(p); plan_mine(p); mine_road(p); if (HOME) home_roads(p), p->t->nbare = p->t->nway; for (int k = 0; k < p->t->nway; k++) profile(p, &p->t->way[k]);
-    level_roads(p); level_yard(p, &p->t->port, 1); level_yard(p, &p->t->mine, 0); paint(p);
+    measure_beach(p); streets(p); plan_port(p); plan_mine(p); mine_road(p); if (HOME) p->t->nbare = p->t->nway; for (int k = 0; k < p->t->nway; k++) profile(p, &p->t->way[k]);
+    level_roads(p); level_yard(p, &p->t->port, 1); level_yard(p, &p->t->mine, 0);
     shore_distance(s, w->shore, 0); shore_distance(s, w->sea, s->world.kind == LAND_CHAIN ? -1.3f : -2.7f); // the port moved the coast
     for (int k = 0; k < 2; k++) { const Yard *y = k ? &p->t->mine : &p->t->port; if (y->half > 0) NODES(y->x, y->z, y->half + y->deep + 8) { float o = yard_out(y, i * CELL - WORLD / 2, j * CELL - WORLD / 2); if (o < 8) { int q = j * GRID + i; w->road[q] = fminf(w->road[q], fmaxf(o, 0)); if (o < 3) w->built[q] = 1; } } }
-    for (int k = 0; k < p->t->nway; k++) { const Way *a = &p->t->way[k]; if (a->kind == STREET) for (int e = 0; e < a->n; e += 3) NODES(a->x[e], a->z[e], 30) { float d = hyp(i * CELL - WORLD / 2 - a->x[e], j * CELL - WORLD / 2 - a->z[e]); int q = j * GRID + i; if (w->sea[q] > 24 + p->beach) w->built[q] = fmaxf(w->built[q], .5f * ramp(30, 22, d)); } } // gardens
-    buildings(p); port_things(p); mine_things(p); street_things(p); beach_things(p); landmarks(p);
-    if (p->kind == LAND_ZANZIBAR) NODES(HOME_X, HOME_Z, 260) { const float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2; w->built[j * GRID + i] = fmaxf(w->built[j * GRID + i], old_town(p, x, z) < 4 ? .95f : home_town(x, z) < -10 ? .42f : 0); } // nothing grows in the alleys, and little between the huts
+    for (int k = 0; k < p->t->nway; k++) { const Way *a = &p->t->way[k]; if (a->kind == STREET && !HOME) for (int e = 0; e < a->n; e += 3) NODES(a->x[e], a->z[e], 30) { float d = hyp(i * CELL - WORLD / 2 - a->x[e], j * CELL - WORLD / 2 - a->z[e]); int q = j * GRID + i; if (w->sea[q] > 24 + p->beach) w->built[q] = fmaxf(w->built[q], .5f * ramp(30, 22, d)); } } // gardens
+    buildings(p); if (HOME) { home_streets(p); home_lots(p); town_open(s); road_far(p); } paint(p); port_things(p); mine_things(p); street_things(p); beach_things(p); landmarks(p);
+    if (p->kind == LAND_ZANZIBAR) NODES(HOME_X, HOME_Z, 260) { const float x = i * CELL - WORLD / 2, z = j * CELL - WORLD / 2; w->built[j * GRID + i] = fmaxf(w->built[j * GRID + i], old_town(p, x, z) < 4 ? .95f : 0); } // nothing grows in the alleys
     free(p);
 }

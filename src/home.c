@@ -8,7 +8,6 @@
 #endif
 __asm__(".section __TEXT,__const\n.globl _home_map\n.p2align 4\n_home_map:\n.incbin \"" MAP_FILE "\"\n.text\n");
 extern const Zanzibar home_map;
-const Village HOME_VILLAGE[VILLAGES] = {{"Nungwi", -463, -1800}, {"Chwaka", 262, 327}, {"Makunduchi", 815, 1600}, {"Paje", 755, 839}, {"Matemwe", -166, -1196}, {"Kizimkazi", 428, 1769}, {"Jambiani", 830, 1116}, {"Kiwengwa", 10, -503}, {"Mkokotoni", -654, -1096}, {"Mahonda", -679, -543}, {"Fumba", -528, 1065}};
 
 static float far_of(int v) { const float a = v / 127.f; return a * fabsf(a) * ZFAR; }
 static float coast(float x, float z) { // metres to the sea on the map

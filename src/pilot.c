@@ -21,27 +21,27 @@ static Order take(const State *s) { // say yes to the order that pays best
     return best < 0 ? (Order){0} : (Order){.what = DO_TAKE, .who = (uint32_t)best};
 }
 static Order power(const State *s, int sun) { // a plant for whoever has none, then the line
-    const Play *p = &s->world.play; const int64_t c = p->cash; Supply u; power_supply(s, &u); int lack, a, b; const int k = power_first(s, &u, &lack); if (k < 0) return (Order){0}; const int hand = p->works[k].size == STORE || p->works[k].size == FARM;
+    const Play *p = &s->world.play; const int64_t c = p->cash; Supply u; power_supply(s, &u); int lack, a, b; const int k = power_first(s, &u, &lack); if (k < 0) return (Order){0}; const int hand = p->works[k].size == FARM;
     if (lack == LACK_LINE) { const float m = power_link(s, &u, k, &a, &b); return m > 0 && m * COST_WIRE < c - (hand ? 800000 : 0) ? (Order){.what = DO_LINE, .who = (uint32_t)(a | b << 8)} : (Order){0}; }
     if (hand && lack == LACK_PLANT) return (Order){0}; const int sunny = sun && c > COST_SOLAR + 900000; if (c < (sunny ? COST_SOLAR : COST_GENERATOR) + 100000) return (Order){0}; Pt q[4]; float m[4]; return power_spots(s, sunny ? SOLAR : GENERATOR, q, m, 4) ? (Order){.what = sunny ? DO_SOLAR : DO_GENERATOR, .x = q[0].x, .z = q[0].z} : (Order){0};
 }
 Order pilot(Pilot *a, const State *s) {
     if (!a->spots) a->spots = lay_spots(s, a->spot, a->road);
-    const Play *p = &s->world.play; const Order none = {0}; if (p->tick < a->next) return none; a->next = p->tick + (uint32_t)a->lazy * 120; int64_t c = p->cash; int boats = 0, works = 0, store = play_store(p), big = 0, small = -1;
+    const Play *p = &s->world.play; const Order none = {0}; if (p->tick < a->next) return none; a->next = p->tick + (uint32_t)a->lazy * 120; int64_t c = p->cash; int boats = 0, works = 0, big = 0, small = -1;
     for (int k = 0; k < BOATS; k++) boats += p->boat[k].on;
     for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG) works++, big |= p->works[k].size == BIG, small = small < 0 && p->works[k].size == SMALL && !p->works[k].rise ? k : small;
-    if (!works && !p->sold && c > COST_CANNERY) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_CANNERY, .x = q[0].x, .z = q[0].z}; }
+    if (a->farm && play_farm(p) < 0 && !p->sold) { Pt q[8]; float r[8]; const int n = lay_farmland(s, q, r); if (n) return (Order){.what = DO_FARM, .x = q[0].x, .z = q[0].z}; }
+    if (!works && !p->sold && !a->farm && c > COST_CANNERY) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_CANNERY, .x = q[0].x, .z = q[0].z}; }
     const Order w = power(s, a->sun); if (w.what) return w;
     for (int k = 0; k < WORKS; k++) if (p->works[k].on && !p->works[k].linked && c > 700000) { const Yard *y = &s->town.port; return (Order){.what = DO_ROAD, .who = (uint32_t)k, .x = y->x - y->ox * 53 - y->ax * 8, .z = y->z - y->oz * 53 - y->az * 8}; }
     int64_t owed = 0; if (!a->fish) { const Order o = supply(s, &owed); if (o.what) return o; } c -= owed;
     for (int i = 0; i < DEALS; i++) if (deals_step(s, i) == STEP_STEEL) { c -= mill_takes(s); break; } // the mill comes first: they wait for their steel
     if (!p->ship.crane && (s->world.trade.done >= 4 || (works && big)) && c > COST_CRANE + 1500000) return (Order){.what = DO_CRANE};
-    if (store < 0 && works && c > COST_STORE + 200000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_STORE, .x = q[0].x, .z = q[0].z}; }
     int starving = 0, crowded = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG && !p->works[k].rise) { starving += p->works[k].raw < 1000; crowded += play_room(&p->works[k]) < 5000; }
     if (works && boats < BOATS && starving && p->raw < 7000 && c > COST_BOAT + 200000) return (Order){.what = DO_BOAT};
-    if (!a->fish && store >= 0 && play_farm(p) < 0 && s->world.trade.done && c > COST_FARM + 500000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); lay_farmland(s, q, r, n); if (n && c > COST_FARM + 700000 + (int64_t)(r[0] * COST_ROAD)) return (Order){.what = DO_FARM, .x = q[0].x, .z = q[0].z}; }
+    if (!a->fish && play_farm(p) < 0 && s->world.trade.done && c > COST_FARM + 500000) { Pt q[8]; float r[8]; const int n = lay_farmland(s, q, r); if (n && c > COST_FARM + 700000 + (int64_t)(r[0] * COST_ROAD)) return (Order){.what = DO_FARM, .x = q[0].x, .z = q[0].z}; }
     const Order o = a->fish || owed || !deals_open(s) ? none : take(s); if (o.what) return o;
-    if (!works && store >= 0 && c > COST_CANNERY + 400000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_CANNERY, .x = q[0].x, .z = q[0].z}; }
+    if (!works && p->sold && c > COST_CANNERY + 400000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_CANNERY, .x = q[0].x, .z = q[0].z}; }
     if (works && p->raw > 12000 && crowded && c > COST_BIGGER + 1500000) if (small >= 0) return (Order){.what = DO_BIGGER, .who = (uint32_t)small};
     return none;
 }

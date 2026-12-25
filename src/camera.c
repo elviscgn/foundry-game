@@ -1,5 +1,6 @@
 // The view from above: pan, turn, zoom down to the street, and drop in to first person.
 #include "game.h"
+#include "home.h"
 #include "noise.h"
 #include <string.h>
 
@@ -38,6 +39,13 @@ int cam_point(const View3 *v, float x, float y, float z, float at[2]) { // the i
     at[0] = (dx * cz + dz * sy) / (f * t); at[1] = (-dx * sy * sp + dy * cp + dz * cz * sp) / (f * t); return 1;
 }
 static int on_screen(const Pose *p, float x, float y, float z, float at[2]) { View3 v = {.yaw = p->yaw, .fov = CAM_FOV}; orbit(p, v.eye, &v.pitch); return cam_point(&v, x, y, z, at); }
+static void both(const State *s, Pose *g) { // your first choice, fish or wheat: both places and the port in one picture, clear of the list on the left and the goal at the top
+    const Yard *y = &s->town.port; Pt q[8], see[4] = {{y->x, y->z}, {0}, {0}, {HOME_X, HOME_Z}}; float road[8], best = 1e9f; if (!lay_spots(s, q, road)) return; see[1] = q[0]; if (!lay_farmland(s, q, road)) return; int f = 0; while (f < 7 && hyp(q[f].x - see[1].x, q[f].z - see[1].z) < 50) f++; see[2] = q[f]; const Pose from = *g;
+    for (int i = 0; i < 9 * 5 * 5 * 7 * 5; i++) { Pose p = from; const float side = (float)(i / 225 % 7) * 30 - 150, in = (float)(i / 1575) * 35 - 35; p.yaw += (float)(i % 9 - 4) * .12f; p.tilt = .34f + (float)(i / 9 % 5) * .07f; p.dist = 300 + (float)(i / 45 % 5) * 35; p.at[0] += cosf(p.yaw) * side + sinf(p.yaw) * in; p.at[2] += sinf(p.yaw) * side - cosf(p.yaw) * in; p.at[1] = dry(s, p.at[0], p.at[2]);
+        float cost = .10f * fabsf(p.yaw - from.yaw) + (p.dist - 300) * .001f + fabsf(p.tilt - .41f), at[2], dot[2][2] = {{0}}; for (int k = 0; k < 4; k++) { if (!on_screen(&p, see[k].x, ground_at(s, see[k].x, see[k].z) + 8, see[k].z, at)) { cost += 9; continue; } if (k == 1 || k == 2) memcpy(dot[k - 1], at, sizeof at); cost += k == 3 ? .5f * fmaxf(0, at[0] - 1.1f) : 4 * (fmaxf(0, -.62f - at[0]) + fmaxf(0, at[0] - .8f) + fmaxf(0, at[1] - .42f) + fmaxf(0, -.45f - at[1])); }
+        cost += 4 * fminf(fmaxf(0, .62f - fabsf(dot[0][0] - dot[1][0])), fmaxf(0, .36f - fabsf(dot[0][1] - dot[1][1]))); // and neither sign over the other one
+        if (cost < best - 1e-5f && clear_view(s, &p) > .3f) best = cost, *g = p; }
+}
 void cam_ready(State *s) { // the first look at a new world: from over the sea, with the town, the port and the hills behind them in the picture
     Cam *c = &s->world.cam; if (c->mode) return;
     const Site *t = &s->site; const Yard *q = &s->town.port; float x = t->harbour[0] + t->inland[0] * 75, z = t->harbour[1] + t->inland[1] * 75, best = -1, face = atan2f(t->inland[0], -t->inland[1]); c->mode = CAM_ABOVE;
@@ -47,7 +55,7 @@ void cam_ready(State *s) { // the first look at a new world: from over the sea, 
         Pose p = {.at = {x, dry(s, x, z), z}, .yaw = face + YAW[i % 8] * t->port, .tilt = HOW[i / 8][0], .dist = HOW[i / 8][1]}; float v = clear_view(s, &p) - .006f * i, at[2]; if (v < .3f) continue;
         for (int e = -1; e <= 1 && q->half > 0; e++) if (on_screen(&p, q->x + q->ax * q->half * e, 5, q->z + q->az * q->half * e, at) && fabsf(at[0]) < 1.45f && at[1] > -.80f) v += .13f;
         if (v > best) { best = v; c->goal = p; } }
-    if (s->world.kind == LAND_ZANZIBAR && best >= 0) { Pose *g = &c->goal; g->at[0] -= cosf(g->yaw) * 45; g->at[2] -= sinf(g->yaw) * 45; } // the port out from under the list on the left
+    if (s->world.kind == LAND_ZANZIBAR && best >= 0) both(s, &c->goal);
     if (best < 0) c->goal = (Pose){.at = {x, dry(s, x, z), z}, .yaw = face, .tilt = .9f, .dist = 420};
     c->now = c->prev = c->goal;
 }

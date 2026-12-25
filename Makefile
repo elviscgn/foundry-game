@@ -39,7 +39,7 @@ world: build/bake
 test: all build/country build/speed build/bake
 	@./build/foundry --savetest
 	@$(CC) $(CFLAGS) $(CHECK) -o build/test $(GAME) src/fast.S tests/test.c $(TEXT)
-	@printf '%s\n' 'bake check' 'test abroad' 'test earth' 'country books' 'test worlds 0 2' 'test worlds 1 2' 'test worlds 2 2' 'test worlds 3 2' 'test worlds 4 2' 'test worlds 5 2' 'test worlds 6 1' 'country same 600' 'country siren' 'country routes' 'country bombs' 'country loops' 'test play' 'test villages' 'test boats' 'test build' 'test power' 'test ways' 'test deals' 'test farm' 'test names' 'test foot' 'test dig' 'test camera' 'test menus 0 2' 'test menus 2 4' 'test menus 4 6' 'test menus 6 7' | xargs -P 4 -L 1 sh -c './build/"$$0" "$$@"'
+	@printf '%s\n' 'bake check' 'test abroad' 'test earth' 'country books' 'test worlds 0 2' 'test worlds 1 2' 'test worlds 2 2' 'test worlds 3 2' 'test worlds 4 2' 'test worlds 5 2' 'test worlds 6 1' 'country same 600' 'country siren' 'country routes' 'country bombs' 'country loops' 'test play' 'test town' 'test boats' 'test build' 'test power' 'test ways' 'test deals' 'test farm' 'test names' 'test foot' 'test dig' 'test camera' 'test menus 0 2' 'test menus 2 4' 'test menus 4 6' 'test menus 6 7' | xargs -P 4 -L 1 sh -c './build/"$$0" "$$@"'
 	@./build/speed quick
 # The long version: every loop raced against the others, and where the time goes.
 speed: build/speed
