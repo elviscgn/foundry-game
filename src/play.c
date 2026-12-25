@@ -21,6 +21,7 @@ enum { MAKES_DAYS = 5 };
 static void makes(Play *p, double cents) { p->makes += (float)(cents / MAKES_DAYS); }
 void play_makes(Play *p, double cents) { makes(p, cents); }
 int64_t play_earn(Play *p, int64_t c) { return earn(p, &p->abroad, c); }
+int64_t play_tax(Play *p, int64_t c) { return earn(p, &p->pocket, c); } // from your own people
 int64_t play_spend(Play *p, int64_t c) { return spend(p, &p->abroad, c); }
 int play_afford(Play *p, int64_t c) { return afford(p, c); }
 static State *of(Play *p) { return (State *)((char *)p - offsetof(State, world.play)); }
@@ -35,7 +36,7 @@ uint32_t play_opens(const State *s) { // the cards of the Build menu that make s
 }
 float play_gdp(const State *s) { // dollars a year for each person
     const Play *p = &s->world.play; const float people = (float)s->town.homes; if (people < 1) return 0;
-    return ((float)per_head(s, 24 * CLOVES + COST_COUNTRY) + people * PEOPLE_EAT / 3 * (float)p->fish_price + fmaxf(p->makes, 0)) * 3.65f / people; // the people's own work, the schools and nurses, and yours
+    return ((float)per_head(s, 24 * CLOVES + COST_COUNTRY) + (float)per_head(s, 24 * CLOVES) * BRIGHT * s->world.trade.power.lit + people * PEOPLE_EAT / 3 * (float)p->fish_price + fmaxf(p->makes, 0)) * 3.65f / people; // the people's own work, the schools and nurses, and yours
 }
 float play_gdp_first(const State *s) { const float people = (float)s->town.homes; return people < 1 ? 0 : ((float)per_head(s, 24 * CLOVES + COST_COUNTRY) + people * PEOPLE_EAT / 3 * 78) * 3.65f / people; } // before you came
 void play_news(Play *p, int what, int64_t much) { news(p, (uint32_t)what, much); }
@@ -46,7 +47,7 @@ int play_aim(const State *s) { // the next step, read off what you have. Nothing
     Supply u; power_supply(s, &u); int lack, a, b; const int k = power_first(s, &u, &lack); if (k >= 0 && p->works[k].size == FARM && !(lack == LACK_PLANT && p->sold && !on) && (lack != LACK_LINE || power_link(s, &u, k, &a, &b) * COST_WIRE > 800000)) lack = LACK_NONE; // a farm goes on by hand, so a dear line is up to you
     if (!all) return AIM_START; /* fish or wheat, as you like */ if (loose && (k < 0 || p->works[k].size == FARM)) return AIM_ROAD; /* a farm works by hand: what is made has to get away first */ if (lack == LACK_PLANT) return AIM_POWER; if (lack == LACK_LINE) return AIM_LINE; if (loose) return AIM_ROAD; if (lack == LACK_MORE) return AIM_MORE;
     if (!on) return farm < 0 ? AIM_FISHERY : !p->works[farm].made ? AIM_CANS : !p->sold ? AIM_SHIP : AIM_FISHERY;
-    if (!p->tinned) return AIM_CANS; if (!p->sold) return AIM_SHIP; if (boats < 2) return AIM_BOAT; /* one boat keeps a fishery busy for half a day */ if (farm < 0 && all < WORKS) return AIM_FARM;
+    if (!p->tinned) return AIM_CANS; if (!p->sold) return AIM_SHIP; if (boats < 2) return AIM_BOAT; /* one boat keeps a fishery busy for half a day */ if (farm < 0 && all < WORKS) return AIM_FARM; if (power_plants(s) && (power_light(s, &u, &a) > 0 || u.plan[TOWN] == TOWN)) return AIM_LIGHT;
     return !big ? AIM_BIGGER : !p->ship.crane ? AIM_CRANE : p->sold < SELL_AIM ? AIM_SELL : AIMS;
 }
 int play_room(const Works *w) { return w->size == FARM ? 0 : (int)(w->size == MILL ? MILL_ROOM : w->size == BIG ? 40000 : 16000) - w->raw - w->coming; } // how much more fish it can take in
@@ -188,7 +189,7 @@ static void hour(State *s) {
         if (has <= 0) w->short_of = 5; if (w->size == FARM) { const int32_t grows = (int32_t)(FARM_DAY / 24 * (BY_HAND + (1 - BY_HAND) * has) * will); if (w->cans >= LOAD || (s->world.trade.stock[G_WHEAT] >= FARM_FULL && play_wheat_days(s) >= 9)) w->short_of = 4; else w->cans += grows, w->made += grows; continue; } if (has <= 0) continue; if (w->size == MILL) { if (w->raw < MIX) w->short_of = 1; else deals_smelt(s, w, has * will); continue; } int32_t kg = (int32_t)((w->size == BIG ? 24000 : 9000) / 24 * has * will); if (kg > w->raw) kg = w->raw; if (!kg) { w->short_of = 1; continue; } if (w->cans > 30000) { w->short_of = 4; continue; } book(s, IMPORTS, G_MACH, 0, (double)spend(p, &p->abroad, kg * 9)); /* tins and spare parts */ w->raw -= kg; const int32_t cans = kg * 6 / 10; w->cans += cans; w->made += cans; p->canned += kg; p->tinned += cans; makes(p, cans * p->can_price - kg * (p->fish_price + 9)); }
     int64_t pay = 0; for (int k = 0; k < BOATS; k++) pay += p->boat[k].on && p->boat[k].doing ? (int64_t)(CREW * WAGE / 24) : 0; for (int k = 0; k < LORRIES; k++) pay += p->lorry[k].on ? (int64_t)(WAGE / 24) : 0; spend(p, &p->pocket, pay); for (int k = 0; k < LORRIES; k++) if (p->lorry[k].on && p->lorry[k].speed > 0) fuel(s, 90); power_hour(s, &power); // wages first, then fuel, then everything else
     // Cloves and visitors bring people a little money of their own. They spend it in shops: part goes abroad for what the shops sell, part comes to you as tax.
-    int64_t c = per_head(s, CLOVES); if (c > p->abroad) c = p->abroad; p->abroad -= c; p->pocket += c; book(s, EXPORTS, BOOK_GOODS - 1, 0, (double)c); c = p->pocket * 72 / 100000; p->pocket -= c; p->abroad += c; book(s, IMPORTS, BOOK_GOODS - 1, 0, (double)c); earn(p, &p->pocket, (int64_t)((double)p->pocket * .00056 * (1 - p->hunger))); // the hungry work less
+    int64_t c = (int64_t)((float)per_head(s, CLOVES) * (1 + BRIGHT * s->world.trade.power.lit)); if (c > p->abroad) c = p->abroad; p->abroad -= c; p->pocket += c; book(s, EXPORTS, BOOK_GOODS - 1, 0, (double)c); c = p->pocket * 72 / 100000; p->pocket -= c; p->abroad += c; book(s, IMPORTS, BOOK_GOODS - 1, 0, (double)c); earn(p, &p->pocket, (int64_t)((double)p->pocket * .00056 * (1 - p->hunger))); // the hungry work less
     spend(p, &p->pocket, per_head(s, COST_COUNTRY) / 24); grow_hour(s);
     // Prices: what a thing costs to make and a little more, times how scarce it is.
     // Shopkeepers go by the last two weeks, not by this morning's boat: then one landing is no crash.

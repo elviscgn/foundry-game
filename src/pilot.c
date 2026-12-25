@@ -43,5 +43,6 @@ Order pilot(Pilot *a, const State *s) {
     const Order o = a->fish || owed || !deals_open(s) ? none : take(s); if (o.what) return o;
     if (!works && p->sold && c > COST_CANNERY + 400000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_CANNERY, .x = q[0].x, .z = q[0].z}; }
     if (works && p->raw > 12000 && crowded && c > COST_BIGGER + 1500000) if (small >= 0) return (Order){.what = DO_BIGGER, .who = (uint32_t)small};
+    { Supply u; int from; power_supply(s, &u); const float m = p->sold ? power_light(s, &u, &from) : 0; if (m > 0 && c > (int64_t)(m * COST_WIRE) + 1500000) return (Order){.what = DO_LINE, .who = (uint32_t)(from | TOWN << 8)}; }
     return none;
 }

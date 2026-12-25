@@ -258,13 +258,23 @@ void lay_plant(State *s, int i, int new) {
 // A line goes as straight as it can. Every pole tries a few places to the side, and the whole row is chosen together: no pole on a road, in a yard or in a house, no wire through a roof, and no zigzag.
 enum { ASIDE = 13 };
 static const float SIDE_STEP[ASIDE] = {0, 2, -2, 4, -4, 6.5f, -6.5f, 9.5f, -9.5f, 13, -13, 17, -17};
-static Lot end_lot(const State *s, int e) { if (e < WORKS) return works_lot(&s->world.play.works[e]); return plant_lot(&s->world.trade.power.plant[e - WORKS]); }
+static Lot end_lot(const State *s, int e) { if (e < WORKS) return works_lot(&s->world.play.works[e]); if (e == TOWN) return (Lot){s->town.post.x, s->town.post.z, 0, high(s, s->town.post.x, s->town.post.z), .1f, .1f}; return plant_lot(&s->world.trade.power.plant[e - WORKS]); }
 static float leaves(const Lot *l, float dx, float dz) { const float c = cosf(l->turn), n = sinf(l->turn); return fminf((l->hx + 1.3f) / fmaxf(fabsf(dx * c + dz * n), 1e-4f), (l->hz + 1.3f) / fmaxf(fabsf(-dx * n + dz * c), 1e-4f)); } // metres from its middle to just outside its fence
 static void hook(const State *s, int e, float x, float z, float *hx, float *hy, float *hz) { // where the line is fixed to a building: the wall nearest to its last pole, or the box beside a plant
-    const Lot l = end_lot(s, e); if (e >= WORKS) { const int sun = s->world.trade.power.plant[e - WORKS].kind == SOLAR; local(l.turn, l.x, l.z, sun ? 14.6f : 6.4f, sun ? -9.8f : -4.2f, hx, hz); *hy = l.y + (sun ? 3.3f : 3.7f); return; }
+    const Lot l = end_lot(s, e); if (e == TOWN) { *hx = l.x; *hz = l.z; *hy = l.y + HANGS; return; } if (e >= WORKS) { const int sun = s->world.trade.power.plant[e - WORKS].kind == SOLAR; local(l.turn, l.x, l.z, sun ? 14.6f : 6.4f, sun ? -9.8f : -4.2f, hx, hz); *hy = l.y + (sun ? 3.3f : 3.7f); return; }
     const float c = cosf(l.turn), n = sinf(l.turn), dx = x - l.x, dz = z - l.z; const float lx = clampf(dx * c + dz * n, -19.1f, 19.1f), lz = clampf(-dx * n + dz * c, -15.6f, -.4f); local(l.turn, l.x, l.z, lx, lz, hx, hz); *hy = l.y + 6.4f;
 }
+static int lamp_at(const State *s, float x, float z) { if (high(s, x, z) < .8f || near_road(s, x, z, 6).d < .8f || quay_out(s, x, z) < 1) return 0; for (int k = 0; k < s->nblocks; k++) if (within(&s->blocks[k], x, z, .6f)) return 0; return 1; }
+void lay_lamps(State *s) { // where the poles along the town's streets stand: on one side, the other side where a street comes in, and joined to the nearest pole that has power already
+    Town *t = &s->town; s->nlamp = 0; if (t->nhome <= 0) return;
+    { const Way *a = &t->street[t->avenue].all; int e = 0; for (int i = 1; i + 1 < a->n; i++) if (hyp(a->x[i] - t->heart.x, a->z[i] - t->heart.z) < hyp(a->x[e] - t->heart.x, a->z[e] - t->heart.z)) e = i; const float dx = a->x[e + 1] - a->x[e], dz = a->z[e + 1] - a->z[e], l = fmaxf(hyp(dx, dz), .1f), off = a->hw + 1.5f; t->post = (Pt){t->heart.x - dz / l * off, t->heart.z + dx / l * off}; s->lamp[s->nlamp++] = (Lamp){t->post.x, high(s, t->post.x, t->post.z), t->post.z, atan2f(dz, dx), 0, -1}; } // the line comes in on the avenue, in the middle of town
+    for (int n = 0; n < t->nstreet; n++) { const int k = n ? n <= t->avenue ? n - 1 : n : t->avenue; const Way *a = &t->way[k]; float at = 9, run = 0; int last = -1; for (int e = 0; e + 1 < a->n; e++) { const float dx = a->x[e + 1] - a->x[e], dz = a->z[e + 1] - a->z[e], l = hyp(dx, dz); if (l < .1f) continue;
+        for (; at < run + l && s->nlamp < LAMPS; at += 5) { const float f = (at - run) / l, off = a->hw + 1.5f; int side = 1; float x = 0, z = 0; for (; side >= -1; side -= 2) { x = mixf(a->x[e], a->x[e + 1], f) - dz / l * off * (float)side; z = mixf(a->z[e], a->z[e + 1], f) + dx / l * off * (float)side; if (hyp(x - t->post.x, z - t->post.z) > 16 && lamp_at(s, x, z)) break; } if (side < -1) continue;
+            Lamp *q = &s->lamp[s->nlamp]; *q = (Lamp){x, high(s, x, z), z, atan2f(dz, dx), 0, last}; if (last < 0) { float near = 60; for (int i = 0; i < s->nlamp; i++) { const float d = hyp(s->lamp[i].x - x, s->lamp[i].z - z); if (d < near) near = d, q->to = i; } } else if (hyp(s->lamp[last].x - x, s->lamp[last].z - z) > 75) q->to = -1; last = s->nlamp++; at += 29; } run += l; } }
+    for (int i = 0; i < s->nlamp; i++) s->lamp[i].far = hyp(s->lamp[i].x - t->post.x, s->lamp[i].z - t->post.z);
+}
 void lay_cables(State *s) {
+    lay_lamps(s);
     static float cost[POSTS][ASIDE]; static int from[POSTS][ASIDE]; static Pt at[POSTS][ASIDE]; static float hy[POSTS][ASIDE]; static int near[400]; memset(s->cable, 0, sizeof s->cable);
     for (int i = 0; i < WIRES; i++) { const Wire *w = &s->world.trade.power.wire[i]; Cable *o = &s->cable[i]; if (!w->on) continue; const Lot a = end_lot(s, w->a), b = end_lot(s, w->b); float dx = b.x - a.x, dz = b.z - a.z; const float l = hyp(dx, dz); if (l < 1) continue; dx /= l; dz /= l;
         float out = leaves(&a, dx, dz), in = l - leaves(&b, -dx, -dz); int n = 1; if (in - out > 9) n = 2 + (int)((in - out) / 43); else out = in = (out + in) / 2; if (n > POSTS - 2) n = POSTS - 2;

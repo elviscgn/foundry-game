@@ -3,15 +3,16 @@
 #include "noise.h"
 #include <string.h>
 
-_Static_assert(ENDS == WORKS + PLANTS, "power.h counts the buildings too");
+_Static_assert(TOWN == WORKS + PLANTS, "power.h counts the buildings too");
 static const float KW[] = {0, 60, 160, 30, 100, 10}; // by the size of a building: small and big fishery, warehouse, mill, farm
 float power_wants(int size) { return size > 0 && size < (int)(sizeof KW / sizeof *KW) ? KW[size] : 0; }
 float power_need(const State *s, int k) { const Works *w = &s->world.play.works[k]; return !w->on || s->world.trade.power.own >> k & 1 ? 0 : power_wants(w->size); }
 int power_end(const State *s, int e, float *x, float *z) { // where an end stands. 0: there is nothing
-    if (e < 0 || e >= ENDS) return 0; if (e < WORKS) { const Works *w = &s->world.play.works[e]; *x = w->x; *z = w->z; return w->on; }
+    if (e < 0 || e >= ENDS) return 0; if (e < WORKS) { const Works *w = &s->world.play.works[e]; *x = w->x; *z = w->z; return w->on; } if (e == TOWN) { *x = s->town.post.x; *z = s->town.post.z; return s->town.nhome > 0; }
     const Plant *p = &s->world.trade.power.plant[e - WORKS]; *x = p->x; *z = p->z; return p->on;
 }
 static float gives(const State *s, int i) { const Plant *q = &s->world.trade.power.plant[i]; return !q->on || q->rise ? 0 : q->kind == SOLAR && s->world.play.storm < 0 ? PLANT_KW * CLOUDY : PLANT_KW; } // kilowatts, right now
+float power_town(const State *s) { return (float)s->town.homes * HOME_KW; } // kilowatts for light in every house
 static void join(uint8_t *g, int a, int b) { const uint8_t x = g[a], y = g[b]; if (x != y) for (int k = 0; k < ENDS; k++) if (g[k] == y) g[k] = x; }
 void power_supply(const State *s, Supply *o) {
     const Power *p = &s->world.trade.power; const Play *y = &s->world.play; memset(o, 0, sizeof *o); for (int i = 0; i < ENDS; i++) o->net[i] = o->plan[i] = (uint8_t)i;
@@ -20,8 +21,15 @@ void power_supply(const State *s, Supply *o) {
     for (int i = 0; i < PLANTS; i++) { const Plant *q = &p->plant[i]; if (!q->on) continue; o->coming[o->plan[WORKS + i]] += PLANT_KW; o->made[o->net[WORKS + i]] += gives(s, i); }
     for (int k = 0; k < WORKS; k++) { const float kw = power_need(s, k); o->wanted[o->plan[k]] += kw; if (!y->works[k].rise) o->need[o->net[k]] += kw * (y->works[k].raw > 0 || y->works[k].size == FARM ? 1 : RESTS); }
     for (int k = 0; k < ENDS; k++) { const float made = o->made[o->net[k]], need = o->need[o->net[k]]; o->all_coming += o->coming[k]; o->all_wanted += o->wanted[k]; o->share[k] = k < WORKS && power_need(s, k) <= 0 ? 1 : made <= 0 ? 0 : need <= made ? 1 : made / need; }
+    const float all = power_town(s); const int g = o->net[TOWN]; o->town = clampf(o->made[g] - o->need[g], 0, all); o->share[TOWN] = all > 0 ? o->town / all : 0;
 }
+float power_used(const State *s, const Supply *u, int net) { return fminf(fminf(u->wanted[net], u->coming[net]) + (u->plan[TOWN] == net ? power_town(s) : 0), u->coming[net]); } // kilowatts once everything works
 static float room(const Supply *u, int net) { return u->coming[net] - u->wanted[net]; } // what a net will have left over
+float power_light(const State *s, const Supply *u, int *a) { // the shortest line that brings the town light, from a net with some to spare. Metres, 0: there is none
+    float best = 1e9f, x, z, q, r; if (u->coming[u->plan[TOWN]] > 0 || !power_end(s, TOWN, &x, &z)) return 0;
+    for (int j = 0; j < TOWN; j++) { if (!power_end(s, j, &q, &r) || room(u, u->plan[j]) < power_town(s) * .3f) continue; const float d = hyp(q - x, r - z); if (d < best && d <= WIRE_MOST) best = d, *a = j; }
+    return best < 1e8f ? best : 0;
+}
 float power_link(const State *s, const Supply *u, int k, int *a, int *b) { // the shortest line that brings building k more power, from its own net to one that has some to give. Metres, 0: there is none
     float best = 1e9f; for (int i = 0; i < ENDS; i++) { float x, z; if (u->plan[i] != u->plan[k] || !power_end(s, i, &x, &z)) continue;
         for (int j = 0; j < ENDS; j++) { float q, r; if (u->plan[j] == u->plan[k] || !power_end(s, j, &q, &r) || u->coming[u->plan[j]] <= 0 || room(u, u->plan[j]) < fminf(power_need(s, k), 60) - .5f) continue; const float d = hyp(q - x, r - z); if (d < best && d <= WIRE_MOST) { best = d; *a = i; *b = j; } } }
@@ -51,13 +59,15 @@ void power_ready(State *s) { // a country from before there were lines keeps run
 }
 static double fuel_price(const State *s) { Seller q[3]; const int n = deals_sellers(s, G_FUEL, 100000, q); int64_t best = 0; for (int i = 0; i < n; i++) if (!q[i].risk && (!best || q[i].cost < best)) best = q[i].cost; return (double)best / 100000; } // cents for a kilo, brought to your harbour
 static float burns(const State *s, const Supply *u) { // kilowatts that come out of fuel right now: the sun gives first, generators make up the rest
-    float kw = 0; for (int g = 0; g < ENDS; g++) { float sun = 0; for (int i = 0; i < PLANTS; i++) if (s->world.trade.power.plant[i].kind == SOLAR && u->net[WORKS + i] == g) sun += gives(s, i); kw += fmaxf(fminf(u->need[g], u->made[g]) - sun, 0); } return kw;
+    float kw = 0; for (int g = 0; g < ENDS; g++) { float sun = 0; for (int i = 0; i < PLANTS; i++) if (s->world.trade.power.plant[i].kind == SOLAR && u->net[WORKS + i] == g) sun += gives(s, i); kw += fmaxf(fminf(u->need[g], u->made[g]) + (g == u->net[TOWN] ? u->town : 0) - sun, 0); } return kw;
 }
 double power_bill(const State *s, const Supply *u) { // cents for a day on which everything works
-    float kw = 0; for (int g = 0; g < ENDS; g++) { float sun = 0; for (int i = 0; i < PLANTS; i++) if (s->world.trade.power.plant[i].on && s->world.trade.power.plant[i].kind == SOLAR && u->plan[WORKS + i] == g) sun += PLANT_KW; kw += fmaxf(fminf(u->wanted[g], u->coming[g]) - sun, 0); } return (double)(kw * 24 * FUEL_KWH) * s->world.trade.power.fuel;
+    float kw = 0; for (int g = 0; g < ENDS; g++) { float sun = 0; for (int i = 0; i < PLANTS; i++) if (s->world.trade.power.plant[i].on && s->world.trade.power.plant[i].kind == SOLAR && u->plan[WORKS + i] == g) sun += PLANT_KW; kw += fmaxf(power_used(s, u, g) - sun, 0); } return (double)(kw * 24 * FUEL_KWH) * s->world.trade.power.fuel;
 }
 void power_hour(State *s, const Supply *u) {
-    Power *p = &s->world.trade.power; Play *y = &s->world.play; if (y->tick % DAY == 0 || p->fuel <= 0) p->fuel = (float)fuel_price(s); const float kg = burns(s, u) * FUEL_KWH; if (kg <= 0) return; const double c = (double)kg * p->fuel; p->burnt += (int32_t)kg; book(s, IMPORTS, G_FUEL, (double)kg, (double)play_spend(y, (int64_t)c)); play_makes(y, -c);
+    Power *p = &s->world.trade.power; Play *y = &s->world.play; if (y->tick % DAY == 0 || p->fuel <= 0) p->fuel = (float)fuel_price(s);
+    { const float t = u->share[TOWN]; if (t > 0 && !p->best) play_news(y, NEWS_LIGHT, 0); p->lit = t > p->lit ? fminf(p->lit + 1 / 36.f, t) : fmaxf(p->lit - 1 / 36.f, t); p->best = fmaxf(p->best, p->lit); if (u->town > 0) { const int64_t c = play_tax(y, (int64_t)(u->town * FUEL_KWH * SELLS_AT * p->fuel)); play_makes(y, (double)c); } }
+    const float kg = burns(s, u) * FUEL_KWH; if (kg <= 0) return; const double c = (double)kg * p->fuel; p->burnt += (int32_t)kg; book(s, IMPORTS, G_FUEL, (double)kg, (double)play_spend(y, (int64_t)c)); play_makes(y, -c);
 }
 void power_tick(State *s) {
     Power *p = &s->world.trade.power; Play *y = &s->world.play;
