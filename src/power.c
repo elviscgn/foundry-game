@@ -4,7 +4,7 @@
 #include <string.h>
 
 _Static_assert(TOWN == WORKS + PLANTS, "power.h counts the buildings too");
-static const float KW[] = {0, 60, 160, 30, 100, 10, 80}; // by the size of a building: small and big fishery, warehouse, mill, farm, cement works
+static const float KW[] = {0, 60, 160, 30, 100, 10, 80, 0, 120}; // by the size of a building: small and big fishery, warehouse, mill, farm, cement works
 float power_wants(int size) { return size > 0 && size < (int)(sizeof KW / sizeof *KW) ? KW[size] : 0; }
 float power_need(const State *s, int k) { const Works *w = &s->world.play.works[k]; return !w->on || s->world.trade.power.own >> k & 1 ? 0 : power_wants(w->size); }
 int power_end(const State *s, int e, float *x, float *z) { // where an end stands. 0: there is nothing

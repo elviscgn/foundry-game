@@ -37,7 +37,8 @@ Order pilot(Pilot *a, const State *s) {
     int64_t owed = 0; if (!a->fish) { const Order o = supply(s, &owed); if (o.what) return o; } c -= owed;
     for (int i = 0; i < DEALS; i++) if (deals_step(s, i) == STEP_STEEL) { c -= mill_takes(s); break; } // the mill comes first: they wait for their steel
     if (!s->world.trade.rail.on && c > 18000000) { int n = 0; for (int k = 0; k < WORKS; k++) n += p->works[k].on && p->works[k].linked; Pt q[1]; float m[1]; if (n > 3 && lay_stations(s, q, m, 1)) return (Order){.what = DO_RAIL, .x = q[0].x, .z = q[0].z}; }
-    { int k; if (play_kiln(p) < 0 && c > COST_KILN + 1500000 && deals_aim(s, &k) == AIM_KILN) { Pt q[8]; float r[8]; if (lay_spots(s, q, r)) return (Order){.what = DO_KILN, .x = q[0].x, .z = q[0].z}; } }
+    { int k; if (play_kiln(p) < 0 && c > COST_KILN + 1500000 && deals_aim(s, &k) == AIM_KILN) { Pt q[8]; float r[8]; if (lay_spots(s, q, r)) return (Order){.what = DO_KILN, .x = q[0].x, .z = q[0].z}; }
+      const int aim = deals_aim(s, &k); if ((aim == AIM_SCHOOL && c > COST_SCHOOL + 1000000) || (aim == AIM_FORGE && c > COST_FORGE + 2500000)) { Pt q[8]; float r[8]; if (aim == AIM_SCHOOL ? lay_schools(s, q, r) : lay_spots(s, q, r)) return (Order){.what = aim == AIM_SCHOOL ? DO_SCHOOL : DO_FORGE, .x = q[0].x, .z = q[0].z}; } }
     if (!p->ship.crane && (s->world.trade.done >= 4 || (works && big)) && c > COST_CRANE + 1500000) return (Order){.what = DO_CRANE};
     int starving = 0, crowded = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG && !p->works[k].rise) { starving += p->works[k].raw < 1000; crowded += play_room(&p->works[k]) < 5000; }
     if (works && boats < BOATS && starving && p->raw < 7000 && c > COST_BOAT + 200000) return (Order){.what = DO_BOAT};

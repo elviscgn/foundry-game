@@ -314,7 +314,7 @@ void lay_zone(State *s, int road) { // the plots along a street that was just la
 }
 static void gates(State *s);
 void lay_loops(State *s) {
-    for (int k = 0; k < WORKS; k++) { Works *w = &s->world.play.works[k]; Loop *o = &s->loop[k]; memset(o, 0, sizeof *o); w->linked = 0; if (!w->on || !search(s, w)) continue;
+    for (int k = 0; k < WORKS; k++) { Works *w = &s->world.play.works[k]; Loop *o = &s->loop[k]; memset(o, 0, sizeof *o); w->linked = w->on && w->size == SCHOOL; if (!w->on || w->linked || !search(s, w)) continue; // to school you walk
         w->linked = (uint8_t)lay_round(s, w, o); }
     gates(s);
 }
@@ -369,9 +369,13 @@ int lay_track(const State *s, float x, float z, float turn, Rail *out, float *me
             if (m < *metres) { *metres = m; why = SITE_OK; out->n = (uint32_t)n; memcpy(out->px, qx, (size_t)n * sizeof *qx); memcpy(out->pz, qz, (size_t)n * sizeof *qz); } break; } }
     out->x = x; out->z = z; out->turn = turn; return out->n ? SITE_OK : why;
 }
+int lay_schools(const State *s, Pt spot[8], float road[8]) { // room for a school as close to the middle of town as it gets
+    const Pt c = s->town.heart; float len[8] = {0}; int n = 0; for (int ring = 0; ring <= 26; ring++) { if (n == 8 && (float)ring * 20 > len[7]) break; for (int j = -ring; j <= ring; j++) for (int i = -ring; i <= ring; i += abs(j) == ring || !ring ? 1 : 2 * ring) { const float x = c.x + (float)i * 20, z = c.z + (float)j * 20, m = hyp(x - c.x, z - c.z); float turn; if ((n == 8 && m >= len[7]) || lay_site(s, x, z, &turn) != SITE_OK || zone_at(&s->world.play, x, z, NULL)) continue; int close = 0; for (int k = 0; k < n; k++) close |= hyp(spot[k].x - x, spot[k].z - z) < 55; if (close) continue;
+        int k = n < 8 ? n++ : 7; while (k > 0 && len[k - 1] > m) { len[k] = len[k - 1]; spot[k] = spot[k - 1]; k--; } len[k] = m; spot[k] = (Pt){x, z}; } } for (int k = 0; k < n; k++) road[k] = 0; return n;
+}
 int lay_stations(const State *s, Pt *spot, float *metres, int most) { // the best places for the station: close to as many buildings as it can be
     const Play *p = &s->world.play; const Yard *y = &s->town.port; enum { TRY = 10 }; Pt at[TRY]; float worth[TRY]; int n = 0, got = 0; static Rail r; if (s->world.trade.rail.on) return 0;
-    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || !w->linked) continue; for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++) { float x, z, turn; local(w->turn, w->x, w->z, (float)i * 28, (float)j * 21, &x, &z); const float off = hyp(x - y->x, z - y->z); if (off < 150) continue; float v = -off * .0022f; for (int q = 0; q < WORKS; q++) { const Works *o = &p->works[q]; const float d = hyp(o->x - x, o->z - z); if (o->on && o->linked && d < RAIL_NEAR - 4) v += 1 - d / RAIL_NEAR * .25f; }
+    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || !w->linked || w->size == SCHOOL) continue; for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++) { float x, z, turn; local(w->turn, w->x, w->z, (float)i * 28, (float)j * 21, &x, &z); const float off = hyp(x - y->x, z - y->z); if (off < 150) continue; float v = -off * .0022f; for (int q = 0; q < WORKS; q++) { const Works *o = &p->works[q]; const float d = hyp(o->x - x, o->z - z); if (o->on && o->linked && d < RAIL_NEAR - 4) v += 1 - d / RAIL_NEAR * .25f; }
         if (v <= 0 || (n == TRY && v <= worth[TRY - 1]) || lay_station(s, x, z, &turn) != SITE_OK) continue; int near = -1; for (int q = 0; q < n && near < 0; q++) if (hyp(at[q].x - x, at[q].z - z) < 45) near = q; if (near >= 0) { if (worth[near] >= v) continue; for (int q = near; q < n - 1; q++) at[q] = at[q + 1], worth[q] = worth[q + 1]; n--; }
         int q = n < TRY ? n++ : TRY - 1; while (q > 0 && worth[q - 1] < v) at[q] = at[q - 1], worth[q] = worth[q - 1], q--; at[q] = (Pt){x, z}; worth[q] = v; } }
     for (int i = 0; i < n && got < most; i++) { float turn, m; if (lay_station(s, at[i].x, at[i].z, &turn) == SITE_OK && lay_track(s, at[i].x, at[i].z, turn, &r, &m) == SITE_OK) spot[got] = at[i], metres[got++] = m; } return got;
