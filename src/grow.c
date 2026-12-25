@@ -6,7 +6,7 @@
 #include <string.h>
 
 static int logged(const Food *f) { int n = 0; for (int i = 0; i < HOMES / 32; i++) n += __builtin_popcount(f->stands[i]); return n; }
-static void note(State *s, int i) { Food *f = &s->world.food; const int n = logged(f); f->order[n] = (uint16_t)i; f->after[n] = (uint16_t)(s->world.play.nlaid + (uint32_t)power_plants(s)); f->stands[i / 32] |= 1u << (i & 31); }
+static void note(State *s, int i) { Food *f = &s->world.food; const int n = logged(f); f->order[n] = (uint16_t)i; f->after[n] = (uint16_t)(s->world.play.nlaid + (uint32_t)power_plants(s) + s->world.trade.rail.on); f->stands[i / 32] |= 1u << (i & 31); }
 static void count(State *s) { // how many houses and people there are, and what each house has become: the older ones are built bigger as more come after them
     Town *t = &s->town; const Food *f = &s->world.food; const uint32_t now = s->world.play.tick; t->stood = 0; for (int i = 0; i < t->nhome; i++) t->stood += t->home[i].is; t->homes = HOME_PEOPLE + (f->grown > 1 ? f->grown - 1 : 0) * HOUSEHOLD;
     for (int i = 0, n = 0; i < t->nhome; i++) { Home *h = &t->home[i]; if (!h->is) continue; const float best = s->world.trade.power.best, after = (float)(t->stood - ++n) * (1 + best) + 45 * best, j = rnd(i, 7, 977); const uint8_t kind = after > 170 + 120 * j && h->far < 190 ? 3 : after > 50 + 90 * j ? 2 : 1; if (kind != h->kind) { h->was = h->kind; h->kind = kind; if (h->was) h->born = now; } }

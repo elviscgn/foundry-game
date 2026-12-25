@@ -36,6 +36,7 @@ Order pilot(Pilot *a, const State *s) {
     for (int k = 0; k < WORKS; k++) if (p->works[k].on && !p->works[k].linked && c > 700000) { const Yard *y = &s->town.port; return (Order){.what = DO_ROAD, .who = (uint32_t)k, .x = y->x - y->ox * 53 - y->ax * 8, .z = y->z - y->oz * 53 - y->az * 8}; }
     int64_t owed = 0; if (!a->fish) { const Order o = supply(s, &owed); if (o.what) return o; } c -= owed;
     for (int i = 0; i < DEALS; i++) if (deals_step(s, i) == STEP_STEEL) { c -= mill_takes(s); break; } // the mill comes first: they wait for their steel
+    if (!s->world.trade.rail.on && c > 18000000) { int n = 0; for (int k = 0; k < WORKS; k++) n += p->works[k].on && p->works[k].linked; Pt q[1]; float m[1]; if (n > 3 && lay_stations(s, q, m, 1)) return (Order){.what = DO_RAIL, .x = q[0].x, .z = q[0].z}; }
     if (!p->ship.crane && (s->world.trade.done >= 4 || (works && big)) && c > COST_CRANE + 1500000) return (Order){.what = DO_CRANE};
     int starving = 0, crowded = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG && !p->works[k].rise) { starving += p->works[k].raw < 1000; crowded += play_room(&p->works[k]) < 5000; }
     if (works && boats < BOATS && starving && p->raw < 7000 && c > COST_BOAT + 200000) return (Order){.what = DO_BOAT};

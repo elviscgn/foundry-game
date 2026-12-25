@@ -2,6 +2,7 @@
 #pragma once
 #include <stdint.h>
 #include "power.h"
+#include "rail.h"
 #define OFFERS 3        // on the table at a time
 #define DEALS 4         // you can run at once
 #define CARGOES 12      // on their way to you
@@ -18,6 +19,7 @@ typedef struct {
     int32_t stock[16]; double worth[16], in_mill, hang;    // what lies at the harbour, by good, and what you paid for it. in_mill, hang: the same for what is in the mill or on the rope
     int64_t bought[16], used[16], sunk[16], sent[16], made, earned, profit; Deal last; // counted for ever. last: the one that ended last, for the news
     Power power; // electricity was added later: it sits here because there was room
-    uint8_t spare[4096 - sizeof(Power)];
+    Rail rail; // and so did the railway
+    uint8_t spare[4096 - sizeof(Power) - sizeof(Rail)];
 } Trade;
 typedef struct { uint8_t who, risk; int32_t kg; int64_t cost; uint32_t ticks; } Seller; // risk: it is at war, and one ship in three is sunk

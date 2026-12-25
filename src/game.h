@@ -143,7 +143,7 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, I_STORE, I_ORDERS, I_STEEL, I_ORE, I_FUEL, I_COTTON, I_CEMENT, I_COPPER, I_MILL, I_FARM, I_POWER, I_GENERATOR, I_SOLAR, I_LINE, I_TRADE, ICONS, LAYERS = 5 };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, I_STORE, I_ORDERS, I_STEEL, I_ORE, I_FUEL, I_COTTON, I_CEMENT, I_COPPER, I_MILL, I_FARM, I_POWER, I_GENERATOR, I_SOLAR, I_LINE, I_TRADE, I_TRAIN, ICONS, LAYERS = 5 };
 enum { STYLE_BRIGHT, STYLE_TOYS, STYLE_SOLID, STYLE_PAINTED }; // how the icons look, see icon() in pen.h
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
@@ -155,7 +155,7 @@ enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, K
 enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16, HOT_SIGN = 32, HOT_PAINT = 64 /* a press on the land paints instead of moving it */ }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still, and what you can click is a sign on the land: a press there can still become a drag
 typedef struct { Order order; uint32_t n; int hot, drop, globe, north, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
 enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_RANK, TOOL_ORDERS, TOOL_TRADE, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
-enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_BIGGER, PLAN_STORE, PLAN_MILL, PLAN_FARM, PLAN_GENERATOR, PLAN_SOLAR, PLAN_LINE, PLAN_ZONE };
+enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_BIGGER, PLAN_STORE, PLAN_MILL, PLAN_FARM, PLAN_GENERATOR, PLAN_SOLAR, PLAN_LINE, PLAN_ZONE, PLAN_RAIL };
 enum { INDUSTRY, ENERGY, LOGISTICS, DRAWERS }; // the parts of the Build menu // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
 enum { LET_GO, PRESSED, TURNING, GLIDING, NORTHWARD }; // what a press on the land has become
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
@@ -182,7 +182,7 @@ typedef struct {
     uint16_t brick[BY][BX][BX];                // 0: untouched
     uint8_t dirty[BX][BX];                     // 8 m columns to redraw
     Chip chips[48]; uint32_t nextchip, note, note_at;
-    Loop loop[WORKS]; Field field[PLOTS]; Cable cable[WIRES]; Lamp lamp[LAMPS]; int nlamp, rising; uint32_t follow; /* the boat the camera goes along with, from 1. 0: none */ Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
+    Track track; Loop loop[WORKS]; Field field[PLOTS]; Cable cable[WIRES]; Lamp lamp[LAMPS]; int nlamp, rising; uint32_t follow; /* the boat the camera goes along with, from 1. 0: none */ Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
 } State;
 #define SAVED offsetof(State, world.dig) // plus the bricks in use
 
@@ -232,6 +232,7 @@ int lay_farmland(const State *, Pt spot[8], float road[8]);
 int lay_spots(const State *, Pt spot[8], float road[8]);
 int lay_reach(const State *, float x, float z, float turn, float *metres);
 int lay_plot(const State *, int kind, float x, float z, float *turn); void lay_plant(State *, int plant, int new_), lay_cables(State *), lay_lamps(State *);
+int lay_station(const State *, float x, float z, float *turn), lay_track(const State *, float x, float z, float turn, Rail *, float *metres), lay_stations(const State *, Pt *spot, float *metres, int most); int32_t play_keeps(const State *); void play_harvest(State *, int32_t kg), lay_rail(State *, int new_), rail_tick(State *), rail_point(const Track *, float at, float *x, float *y, float *z), rail_ends(const Rail *, float *x, float *z); int rail_serves(const State *, int k); int32_t rail_load(const Rail *, int raw); // rail.c and lay.c
 int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);
 void books_day(State *), book(State *, int way, int good, double kg, double cents); float books_a_day(const State *, int country, int way, float usd[BOOK_GOODS], float kg[BOOK_GOODS]); // books.c
 int64_t play_earn(Play *, int64_t), play_tax(Play *, int64_t), play_spend(Play *, int64_t); int play_afford(Play *, int64_t); void play_makes(Play *, double);

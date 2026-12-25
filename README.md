@@ -24,6 +24,12 @@ It's one map. No loading, no separate world screen.
 | **Blueprint** | **Flat map** |
 | <img src="docs/blueprint.jpg" alt="The Earth drawn as a blueprint"> | <img src="docs/flat.jpg" alt="The whole world as a flat map"> |
 
+## Build a railway
+
+<img src="docs/train.jpg" alt="A steam train with five wagons on its way from the port to the steel mills" width="100%">
+
+Pick a spot next to your factories and the track finds its own way to the port. One train carries as much as 50 trucks.
+
 ## See who buys what
 
 <img src="docs/books.jpg" alt="The trade page: imports flow in from the left, exports flow out to the right, and all 48 flags" width="100%">
@@ -73,7 +79,7 @@ That puts **Foundry** in the Applications folder of your home folder. Click it l
 | With a mouse: wheel, right-drag | Zoom, move |
 | Tab | Drop in where the cursor points, and back up again |
 | M | The Earth: 1 Earth, 2 Countries, 3 Minerals, 4 Blueprint, 5 Flat map. M again goes home |
-| B | Build: fisheries, a wheat farm, a steel mill, an industrial zone, power, roads, boats, a crane. New things turn up as you grow (Zanzibar) |
+| B | Build: fisheries, a wheat farm, a steel mill, an industrial zone, power, roads, boats, a crane, a railway. New things turn up as you grow (Zanzibar) |
 | O | Orders from other countries (Zanzibar) |
 | P, F | Stop the days, or make them go 2 or 4 times faster |
 | 1 | Survey: see the ore underground |
