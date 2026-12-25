@@ -126,6 +126,7 @@ int globe_tick(State *s, const Input *in, uint32_t pressed) { // 1 while the isl
     if (pressed & K_GLOBE) g->on ^= 1, g->pull = 0;
     for (int i = 0; i < VIEWS && g->on; i++) if (pressed & K_SHOW << i) globe_show(s, i);
     if (g->on && pressed & K_SHOW << VIEWS) globe_flat(s, !g->flat);
+    if (g->on && pressed & K_NORTH) g->goal.turn = roundf(g->goal.turn / 6.2831853f) * 6.2831853f, g->goal.tilt = 0;
     if (!g->on && g->mix <= 0) { const int edge = c->mode == CAM_ABOVE && in->zoom < 0 && c->goal.dist >= cam_farthest(s) * .999f; g->pull = edge ? g->pull - in->zoom : fmaxf(g->pull - .3f * dt, 0); if (g->pull > .45f) g->on = 1, g->pull = 0; }
     g->mix_prev = g->mix; const float to = g->mix + (g->on ? dt : -dt) / GLOBE_TIME; if (g->mix < .5f && to >= .5f) { g->now = g->prev = home_pose(.22f); g->goal = home_pose(2.2f); g->trip = 0; } g->mix = clampf(to, 0, 1);
     wealth(s, .01f); g->u.wave = fminf(g->u.wave + dt * (.6f + 2.6f * g->u.wave), 4); g->opened_prev = g->opened; g->opened = clampf(g->opened + (g->flat ? dt : -dt) / 1.4f, 0, 1); if (!g->on && g->flat) globe_flat(s, 0);

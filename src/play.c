@@ -21,7 +21,8 @@ void play_makes(Play *p, double cents) { makes(p, cents); }
 int64_t play_earn(Play *p, int64_t c) { return earn(p, &p->abroad, c); }
 int64_t play_spend(Play *p, int64_t c) { return spend(p, &p->abroad, c); }
 int play_afford(Play *p, int64_t c) { return afford(p, c); }
-void play_pay(Play *p, int64_t c) { spend(p, &p->pocket, c / 2); spend(p, &p->abroad, c - c / 2); }
+void play_pay(Play *p, int64_t c) { const int64_t was = p->today[1]; spend(p, &p->pocket, c / 2); spend(p, &p->abroad, c - c / 2); p->today[1] = was; } // what you build is no daily cost: the treasury tells how the country itself is doing
+static void ship_in(Play *p, int64_t c) { const int64_t was = p->today[1]; spend(p, &p->abroad, c); p->today[1] = was; } // the same for what comes ready-made from abroad
 float play_gdp(const State *s) { // dollars a year for each person
     const Play *p = &s->world.play; const float people = (float)s->town.homes; if (people < 1) return 0;
     return (24.f * CLOVES + people * PEOPLE_EAT / 3 * (float)p->fish_price + COST_COUNTRY + fmaxf(p->makes, 0)) * 3.65f / people; // the people's own work, the schools and nurses, and yours
@@ -212,8 +213,8 @@ static void obey(State *s, const Order *o) {
     case DO_SEND: if (p->boat[0].on && p->boat[0].doing == IDLE) p->boat[0].doing = READY, p->boat[0].wait = 0; break;
     case DO_SEEN: s->world.trade.seen = p->tick; break; // the page with orders came up by itself
     case DO_SHORT: afford(p, o->who); break; // you clicked something you can't pay: say how much is missing
-    case DO_CRANE: if (p->ship.crane || !afford(p, COST_CRANE)) return; spend(p, &p->abroad, COST_CRANE); p->ship.crane = 9; if (p->nlaid < sizeof p->laid) p->laid[p->nlaid++] = CRANE_LAID; lay_crane(s); break;
-    case DO_BOAT: for (int k = 0; k < BOATS; k++) if (!p->boat[k].on) { if (!afford(p, COST_BOAT)) return; spend(p, &p->abroad, COST_BOAT); Boat *b = &p->boat[k]; *b = (Boat){.on = 1, .doing = HOMEWARD, .fresh = 1}; news(p, NEWS_BOAT, k + 1); quay_at(s, BERTH[k] * 1.6f, -420, &b->x, &b->z); b->turn = atan2f(-s->town.port.oz, -s->town.port.ox); b->speed = 14; return; } news(p, NEWS_FULL, 0); break; // it comes in from the sea
+    case DO_CRANE: if (p->ship.crane || !afford(p, COST_CRANE)) return; ship_in(p, COST_CRANE); p->ship.crane = 9; if (p->nlaid < sizeof p->laid) p->laid[p->nlaid++] = CRANE_LAID; lay_crane(s); break;
+    case DO_BOAT: for (int k = 0; k < BOATS; k++) if (!p->boat[k].on) { if (!afford(p, COST_BOAT)) return; ship_in(p, COST_BOAT); Boat *b = &p->boat[k]; *b = (Boat){.on = 1, .doing = HOMEWARD, .fresh = 1}; news(p, NEWS_BOAT, k + 1); quay_at(s, BERTH[k] * 1.6f, -420, &b->x, &b->z); b->turn = atan2f(-s->town.port.oz, -s->town.port.ox); b->speed = 14; return; } news(p, NEWS_FULL, 0); break; // it comes in from the sea
     case DO_STORE: case DO_CANNERY: case DO_MILL: case DO_FARM: { const int farm = o->what == DO_FARM, store = o->what == DO_STORE, mill = o->what == DO_MILL; const int64_t cost = farm ? COST_FARM : mill ? COST_MILL : store ? COST_STORE : COST_CANNERY; int k = 0; while (k < WORKS && p->works[k].on) k++; if (k == WORKS || (store && play_store(p) >= 0) || (farm && play_farm(p) >= 0) || (mill && play_mill(p) >= 0) || lay_site(s, o->x, o->z, &turn) != SITE_OK || !afford(p, cost)) return; play_pay(p, cost); // half goes to the builders
         Works *w = &p->works[k]; *w = (Works){.on = 1, .size = farm ? FARM : mill ? MILL : store ? STORE : SMALL, .x = o->x, .z = o->z, .turn = turn, .rise = 8 * 120}; float y = 0; int n = 0; for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { const float c = cosf(turn), q = sinf(turn), lx = i * 11.f, lz = j * 8.5f; y += ground_at(s, o->x + lx * c - lz * q, o->z + lx * q + lz * c); n++; } w->y = fmaxf(y / n, 1.9f);
         p->laid[p->nlaid++] = (uint8_t)k; lay_works(s, k); lay_cables(s); lorry(p, k); break; }

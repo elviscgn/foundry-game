@@ -42,7 +42,7 @@ typedef struct {
     Boat boat[BOATS]; Shoal shoal[SHOALS]; Works works[WORKS]; Lorry lorry[LORRIES]; Ship ship; uint32_t nroad, nlaid; uint8_t laid[ROADS + WORKS]; // the order things were built in: works, CRANE_LAID, 100 + the number of a road
     // Counted for ever, for the tests and the aims. Fish and wheat never appear or vanish without a line here.
     int64_t landed, eaten, rotted, canned, tinned, shipped, bought, baked, caught_small, sold;
-    int64_t today[2], day[2]; // money in and out: today so far, and the last whole day
+    int64_t today[2], day[2]; // money in and out, without what you build: today so far, and the last whole day
     Road road[ROADS];
 } Play;
 

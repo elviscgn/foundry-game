@@ -90,6 +90,7 @@ void atlas(void *pen) {
     for (int i = 0; i < VIEWS; i++) if (view_button(p, i, x0 + step * (1.25f + (float)i), y, ART[i], NAME[i], KEY[i], g->view == (uint32_t)i)) p->d->show = 1 + i;
     if (view_button(p, 4, x0 + step * 5.5f, y, I_MAP, "Flat map", "5", (int)g->flat)) p->d->show = 1 + VIEWS; if (w->made && view_button(p, 6, x0 + step * last, y, I_RANK, "Ranking", "R", 0)) u->tool = TOOL_RANK;
     if (f->key >= KEY_SURVEY && f->key <= KEY_WORLDS) p->d->show = 1 + f->key - KEY_SURVEY; if (f->key == KEY_4) p->d->show = 1 + VIEW_CHART; if (f->key == KEY_5) p->d->show = 1 + VIEWS;
+    { const float a = p->a; p->a *= 1 - u->nation_in; compass(p, W - 58 * k, y, g->now.turn); p->a = a; }
     legend(p, ease(&u->legend, g->view == VIEW_ORE, 8, f->dt)); page(p); wars(p); trade(p); home_name(p); names(p);
     // Point at a country and it rises; click it for its page.
     if (g->hover < COUNTRIES && !(p->d->hot & HOT_HAND)) { p->d->hot |= HOT_POINT; const float n = u->warm[W_NATION + g->hover]; if (n < .5f && g->hover) { const float w = wide(p, F_BIG, 18, COUNTRY[g->hover].name) / 2; say(p, F_BIG, 18, clampf(f->x, w + 10 * k, W - w - 10 * k), f->y - 20 * k, MIDDLE, WHITE, 1 - 2 * n, "%s", COUNTRY[g->hover].name); }

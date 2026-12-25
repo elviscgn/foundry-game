@@ -27,6 +27,18 @@ static void find(Pen *p, int size, int plant) { // the good places for it. Looke
 static int drawer_of(uint32_t plan) { return plan >= PLAN_GENERATOR ? ENERGY : plan == PLAN_ROAD || plan == PLAN_STORE ? LOGISTICS : INDUSTRY; }
 static void open_drawer(Pen *p, uint32_t which) { p->u->tool = TOOL_BUILD; p->u->plan = PLAN_NONE; if (p->u->drawer != which) p->u->drawer = which, p->u->cards = 0; }
 void desk_plan(void *pen, uint32_t what) { Pen *p = pen; open_drawer(p, (uint32_t)drawer_of(what)); plan(p, what); find(p, placing(p->u), making(p->u)); if (p->u->spots > 0) look_at(p, p->u->spot[0].x, p->u->spot[0].z, 260); }
+void desk_village(void *pen, int v) { // the name of a village, what it lacks, and a click that does something about it
+    Pen *p = pen; const State *s = p->s; const Play *c = &s->world.play; const Food *f = &s->world.food; const float x = s->town.village[v].x, z = s->town.village[v].z; const int at = play_store(c); const Works *w = at < 0 ? NULL : &c->works[at]; int boats = 0; for (int i = 0; i < BOATS; i++) boats += c->boat[i].on;
+    enum { FLY, BUILD_IT, TOO_DEAR, ROAD_TO_IT, MORE_BOATS } does = FLY; char m[32], more[64] = "Fish is coming"; // a van is on its way, or leaves with the next fish
+    if (f->stock[v] > 0) snprintf(more, sizeof more, "Has fish"); else if (f->van[v].doing == TO_VILLAGE || f->van[v].doing == AT_VILLAGE) ;
+    else if (!w && !c->sold && play_aim(s) != AIM_STORE) snprintf(more, sizeof more, "Bread, but no fish yet"); // first things first: a sign you can't do anything about stays calm
+    else if (!w) { if (c->cash >= COST_STORE) does = BUILD_IT, snprintf(more, sizeof more, "Hungry: build a warehouse"); else does = TOO_DEAR, snprintf(more, sizeof more, "Hungry: a warehouse costs %s", dollars(m, COST_STORE)); }
+    else if (w->rise) snprintf(more, sizeof more, "Fish comes once the warehouse is up"); else if (!w->linked) does = ROAD_TO_IT, snprintf(more, sizeof more, "Hungry: the warehouse needs a road");
+    else if (c->strike) snprintf(more, sizeof more, "Hungry: the drivers are on strike"); else if (boats * (float)BOAT_A_DAY < FISH_A_DAY(s->town.homes)) does = MORE_BOATS, snprintf(more, sizeof more, "Hungry: you need more boats");
+    const float *e = p->v->eye, y = ground_at(s, x, z); const int far = hyp(hyp(e[0] - x, e[2] - z), e[1] - y) > 1000, red = !strncmp(more, "Hungry", 6), calm = !strncmp(more, "Bread", 5); if (far && red) more[6] = 0; // from far away one word is enough, and a click brings you closer
+    if (label(p, W_VILLAGE + v * 3, x, y + 7, z, 190, red ? RED : WHITE, I_NONE, HOME_VILLAGE[v].name, c->made && !(far && calm) ? more : NULL, 0, 1) <= 0 || !p->f->click || !does || far) return;
+    p->d->go[2] = 0; if (does == BUILD_IT) desk_plan(p, PLAN_STORE); else if (does == TOO_DEAR) order(p, DO_SHORT, COST_STORE, 0, 0, 0, 0); else if (does == ROAD_TO_IT) p->u->tool = TOOL_NONE, look_at(p, w->x, w->z, 230); else open_drawer(p, INDUSTRY);
+}
 static int unlit(const State *s, Supply *g, int *lack) { power_supply(s, g); return power_first(s, g, lack); } // the building that waits for power, and why
 static void to_power(Pen *p) { Supply g; int lack; const int k = unlit(p->s, &g, &lack); if (lack == LACK_LINE) { const Works *w = &p->s->world.play.works[k]; p->u->tool = TOOL_NONE; look_at(p, w->x, w->z, 210); } else open_drawer(p, ENERGY); } // the sign that connects it, or the plants to choose from
 void desk_step(void *pen, int i) { // what this order needs next, or where to watch it

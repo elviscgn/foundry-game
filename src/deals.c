@@ -142,7 +142,7 @@ int deals_aim(const State *s, int *which) { // one thing at a time: orders first
     const Trade *t = &s->world.trade; const Play *p = &s->world.play; const int own = play_aim(s), power = own == AIM_POWER || own == AIM_MORE; *which = -1; if (!deals_open(s)) return own; int64_t due = INT64_MAX; int aim = -1;
     for (int i = 0; i < DEALS; i++) { const int k = deals_step(s, i); if (k <= STEP_WAIT || t->deal[i].until >= due) continue; due = t->deal[i].until; *which = i; aim = k == STEP_FISHERY ? AIM_FISHERY : k == STEP_ROAD ? AIM_ROAD : k == STEP_POWER ? (own == AIM_LINE || own == AIM_MORE ? own : AIM_POWER) : k == STEP_STEEL ? AIM_MILL : AIM_BUY; }
     if (aim >= 0) return aim; int any = 0; for (int k = 0; k < OFFERS; k++) any |= t->offer[k].on; const int64_t c = p->cash;
-    if (own == AIM_ROAD || own == AIM_LINE || (power && c >= COST_GENERATOR) || (deals_running(t) && ((own == AIM_STORE && c >= COST_STORE) || (own == AIM_FARM && c >= COST_FARM)))) return own; // what stands still comes first
+    if (own == AIM_ROAD || own == AIM_LINE || (power && c >= COST_GENERATOR) || (own == AIM_STORE && c >= COST_STORE) || (deals_running(t) && own == AIM_FARM && c >= COST_FARM)) return own; // what stands still comes first, and people without fish come before any customer
     return any && deals_running(t) < deals_most(t) ? AIM_ORDER : own;
 }
 int deals_call(const State *s) { // nothing runs and somebody waits for you: then the orders come to you, and not again for six days if you say no

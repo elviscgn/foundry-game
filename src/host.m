@@ -303,10 +303,14 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (void)setFrameSize:(NSSize)s { [super setFrameSize:s]; layer.contentsScale = 2; layer.drawableSize = CGSizeMake(fmax(16, s.width * 2), fmax(16, s.height * 2)); }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { return driving; } // the test's clicks count even while you work in another window
 - (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; if (driving) return; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
-- (void)mouseDown:(NSEvent *)e { [self at:e]; if (still()) { down_x = cur_x; down_y = cur_y; pressed = 1; return; } down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & (HOT_HAND | HOT_COVER))) keys |= K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
-- (void)mouseUp:(NSEvent *)e { [self at:e]; if ((above() || still()) && pressed && hypotf(cur_x - down_x, cur_y - down_y) < .014f) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB); } // a click is a press that did not become a drag
-- (void)rightMouseDragged:(NSEvent *)e { [self at:e]; if (above()) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
-- (void)otherMouseDragged:(NSEvent *)e { [self rightMouseDragged:e]; }
+static int dragged; // this press has moved: it is no click any more, also when it ends where it began
+static void slipped(void) { dragged |= hypotf(cur_x - down_x, cur_y - down_y) >= PRESS_SLIP; }
+- (void)mouseDown:(NSEvent *)e { [self at:e]; dragged = 0; if (still()) { down_x = cur_x; down_y = cur_y; pressed = 1; return; } down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & HOT_COVER) && (!(did.hot & HOT_HAND) || did.hot & HOT_SIGN) && !(st->globe.on && e.modifierFlags & NSEventModifierFlagControl)) keys |= e.modifierFlags & NSEventModifierFlagShift ? K_GRAB | K_SLIDE : K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
+- (void)mouseUp:(NSEvent *)e { [self at:e]; slipped(); if ((above() || still()) && pressed && !dragged) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB | K_SLIDE); } // a click is a press that did not become a drag
+- (void)rightMouseDown:(NSEvent *)e { [self at:e]; down_x = cur_x; down_y = cur_y; dragged = 0; if (above() && !still() && !st->globe.on && !(did.hot & HOT_COVER)) keys |= K_GRAB | K_SLIDE; } // with a mouse the other button moves the island
+- (void)rightMouseUp:(NSEvent *)e { keys &= ~(K_GRAB | K_SLIDE); }
+- (void)rightMouseDragged:(NSEvent *)e { [self at:e]; slipped(); if (above() && st->globe.on) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
+- (void)otherMouseDragged:(NSEvent *)e { [self at:e]; if (above()) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
 - (void)scrollWheel:(NSEvent *)e { // two fingers move the land, with Option they tilt and turn. A mouse wheel zooms
     if (!above()) return; if (!e.hasPreciseScrollingDeltas) { zoom_in += e.scrollingDeltaY * .12f; return; }
     static int tilting; const int gliding = e.momentumPhase != NSEventPhaseNone; if (!gliding && (e.phase == NSEventPhaseBegan || e.phase == NSEventPhaseMayBegin || e.phase == NSEventPhaseNone)) tilting = (e.modifierFlags & NSEventModifierFlagOption) != 0;
@@ -319,7 +323,7 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (void)smartMagnifyWithEvent:(NSEvent *)e { if (above()) { [self at:e]; const float d = st->globe.on ? st->globe.goal.dist * 130 : st->world.cam.goal.dist; zoom_in += d > 90 ? fminf(fmaxf(logf(d / 60), .7f), 1.6f) : -1.6f; } } // a double tap with two fingers: closer, or back out
 - (void)at:(NSEvent *)e { NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; NSSize z = self.bounds.size; cur_y = p.y / z.height * 2 - 1; cur_x = (p.x / z.width * 2 - 1) * z.width / z.height; }
 - (void)mouseMoved:(NSEvent *)e { if (above() || still()) [self at:e]; else if (captured) { look_x += e.deltaX * .0022f; look_y -= e.deltaY * .0022f; } }
-- (void)mouseDragged:(NSEvent *)e { [self mouseMoved:e]; }
+- (void)mouseDragged:(NSEvent *)e { if (pressed && above() && st->globe.on && e.modifierFlags & NSEventModifierFlagControl) [self rightMouseDragged:e]; else [self mouseMoved:e], slipped(); } // Control turns the Earth, a plain press spins it
 static uint32_t bit(unsigned short c) { switch (c) { case 13: case 126: return K_FWD; case 1: case 125: return K_BACK; case 0: case 123: return K_LEFT; case 2: case 124: return K_RIGHT; case 49: return K_JUMP; case 5: return K_ADMIN; case 12: return K_TURNL; case 14: return K_TURNR; case 48: return K_SWAP; } return 0; }
 - (void)keyDown:(NSEvent *)e {
     const int page = did.hot & HOT_COVER; int k = 0;
@@ -366,7 +370,7 @@ static id awake; // keeps macOS from slowing down the hidden test
     int was = above(); const int page = did.hot & HOT_COVER; if (page) look_x = look_y = zoom_in = slide[0] = slide[1] = 0;
     while (acc >= 1.0 / TICK_HZ) { Input in = {(page ? 0 : keys) | tap, look_x, look_y, zoom_in, cur_x, cur_y, {fly_to[0], fly_to[1], fly_to[2]}, order, {slide[0] * .35f, slide[1] * .35f}}; order = (Order){0}; for (int q = 0; q < 2; q++) slide[q] = fabsf(slide[q]) < 1e-4f ? 0 : slide[q] * .65f; /* spread over a few ticks, as fingers and frames don't keep the same time */ look_x = look_y = zoom_in = fly_to[2] = 0; tap = 0; game->tick(st, &in); if (rec) fwrite(&in, sizeof in, 1, rec); acc -= 1.0 / TICK_HZ; }
     if (above() != was) { [view capture:was]; look_x = look_y = zoom_in = slide[0] = slide[1] = 0; }
-    face.w = z.width; face.h = z.height; face.x = (cur_x * z.height / z.width + 1) / 2 * z.width; face.y = (1 - cur_y) / 2 * z.height; face.dt = fmin(dt, .1); face.away = !captured;
+    face.w = z.width; face.h = z.height; face.x = (cur_x * z.height / z.width + 1) / 2 * z.width; face.y = (1 - cur_y) / 2 * z.height; if (keys & K_GRAB && dragged && !st->ui.plan) face.x = face.y = -99; /* nothing lights up under a hand that turns the land */ face.dt = fmin(dt, .1); face.away = !captured;
     const int bad = building || strstr(status, "ERROR") || strstr(status, "NEEDED") || strstr(status, "COULD NOT"); face.debug = numbers ? debug : bad ? status : "";
     dispatch_semaphore_wait(inflight, DISPATCH_TIME_FOREVER); sync_world((float)(acc * TICK_HZ));
     @autoreleasepool {
@@ -376,7 +380,7 @@ static id awake; // keeps macOS from slowing down the hidden test
         double c0 = now(); id<MTLCommandBuffer> cb = render(d ? d.texture : spare, acc * TICK_HZ, fmod(t, 3600), d);
         [cb addCompletedHandler:^(id<MTLCommandBuffer> b) { gpu_ms = gpu_ms * .9 + (b.GPUEndTime - b.GPUStartTime) * 1e2; dispatch_semaphore_signal(inflight); }]; [cb commit]; cpu_sum += now() - c0;
     }
-    face.click = face.key = 0; if (did.order.what) order = did.order; if (did.drop) tap |= K_SWAP; if (did.globe) tap |= K_GLOBE; if (did.show) tap |= K_SHOW << (did.show - 1); if (did.go[2] > 0) memcpy(fly_to, did.go, sizeof fly_to);
+    face.click = face.key = 0; if (did.order.what) order = did.order; if (did.drop) tap |= K_SWAP; if (did.globe) tap |= K_GLOBE; if (did.north) tap |= K_NORTH; if (did.show) tap |= K_SHOW << (did.show - 1); if (did.go[2] > 0) memcpy(fly_to, did.go, sizeof fly_to);
     if (!captured) { static int shape = -1; int s = did.hot & (HOT_HAND | HOT_POINT) && !(keys & K_GRAB) ? 1 : did.hot & HOT_AIM ? 2 : keys & K_GRAB ? 3 : 0; if (s != shape) { shape = s; [s == 1 ? NSCursor.pointingHandCursor : s == 2 ? NSCursor.crosshairCursor : s == 3 ? NSCursor.closedHandCursor : NSCursor.arrowCursor set]; } }
     if (did.quit) { [NSApp terminate:nil]; return; } if (did.full && !driving) [win toggleFullScreen:nil];
     if (did.fresh) { fresh(); face.front = 0; face.fade = 1; last_t = stat_t = now(); acc = 0; return; }
@@ -444,9 +448,9 @@ static id awake; // keeps macOS from slowing down the hidden test
     switch (step++) {
         case 0: EXPECT(u->tool == TOOL_NONE, "Resume closes it"); a = *c; [self mouse:NSEventTypeMouseMoved x:W * .5 y:H * .6]; [self mouse:NSEventTypeLeftMouseDown x:W * .5 y:H * .6]; step_at = t + .1; break;
         case 1: [self mouse:NSEventTypeLeftMouseDragged x:W * .6 y:H * .7]; step_at = t + .5; break;
-        case 2: [self mouse:NSEventTypeLeftMouseUp x:W * .6 y:H * .7]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "dragging moves the island"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, 3); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
-        case 3: EXPECT(c->dist < a.dist * .97f, "scrolling zooms in"); a = *c; { CGEventRef e = CGEventCreateMouseEvent(NULL, kCGEventRightMouseDragged, CGPointZero, kCGMouseButtonRight); CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, 90); [view rightMouseDragged:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
-        case 4: EXPECT(fabsf(c->yaw - a.yaw) > .1f, "right-dragging turns"); a = *c; [self key:13 down:YES]; break;
+        case 2: [self mouse:NSEventTypeLeftMouseUp x:W * .6 y:H * .7]; EXPECT(fabsf(c->yaw - a.yaw) > .1f, "pressing and dragging turns the island"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, 3); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
+        case 3: EXPECT(c->dist < a.dist * .97f, "scrolling zooms in"); [self click:W - 58 * k y:tool_y - 76 * k]; step_at = t + 2; break;
+        case 4: EXPECT(fabsf(remainderf(c->yaw, 6.2831853f)) < .01f, "the compass faces north again"); a = *c; [self key:13 down:YES]; break;
         case 5: [self key:13 down:NO]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "W moves over the island"); [self press:18]; break;
         case 6: EXPECT(u->tool == TOOL_SURVEY, "1 opens the survey"); [self press:53]; break;
         case 7: EXPECT(u->tool == TOOL_NONE, "Esc closes it"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, 40, 90); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } SURVEY_BUTTON; break;
@@ -489,7 +493,7 @@ static void save_png(id<MTLTexture> t, NSString *path) {
 enum { SHOW_TITLE = TOOL_ORDERS + 1, SHOW_SONAR, SHOW_PLACE, SHOW_DRAW, SHOW_START, SHOW_SURE, SHOW_MENU, SHOW_LEAVE, SHOW_GLOBE = 32 }; // SHOW_GLOBE: the Earth. Then side and in are where, dist is how far, tilt which look
 enum { BY_HARBOUR, BY_PORT, BY_MINE, BY_FRONT, BY_AVENUE, BY_MIDDLE, BY_BEACH, BY_TOP, BY_ORE, BY_HALL, BY_VILLAGE, BY_WORKS, BY_BOAT, BY_FARM, BY_PLANT, BY_LINE, BY_DOOR };
 static const struct { const char *name; int foot, by; float in, side, yaw, tilt, dist; int show, dig; } SHOTS[] = {
-    {"above", 0, BY_HARBOUR, 0, 0, 0, 0, 0}, {"town", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 150}, {"bay", 0, BY_HARBOUR, 40, 0, .5f, .20f, 420}, {"port", 0, BY_PORT, 10, 0, -.6f, .42f, 190}, {"quay", 1, BY_PORT, 4.5f, -60, 1.35f, .06f, 0}, {"mine", 0, BY_MINE, 18, 0, .5f, .48f, 120},
+    {"above", 0, BY_HARBOUR, 0, 0, 0, 0, 0}, {"town", 0, BY_HARBOUR, 130, 0, -.5f, .62f, 150}, {"bay", 0, BY_HARBOUR, 40, 0, .5f, .20f, 420}, {"port", 0, BY_PORT, 10, 0, -.6f, .42f, 190}, {"plan", 0, BY_PORT, 40, 0, 0, 1.5f, 210}, {"quay", 1, BY_PORT, 4.5f, -60, 1.35f, .06f, 0}, {"mine", 0, BY_MINE, 18, 0, .5f, .48f, 120},
     {"street", 1, BY_FRONT, 0, 5.8f, -.05f, .06f, 0}, {"avenue", 1, BY_AVENUE, 6, 1.6f, 0, .08f, 0}, {"beach", 1, BY_BEACH, 0, 0, 1.75f, .03f, 0}, {"pier", 1, BY_HARBOUR, -2, 0, 2.6f, .04f, 0}, {"walk", 1, BY_MINE, -120, 40, 2.6f, .02f, 0},
     {"cliff", 0, BY_MINE, 30, 0, 0, .12f, 110}, {"hill", 1, BY_TOP, 0, 0, 3.1416f, -.16f, 0}, {"wide", 0, BY_HARBOUR, 260, 0, -.6f, .50f, 900}, {"whole", 0, BY_MIDDLE, 0, 0, .2f, .9f, 2000},
     {"country", 0, BY_MIDDLE, -100, 0, -1.5708f, 1.15f, 3600}, {"cloves", 0, BY_MIDDLE, -470, -350, .5f, .42f, 260}, {"mangrove", 0, BY_MIDDLE, 330, 500, 0, .45f, 330}, {"ocean", 0, BY_MIDDLE, 790, 880, -2.6f, .32f, 380}, {"north", 0, BY_MIDDLE, -430, -1720, -1.2f, .40f, 380}, // these five are places on Zanzibar
@@ -594,7 +598,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     if (!strcmp(mode, "--shots")) { // pictures without opening a window: --shots folder kind seed names 1280x800 minutes. After that many minutes of somebody playing
         NSString *dir = @(*arg ? arg : "build/shots"); [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil]; const char *kind = argc > 3 ? argv[3] : "0", *seed = argc > 4 ? argv[4] : "1", *only = argc > 5 ? argv[5] : "", *size = argc > 6 ? argv[6] : ""; int w = 1280, h = 800; sscanf(size, "%dx%d", &w, &h);
         id<MTLTexture> t = target(MTLPixelFormatBGRA8Unorm_sRGB, w * 2, h * 2, 1, MTLStorageModeShared, MTLTextureUsageRenderTarget);
-        for (uint32_t k = 0; k < LANDS; k++) if (!strcmp(kind, "all") || atoi(kind) == (int)k) { char pre[16] = ""; if (!strcmp(kind, "all")) snprintf(pre, sizeof pre, "%u-", k); new_world(k, (uint32_t)atoi(seed)); if (argc > 7) { Pilot a = {.lazy = 8, .sun = getenv("SUN") != NULL}; for (int q = 0; q < (int)(atof(argv[7]) * 60 * TICK_HZ); q++) { Input in = {.order = game->pilot(&a, st)}; game->tick(st, &in); } } if (!strncmp(only, "film-", 5)) film(dir, only + 5, t); else shots(dir, only, t, pre); }
+        for (uint32_t k = 0; k < LANDS; k++) if (!strcmp(kind, "all") || atoi(kind) == (int)k) { char pre[16] = ""; if (!strcmp(kind, "all")) snprintf(pre, sizeof pre, "%u-", k); new_world(k, (uint32_t)atoi(seed)); if (getenv("SAVE")) { FILE *f = fopen(getenv("SAVE"), "rb"); if (!f || !get_state(f, SAVE_MAGIC)) { fprintf(stderr, "no such save\n"); return 1; } fclose(f); upload(); } /* pictures of a game that was saved */ if (argc > 7) { Pilot a = {.lazy = 8, .sun = getenv("SUN") != NULL}; for (int q = 0; q < (int)(atof(argv[7]) * 60 * TICK_HZ); q++) { Input in = {.order = game->pilot(&a, st)}; game->tick(st, &in); } } if (!strncmp(only, "film-", 5)) film(dir, only + 5, t); else shots(dir, only, t, pre); }
         return 0;
     }
     if (!strcmp(mode, "--models")) { // every model by itself, from two sides: --models folder first last

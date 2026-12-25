@@ -8,7 +8,7 @@
 
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
 enum { LEFT, MIDDLE, RIGHT };
-enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_RANK = 290, W_ORDER = 384 }; // who uses which number in Ui.warm
+enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_VILLAGE = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_NORTH = 286, W_RANK = 290, W_ORDER = 384 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
 typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain; uint32_t hole; Quad *glow; } Pen; // hole: what shows through a white icon, 0 is navy. glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
 
@@ -54,6 +54,13 @@ static void knob(Pen *p, float x, float y, float r, int art, float size, float i
     disc(p, x, y, r, 0, face, 1); if (bright) disc(p, x, y, r, 2 * p->k, WHITE, 1); disc(p, x, y, r, 0, RED, on); if (p->f->icons != STYLE_SOLID && !bright) size *= 1.1f; if (bright) { p->hole = on > .5f ? RED : face; icon(p, art, x, y, size, WHITE, 1, 1); } else { icon(p, art, x, y, size, NAVY, 1 - on, 1); p->hole = RED; icon(p, art, x, y, size, WHITE, on, 1); } p->hole = 0;
 }
 
+__attribute__((unused)) static void compass(Pen *p, float x, float y, float turn) { // comes up once the view is turned away from north. The red end points there, and a click turns you back
+    const float k = p->k, r = 21 * k, off = fabsf(remainderf(turn, 6.2831853f)), was = p->u->warm[W_NORTH], a = p->a; p->a *= ease(&p->u->warm[W_NORTH], off > .02f, 8, p->f->dt); if (p->u->warm[W_NORTH] < .01f) { p->a = a; return; }
+    const int in = was > .5f && over(p, x - 27 * k, y - 27 * k, x + 27 * k, y + 27 * k); const float lit = warm(p, W_NORTH + 1, in), c = -sinf(turn), s = -cosf(turn), R = r * (1 + .06f * lit);
+    dim(p, x - r * .6f, y - r * .5f, x + r * .6f, y + r * .7f, r * .9f, .16f, 1); disc(p, x, y, R, 0, WHITE, 1); for (int end = 1; end >= -1; end -= 2) for (int i = 0; i < 14; i++) { const float t = i / 13.f, d = t * R * .74f * (float)end; disc(p, x + c * d, y + s * d, mixf(5.2f, .9f, t) * k, 0, end > 0 ? RED : 0xa9b6c4, 1); }
+    disc(p, x, y, 1.9f * k, 0, WHITE, 1); if (lit > .02f) say(p, F_BOLD, 15, x - R - 10 * k, y + 5 * k, RIGHT, WHITE, lit, "Face north"); if (in && p->f->click) p->d->north = 1; p->a = a;
+}
+
 // ---- names on the world ----
 static int behind_house(const State *s, const float eye[3], float x, float y, float z) { // is a building in the way?
     for (int i = 0; i < s->nblocks; i++) {
@@ -81,7 +88,7 @@ __attribute__((unused)) static float label(Pen *p, int id, float x, float y, flo
     const int room = ok && fits && up * *lift > 0; ok = room && (clear || through); if (*seen < 1.5f && (!room || (!ok && *seen < .6f))) *seen += 2;
     float lit = *seen < 1.5f ? *seen : *seen - 2; const int leaves = *seen > 1.5f; ok &= !leaves; ease(&lit, ok, ok ? 9 : leaves ? 16 : 2, p->f->dt); *seen = !leaves ? lit : lit > .02f ? lit + 2 : -NAME_WAIT; if (room) ease(lift, up / k, 12, p->f->dt), ease(lean, side, 12, p->f->dt); if (lit < .01f || !(sx || sy)) return 0;
     up = *lift * k; mx = clampf(sx + *lean * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float l0 = up > 0 ? sy - up + 5 * k : sy, l1 = up > 0 ? sy : sy - up - tall - 1 * k; if (room) keep_clear(p, mx - w, sy - up - tall, mx + w, sy - up, 1), keep_clear(p, sx - 3 * k, l0 - 5 * k, sx + 3 * k, l1 + 5 * k, 0);
-    const int in = ok && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); const float a = p->a; p->a *= lit; dim(p, sx, l0, sx, l1, 6 * k, .25f, .8f);
+    const int in = ok && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); if (in) p->d->hot |= HOT_SIGN; const float a = p->a; p->a *= lit; dim(p, sx, l0, sx, l1, 6 * k, .25f, .8f);
     round_box(p, sx - .8f * k, l0, sx + .8f * k, l1, .8f * k, 0, in ? RED : WHITE, .95f); disc(p, sx, sy, (in ? 6.4f : 5.2f) * k, 0, NAVY, .55f); disc(p, sx, sy, (in ? 5 : 3.8f) * k, clear || in ? 0 : 1.4f * k, in ? RED : dot, 1);
     if (art >= 0) { knob(p, mx - w + 21 * k, sy - up - (more ? 21 : 14) * k, more ? 16 : 13, art, more ? 20 : 17, in, dot == RED ? 1 : in); say(p, F_BIG, size, mx - w + (more ? 45 : 42) * k, sy - up - (more ? 24 : 8) * k, LEFT, WHITE, 1, "%s", name); if (more) say(p, F_TEXT, 14, mx - w + 45 * k, sy - up - 5 * k, LEFT, WHITE, .95f, "%s", more); } else say(p, F_BIG, size, mx, sy - up - (more ? 20 : 4) * k, MIDDLE, WHITE, 1, "%s", name); if (more && art < 0) say(p, F_TEXT, 14, mx, sy - up - 2 * k, MIDDLE, WHITE, .92f, "%s", more);
     p->a = a; if (in && p->f->click) { p->d->go[0] = x; p->d->go[1] = z; p->d->go[2] = dist; } return in ? lit : 0;

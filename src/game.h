@@ -8,7 +8,8 @@
 #include "deals.h"
 
 // ---- input ----
-enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096, K_GLOBE = 8192, K_SHOW = 1 << 16 };
+enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096, K_GLOBE = 8192, K_SLIDE = 1 << 14, K_NORTH = 1 << 15, K_SHOW = 1 << 16 }; // K_GRAB: pressed and held, on the land. K_SLIDE: and it should come along instead of turning
+#define PRESS_SLIP .014f // a press that moves less than this is a click, not a drag
 // yaw, pitch, zoom: change this tick. cx, cy: the cursor, 0 in the middle, cy 1 at the top, cx scaled to match.
 // go: fly to x, z and look from this far away, 0 for no.
 typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy, go[3]; Order order; float slide[2]; } Input; // slide: two fingers on the touchpad, how far the land should move over the screen (half its height is 1), right and up
@@ -144,14 +145,15 @@ typedef struct { float box[4], tex[4]; uint32_t col, kind; float p, q; } Quad; /
 #define QUADS 6000
 typedef struct { float w, h, x, y, dt; int click, key, away; const char *debug; int front, logo, icons; float since, fade; } Face; // front: the start screen shows. since: for how many seconds. fade: how much of it is left after it was closed, below 0 when it is all gone. logo: which one. the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
 enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_GLOBE, KEY_4, KEY_5, KEY_RANK, KEY_ORDERS, KEY_OTHER };
-enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still
-typedef struct { Order order; uint32_t n; int hot, drop, globe, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
+enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16, HOT_SIGN = 32 }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still, and what you can click is a sign on the land: a press there can still become a drag
+typedef struct { Order order; uint32_t n; int hot, drop, globe, north, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
 enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_RANK, TOOL_ORDERS, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
 enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_BIGGER, PLAN_STORE, PLAN_MILL, PLAN_FARM, PLAN_GENERATOR, PLAN_SOLAR, PLAN_LINE };
 enum { INDUSTRY, ENERGY, LOGISTICS, DRAWERS }; // the parts of the Build menu // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
+enum { LET_GO, PRESSED, TURNING, GLIDING, NORTHWARD }; // what a press on the land has become
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
 typedef struct { float open, calm, survey, worlds, reach, from[2], leave, map, warm[464], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS]; uint32_t deal, fresh, skip, skip_n, tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t drawer, tray, tied; float asked[2], asked_m; int asked_n; // the last place you pointed at for a building, and metres of road or power line from there. asked_m under 0: nothing gets out
-    int tie[2]; float cards; uint32_t spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; } Ui; // drawer: the open part of the Build menu. cards: 0 to 1 while its cards come in. tied: 1 + where a new power line starts. tie: the two ends of the line you could build. shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road, 3 those of a power line. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
+    int tie[2]; float cards; uint32_t spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; float press[4], spin; uint32_t drag; } Ui; // drag: PRESSED and so on. press: where that began, and where it was a moment ago. spin: how fast it turns.  drawer: the open part of the Build menu. cards: 0 to 1 while its cards come in. tied: 1 + where a new power line starts. tie: the two ends of the line you could build. shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road, 3 those of a power line. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 #define PLOTS 5
 typedef struct { float x, y, z; int on; } Field; // the farm's wheat, where the land beside it is free
@@ -234,7 +236,7 @@ void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very is
 // letters.c, ui.c
 void letters_make(Type *, uint8_t *picture);
 void desk(void *pen, int part, float y), atlas(void *pen), front(void *pen, float in), rank(void *pen, float in), orders(void *pen, float in), orders_list(void *pen), desk_plan(void *pen, uint32_t what), desk_step(void *pen, int deal); void orders_open(Ui *, int deal); const char *dollars(char out[32], double cents); int good_art(int good); const char *nth(char out[16], int n); // 48th
-const char *desk_port(const State *, char out[80]);
+const char *desk_port(const State *, char out[80]); void desk_village(void *pen, int village);
 void ui_draw(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 // game.c, dig.c, camera.c
 float ground_at(const State *, float x, float z);

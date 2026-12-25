@@ -18,7 +18,7 @@ static void places(Pen *p) {
     if (t->mine.half > 0) label(p, W_PLACE + 3, t->mine.x - t->mine.ox * 16, t->mine.y + 16, t->mine.z - t->mine.oz * 16, 130, WHITE, I_MINE, "Mine", NULL, 0, 1);
     if (t->hall.x || t->hall.z) label(p, W_PLACE + 6, t->hall.x, ground_at(p->s, t->hall.x, t->hall.z) + 13, t->hall.z, 110, WHITE, I_HOUSE, "Your house", NULL, 0, 1);
     if (t->light.x || t->light.z) label(p, W_PLACE + 9, t->light.x, ground_at(p->s, t->light.x, t->light.z) + 19, t->light.z, 130, WHITE, I_LIGHT, "Lighthouse", NULL, 0, 1);
-    if (p->s->world.kind == LAND_ZANZIBAR) for (int i = 0; i < VILLAGES; i++) if (t->village[i].x || t->village[i].z) { const Food *f = &p->s->world.food; const int fed = f->stock[i] > 0, soon = f->van[i].doing == TO_VILLAGE || f->van[i].doing == AT_VILLAGE; label(p, W_VILLAGE + i * 3, t->village[i].x, ground_at(p->s, t->village[i].x, t->village[i].z) + 7, t->village[i].z, 190, fed || !p->s->world.play.made ? WHITE : RED, I_NONE, HOME_VILLAGE[i].name, !p->s->world.play.made ? NULL : fed ? "Has fish" : soon ? "Fish is coming" : "Hungry", 0, 1); }
+    if (p->s->world.kind == LAND_ZANZIBAR) for (int i = 0; i < VILLAGES; i++) if (t->village[i].x || t->village[i].z) desk_village(p, i);
 }
 
 // ---- survey: what lies underground ----
@@ -118,6 +118,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     if (yours) { if (tool(p, 2, tx, ty, I_RANK, "Ranking", "R", 0)) u->tool = TOOL_RANK; tx += 104 * k; }
     if (earth_button(p, tx, ty)) did->globe = 1;
     { const float x = W - 58 * k; const int in = over(p, x - 34 * k, ty - 34 * k, x + 34 * k, ty + 57 * k); keep_clear(p, x - 42 * k, ty - 42 * k, W, H, 1); knob(p, x, ty, 27, I_MENU, 28, warm(p, W_MENU + 1, in), 0); say(p, F_BOLD, 15, x, ty + 51 * k, MIDDLE, WHITE, 1, "Menu"); if (in && f->click) u->tool = TOOL_MENU; }
+    keep_clear(p, W - 96 * k, ty - 118 * k, W, ty - 42 * k, 1); compass(p, W - 58 * k, ty - 76 * k, s->world.cam.now.yaw);
     if (u->tool == TOOL_WORLDS && before != TOOL_WORLDS) { u->kind = s->world.kind; u->seed = s->world.seed; u->drawn = 0; }
     if (u->tool == TOOL_SURVEY && before != TOOL_SURVEY) { u->reach = 0; memset(u->warm + W_VEIN, 0, 3 * VEINS * sizeof *u->warm); u->from[0] = s->world.cam.now.at[0]; u->from[1] = s->world.cam.now.at[2]; }
 
@@ -126,7 +127,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     ease(&u->survey, u->tool == TOOL_SURVEY && foot < .3f, u->tool == TOOL_SURVEY ? 6 : 9, dt); if (u->survey > .002f) u->reach = fminf(u->reach + (160 + u->reach * 2.4f) * dt, 4000);
     did->scan[0] = u->from[0]; did->scan[1] = u->from[1]; did->scan[2] = u->reach; did->scan[3] = u->survey < .002f ? 0 : u->survey;
     survey(p); p->a = above * (1 - ramp(.1f, .5f, u->survey)); desk(p, 1, ty); places(p); desk(p, 2, ty);
-    { float y = H - 32 * k; p->a *= u->tool == TOOL_WALK ? 0 : 1; if (u->known[KNOW_MOVE] < .9f) hint(p, y, KNOW_MOVE, I_SWIPE, "", "Swipe with two fingers to move"); else if (u->known[KNOW_ZOOM] < .9f) hint(p, y, KNOW_ZOOM, I_PINCH, "", "Pinch to zoom"); else hint(p, y, KNOW_TURN, I_TWIST, "", "Twist to turn, hold Option and swipe to tilt"); } // one at a time
+    { float y = H - 32 * k; p->a *= u->tool == TOOL_WALK ? 0 : 1; if (u->known[KNOW_MOVE] < .9f) hint(p, y, KNOW_MOVE, I_SWIPE, "", "Swipe with two fingers to move"); else if (u->known[KNOW_TURN] < .9f) hint(p, y, KNOW_TURN, I_DRAG, "", "Press and drag to turn"); else hint(p, y, KNOW_ZOOM, I_PINCH, "", "Pinch to zoom"); } // one at a time
 
     // Landing somewhere on foot.
     p->a = above; if (u->tool == TOOL_WALK) { float hit[3]; const int free = !(did->hot & HOT_HAND), ok = free && cam_pick(s, (f->x - W / 2) / (H / 2), (H / 2 - f->y) / (H / 2), hit) && ground_at(s, hit[0], hit[2]) > .3f; if (ok) { float d = hyp(hyp(hit[0] - v->eye[0], hit[2] - v->eye[2]), hit[1] - v->eye[1]); did->mark[0] = hit[0]; did->mark[1] = hit[2]; did->mark[2] = .6f + d * .021f; did->mark[3] = 1; }
