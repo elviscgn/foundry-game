@@ -178,9 +178,12 @@ int lay_free(const State *s, int home) { // could this house be built now? Nothi
     return 1;
 }
 void lay_house(State *s, int home) {
-    static const float TOP[4] = {4.5f, 4.5f, 6, 11}; const Home *h = &s->town.home[home]; const Lot l = {h->x, h->z, h->turn, h->y, 6.4f, 5}; if (s->nblocks < MAX_BLOCKS) s->blocks[s->nblocks++] = (Block){h->x, h->z, 5.4f, 4.2f, cosf(h->turn), sinf(h->turn), h->y + TOP[h->kind & 3]};
+    static const float TOP[4] = {4.5f, 4.5f, 6, 11}; const Home *h = &s->town.home[home]; const Lot l = {h->x, h->z, h->turn, h->y, 6.4f, 5}; if (s->nblocks < MAX_BLOCKS) s->blocks[s->nblocks++] = (Block){h->x, h->z, 5.4f, 4.2f, cosf(h->turn), sinf(h->turn), h->y + TOP[h->kind < 4 ? h->kind : 0]};
     clear_plants(s, h->x - 14, h->z - 14, h->x + 14, h->z + 14, off_lot, &l, 1); NODES(h->x - 13, h->z - 13, h->x + 13, h->z + 13) { const float d = fmaxf(off_lot(&l, i * CELL - WORLD / 2, j * CELL - WORLD / 2), 0); if (d > 5) continue; uint8_t *a = s->land[j][i], *g = s->soil[j][i]; a[3] = (uint8_t)(a[3] * ramp(1, 5, d)); g[1] = (uint8_t)fmaxf(g[1], 255 * .5f * ramp(4.5f, 0, d)); } // trodden earth round the door
     touched(s, h->x - 14, h->z - 14, h->x + 14, h->z + 14);
+}
+void lay_taller(State *s, int home) { // five floors where the house stood: the same walls, only higher
+    const Home *h = &s->town.home[home]; for (int i = 0; i < s->nblocks; i++) if (s->blocks[i].x == h->x && s->blocks[i].z == h->z) { s->blocks[i].top = h->y + 17; return; }
 }
 void lay_street(State *s, int street, int from, int to) { // from point to point of what is open of it
     const Way *w = &s->town.way[street]; if (w->n < 2) return; if (from < 0) from = 0; if (to > w->n - 1) to = w->n - 1; float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f; for (int e = from; e <= to; e++) x0 = fminf(x0, w->x[e]), x1 = fmaxf(x1, w->x[e]), z0 = fminf(z0, w->z[e]), z1 = fmaxf(z1, w->z[e]);

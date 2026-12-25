@@ -30,6 +30,12 @@ It's one map. No loading, no separate world screen.
 
 Pick a spot next to your factories and the track finds its own way to the port. One train carries as much as 50 trucks.
 
+## Watch the town grow tall
+
+<img src="docs/town.jpg" alt="Zanzibar Town on day 31, with apartment blocks behind the old stone houses" width="100%">
+
+The island is limestone, so you can make your own cement. Your town takes it first and swaps old houses for apartment blocks as long as there is work. Ships buy the rest.
+
 ## See who buys what
 
 <img src="docs/books.jpg" alt="The trade page: imports flow in from the left, exports flow out to the right, and all 48 flags" width="100%">
@@ -79,7 +85,7 @@ That puts **Foundry** in the Applications folder of your home folder. Click it l
 | With a mouse: wheel, right-drag | Zoom, move |
 | Tab | Drop in where the cursor points, and back up again |
 | M | The Earth: 1 Earth, 2 Countries, 3 Minerals, 4 Blueprint, 5 Flat map. M again goes home |
-| B | Build: fisheries, a wheat farm, a steel mill, an industrial zone, power, roads, boats, a crane, a railway. New things turn up as you grow (Zanzibar) |
+| B | Build: fisheries, a wheat farm, a steel mill, an industrial zone, power, roads, boats, a crane, a railway, a cement works. New things turn up as you grow (Zanzibar) |
 | O | Orders from other countries (Zanzibar) |
 | P, F | Stop the days, or make them go 2 or 4 times faster |
 | 1 | Survey: see the ore underground |

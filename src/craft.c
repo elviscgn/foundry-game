@@ -211,6 +211,25 @@ static void lying(B *b, float x0, float x1, float y, float z, float r, int n, ui
     for (int i = 0; i < n; i++) { V3 p[2][2]; for (int e = 0; e < 2; e++) { const float a = 6.2832f * (float)(i + e) / (float)n; p[e][0] = v3(x0, y + cosf(a) * r, z + sinf(a) * r); p[e][1] = v3(x1, p[e][0].y, p[e][0].z); }
         quad(b, p[1][0], p[1][1], p[0][1], p[0][0], col, MAT_SOLID); tri(b, v3(x1, y, z), p[0][1], p[1][1], dim(col, .9f), MAT_SOLID); tri(b, v3(x0, y, z), p[1][0], p[0][0], dim(col, .9f), MAT_SOLID); }
 }
+static void tilted(B *b, V3 p, V3 q, float r, int n, uint32_t col) { // a round pipe in the plane z = p.z, from p to q
+    const float l = hyp(q.x - p.x, q.y - p.y), nx = -(q.y - p.y) / l, ny = (q.x - p.x) / l; for (int i = 0; i < n; i++) { V3 e[2][2]; for (int k = 0; k < 2; k++) { const float a = 6.2832f * (float)(i + k) / (float)n, u = cosf(a) * r, w = sinf(a) * r; e[k][0] = v3(p.x + nx * u, p.y + ny * u, p.z + w); e[k][1] = v3(q.x + nx * u, q.y + ny * u, q.z + w); }
+        quad(b, e[1][0], e[1][1], e[0][1], e[0][0], col, MAT_SOLID); tri(b, q, e[0][1], e[1][1], dim(col, .85f), MAT_SOLID); tri(b, p, e[1][0], e[0][0], dim(col, .85f), MAT_SOLID); }
+}
+static void kiln(Mesh *m) { // the cement works: steps of pale stone cut out of the hill, the tower that heats it, the long kiln that turns, and two silos
+    B b; begin(&b, m, M_KILN, 300, 1100, 7000, 0); LEVELS(3) { level(&b); const int n = d == 0 ? 20 : d == 1 ? 10 : 7; const uint32_t GREY_ = 0xaeb6bb, DARK_ = 0x59636d; box(&b, -22, -2.4f, -17, 22, .05f, 17, 0xc9c2b2, MAT_SOLID);
+        uint32_t r = 77; for (int k = 0; k < 4; k++) { const float h = 7.6f - 1.9f * (float)k, z = -17 + 3.1f * (float)k, x = -9.6f - .9f * (float)k; const int cuts = d == 0 ? 7 : d == 1 ? 3 : 1; for (int i = 0; i < cuts; i++) { const float x0 = mixf(-22, x, (float)i / (float)cuts), x1 = mixf(-22, x, (float)(i + 1) / (float)cuts); box(&b, x0, 0, z, x1, h + rr(&r, -.25f, .25f), z + 3.1f + rr(&r, -.35f, .35f), i & 1 ? 0xe9e1cc : 0xddd3bb, MAT_SOLID); } } // the quarry
+        if (d < 2) for (int i = 0; i < 9; i++) { const float x = -20 + rr(&r, 0, 9), z = -3.4f + rr(&r, 0, 2.6f), w = rr(&r, .4f, .95f); box(&b, x, 0, z, x + w, w * .8f, z + w, 0xe3dac4, MAT_SOLID); } // loose blocks
+        box(&b, -13.4f, .05f, -1.6f, -9.8f, 2.6f, 1.6f, DARK_, MAT_SOLID); beam(&b, v3(-11.4f, 2.4f, -.4f), v3(-6.2f, 15.6f, -7.6f), 1.5f, .7f, 0x3a3f47, MAT_SOLID); // the crusher, and its belt up the tower
+        for (int i = 0; i < 4; i++) { const float x = i & 1 ? -2.6f : -8.2f, z = i & 2 ? -11.4f : -5.8f; box(&b, x - .28f, 0, z - .28f, x + .28f, 19, z + .28f, GREY_, MAT_SOLID); }
+        for (int k = 0; k < 4; k++) { const float y = 4.6f + 4.6f * (float)k; box(&b, -8.8f, y, -12, -2, y + .35f, -5.2f, k == 3 ? 0xffffff : GREY_, k == 3 ? MAT_PAINT : MAT_SOLID); if (d < 2 && k < 3) { const float x = k & 1 ? -6.6f : -4.4f; cyl(&b, x, -8.6f, .5f, 1.5f, y + .4f, y + 2.2f, n, 0xd7dcde, MAT_SOLID, 0); cyl(&b, x, -8.6f, 1.5f, 1.5f, y + 2.2f, y + 3.8f, n, 0xd7dcde, MAT_SOLID, 1); } }
+        if (!d) for (int k = 0; k < 4; k++) { const float y = 4.6f * (float)k + .2f, x = k & 1 ? -2.6f : -8.2f; beam(&b, v3(x, y, -5.8f), v3(-10.8f - x, y + 4.4f, -5.8f), .16f, .16f, GREY_, MAT_SOLID); }
+        const V3 hot = v3(-3.6f, 6.9f, -8.6f), end = v3(13.4f, 4.3f, -8.6f); tilted(&b, hot, end, 1.65f, n, 0xb9785a); for (int k = 0; k < 3; k++) { const float u = .2f + .3f * (float)k, x = mixf(hot.x, end.x, u), y = mixf(hot.y, end.y, u); box(&b, x - 1.1f, 0, -10.4f, x + 1.1f, y - 1.5f, -6.8f, 0xd8d3c6, MAT_SOLID); tilted(&b, v3(x - .4f, y + .06f, -8.6f), v3(x + .4f, y - .06f, -8.6f), 2.0f, n, DARK_); } // the kiln, on three piers
+        box(&b, 12.6f, 0, -11.4f, 16.6f, 7, -5.8f, 0xffffff, MAT_PAINT); box(&b, 12.4f, 7, -11.6f, 16.8f, 7.4f, -5.6f, 0xf4f1e8, MAT_SOLID); box(&b, 13.6f, 1.2f, -5.86f, 15.6f, 3.4f, -5.7f, 0xff9a3c, MAT_SOLID); // the burner house, with the glow in its hatch
+        cyl(&b, -11, -9.4f, 1.0f, .8f, 0, 24, n, 0xf0ece2, MAT_SOLID, 1); cyl(&b, -11, -9.4f, .92f, .88f, 20.4f, 22.4f, n, 0xe0553d, MAT_SOLID, 0);
+        for (int k = 0; k < 2; k++) { const float x = 19, z = k ? -3.4f : -12.2f; cyl(&b, x, z, 2.9f, 2.9f, 0, 14.4f, n, 0xefece4, MAT_SOLID, 0); cyl(&b, x, z, 2.96f, 2.96f, 10.2f, 12.2f, n, 0xffffff, MAT_PAINT, 0); cyl(&b, x, z, 3.05f, .7f, 14.4f, 16, n, 0xd7dcde, MAT_SOLID, 1); } beam(&b, v3(19, 16, -3.4f), v3(19, 16, -12.2f), .9f, .6f, DARK_, MAT_SOLID);
+        if (d < 2) for (int i = 0; i < 6; i++) { const float x = 9.4f + 2.5f * (float)(i % 3), z = -2.6f + 2.4f * (float)(i / 3); box(&b, x, .05f, z, x + 1.9f, .25f, z + 1.7f, 0xa47a4c, MAT_SOLID); for (int k = 0; k < 3 - i % 2; k++) box(&b, x + .1f, .27f + .46f * (float)k, z + .1f, x + 1.8f, .69f + .46f * (float)k, z + 1.6f, k & 1 ? 0xd9d4c8 : 0xe7e3d9, MAT_SOLID); } // sacks on pallets
+    } DONE(27, 25);
+}
 static void generator(Mesh *m) { // a big engine in its housing with two exhausts, its tank of fuel, and the box where the line starts
     B b; begin(&b, m, M_GENERATOR, 260, 1000, 7000, 0); LEVELS(3) { level(&b); const int n = d == 0 ? 16 : 8; const uint32_t Y = 0xf2a02c, G = 0x3a4047; box(&b, -9, -2.4f, -7, 9, .05f, 7, 0x8f8a84, MAT_SLAB);
         box(&b, -7.4f, .05f, -5.2f, 3.2f, .5f, 1.2f, G, MAT_SOLID); box(&b, -7.1f, .5f, -4.9f, 2.9f, 4.1f, .9f, Y, MAT_SOLID); box(&b, -6.6f, 4.1f, -4.4f, 2.4f, 4.5f, .4f, G, MAT_SOLID); box(&b, 2.86f, .9f, -4.4f, 3.06f, 3.8f, .4f, 0x22272c, MAT_SOLID); // the housing, its roof and the radiator
@@ -261,7 +280,7 @@ static void yours(Mesh *m) {
         for (int k = -1; k <= 1; k += 2) { beam(&b, v3(-1.0f, .9f, k * .8f), v3(-.1f, 6.2f, 0), .22f, .22f, D, MAT_SOLID); beam(&b, v3(-1.7f, 1.5f, k * .95f), v3(-1.7f, .7f, k * .55f), .16f, .16f, D, MAT_SOLID); } box(&b, -2.1f, .7f, -.9f, -1.0f, .95f, .9f, D, MAT_SOLID); for (int i = 0; i < 3; i++) box(&b, -1.95f, 1.2f, -.6f + i * .42f, -1.15f, 1.95f, -.25f + i * .42f, i & 1 ? 0xb89a68 : 0xa88a5a, MAT_SOLID); // the winch
         box(&b, 11.7f, 13.55f, -.2f, 12.2f, 14.1f, .2f, D, MAT_SOLID); beam(&b, v3(-1.5f, 1.8f, 0), v3(0, 13.6f, 0), .07f, .07f, R, MAT_SOLID); } DONE(12.5f, 15);
     begin(&b, m, M_ROPE, 600, 0, 0, 0); LEVELS(1) { level(&b); box(&b, -.07f, 0, -.07f, .07f, 1, .07f, 0x3a3128, MAT_SOLID); } DONE(.2f, 1);
-    cannery(m, 0); cannery(m, 1); store(m); mill(m); farm(m); generator(m); solar(m); lines(m);
+    cannery(m, 0); cannery(m, 1); store(m); mill(m); farm(m); kiln(m); generator(m); solar(m); lines(m);
 }
 void goods_build(Mesh *); // goods.c
 static void spokes(B *b, float x, float y, float r, uint32_t col) { // a wheel on each side of an engine or a wagon
