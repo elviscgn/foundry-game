@@ -305,9 +305,9 @@ static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 - (void)capture:(int)on { if (captured == on) return; captured = on; keys = 0; if (driving) return; CGAssociateMouseAndMouseCursorPosition(!on); if (on) [NSCursor hide]; else [NSCursor unhide]; }
 static int dragged; // this press has moved: it is no click any more, also when it ends where it began
 static void slipped(void) { dragged |= hypotf(cur_x - down_x, cur_y - down_y) >= PRESS_SLIP; }
-- (void)mouseDown:(NSEvent *)e { [self at:e]; dragged = 0; if (still()) { down_x = cur_x; down_y = cur_y; pressed = 1; return; } down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & HOT_COVER) && (!(did.hot & HOT_HAND) || did.hot & HOT_SIGN) && !(st->globe.on && e.modifierFlags & NSEventModifierFlagControl)) keys |= e.modifierFlags & NSEventModifierFlagShift ? K_GRAB | K_SLIDE : K_GRAB; } else if (captured) keys |= K_DIG; else [self capture:1]; }
+- (void)mouseDown:(NSEvent *)e { [self at:e]; dragged = 0; if (still()) { down_x = cur_x; down_y = cur_y; pressed = 1; return; } down_x = cur_x; down_y = cur_y; pressed = 1; if (above()) { if (!(did.hot & HOT_COVER) && (!(did.hot & HOT_HAND) || did.hot & HOT_SIGN) && !(st->globe.on && e.modifierFlags & NSEventModifierFlagControl)) keys |= e.modifierFlags & NSEventModifierFlagControl ? K_GRAB : K_GRAB | K_SLIDE; } else if (captured) keys |= K_DIG; else [self capture:1]; }
 - (void)mouseUp:(NSEvent *)e { [self at:e]; slipped(); if ((above() || still()) && pressed && !dragged) face.click = 1; pressed = 0; keys &= ~(K_DIG | K_GRAB | K_SLIDE); } // a click is a press that did not become a drag
-- (void)rightMouseDown:(NSEvent *)e { [self at:e]; down_x = cur_x; down_y = cur_y; dragged = 0; if (above() && !still() && !st->globe.on && !(did.hot & HOT_COVER)) keys |= K_GRAB | K_SLIDE; } // with a mouse the other button moves the island
+- (void)rightMouseDown:(NSEvent *)e { [self at:e]; down_x = cur_x; down_y = cur_y; dragged = 0; if (above() && !still() && !st->globe.on && !(did.hot & HOT_COVER)) keys |= K_GRAB; } // with a mouse the other button turns the island. macOS may also send Control and a press this way
 - (void)rightMouseUp:(NSEvent *)e { keys &= ~(K_GRAB | K_SLIDE); }
 - (void)rightMouseDragged:(NSEvent *)e { [self at:e]; slipped(); if (above() && st->globe.on) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
 - (void)otherMouseDragged:(NSEvent *)e { [self at:e]; if (above()) { look_x += e.deltaX * .0030f; look_y -= e.deltaY * .0030f; } }
@@ -448,7 +448,7 @@ static id awake; // keeps macOS from slowing down the hidden test
     switch (step++) {
         case 0: EXPECT(u->tool == TOOL_NONE, "Resume closes it"); a = *c; [self mouse:NSEventTypeMouseMoved x:W * .5 y:H * .6]; [self mouse:NSEventTypeLeftMouseDown x:W * .5 y:H * .6]; step_at = t + .1; break;
         case 1: [self mouse:NSEventTypeLeftMouseDragged x:W * .6 y:H * .7]; step_at = t + .5; break;
-        case 2: [self mouse:NSEventTypeLeftMouseUp x:W * .6 y:H * .7]; EXPECT(fabsf(c->yaw - a.yaw) > .1f, "pressing and dragging turns the island"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, 3); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
+        case 2: [self mouse:NSEventTypeLeftMouseUp x:W * .6 y:H * .7]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5 && fabsf(c->yaw - a.yaw) < 1e-3f, "pressing and dragging moves the island"); a = *c; { CGEventRef e = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 1, 3); [view scrollWheel:[NSEvent eventWithCGEvent:e]]; CFRelease(e); } break;
         case 3: EXPECT(c->dist < a.dist * .97f, "scrolling zooms in"); [self click:W - 58 * k y:tool_y - 76 * k]; step_at = t + 2; break;
         case 4: EXPECT(fabsf(remainderf(c->yaw, 6.2831853f)) < .01f, "the compass faces north again"); a = *c; [self key:13 down:YES]; break;
         case 5: [self key:13 down:NO]; EXPECT(hypotf(c->at[0] - a.at[0], c->at[2] - a.at[2]) > 5, "W moves over the island"); [self press:18]; break;

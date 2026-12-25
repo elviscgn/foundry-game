@@ -98,22 +98,24 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     n->foot = clampf(n->foot + (c->mode == CAM_FOOT ? dt : -dt) / SWAP_TIME, 0, 1);
     if (c->mode == CAM_FOOT) { s->ui.drag = LET_GO; return 1; }
 
-    // Turn and tilt: press and drag. Or two fingers twisting, a swipe with Option held, Q and E.
+    // Press and drag moves the land. With Control held it turns and tilts it, and so do two fingers twisting, a swipe with Option held, Q and E.
     Ui *u = &s->ui; float *press = u->press; const int twist = in->yaw != 0 || (k & (K_TURNL | K_TURNR)), fresh = (k & K_GRAB) && (u->drag == LET_GO || u->drag >= GLIDING);
     g->yaw += -in->yaw * 1.6f + (!!(k & K_TURNR) - !!(k & K_TURNL)) * 1.7f * dt;
     g->tilt = clampf(g->tilt - in->pitch * 1.6f, 0.12f, 1.52f);
     if (hit & K_NORTH) u->drag = NORTHWARD; if (u->drag >= GLIDING && (twist || in->go[2] > 0 || (u->drag == GLIDING && (in->zoom != 0 || in->slide[0] != 0 || in->slide[1] != 0 || (k & (K_FWD | K_BACK | K_LEFT | K_RIGHT)))))) u->drag = LET_GO;
-    if (fresh) { u->drag = PRESSED; u->spin = 0; press[0] = press[2] = in->cx; press[1] = press[3] = in->cy; c->grab = !s->follow && cam_pick(s, in->cx, in->cy, c->held) && ((k & K_SLIDE) || hyp(c->held[0] - n->at[0], c->held[2] - n->at[2]) < 1.3f * n->dist) ? 1 : 2; } // too far off to turn around: then it is the middle of the picture
+    if (fresh) { u->drag = PRESSED; u->spin = 0; press[0] = press[2] = in->cx; press[1] = press[3] = in->cy; c->grab = !s->follow && cam_pick(s, in->cx, in->cy, c->held) && hyp(c->held[0] - n->at[0], c->held[2] - n->at[2]) < 1.3f * n->dist ? 1 : 2; } // too far off to hold on to: then it turns around the middle of the picture, and slides as two fingers slide it
     if (!(k & K_GRAB) && (u->drag == PRESSED || u->drag == TURNING)) u->drag = u->drag == TURNING ? GLIDING : LET_GO;
     if (u->drag == PRESSED && !(k & K_SLIDE)) { const float far = hyp(in->cx - press[0], in->cy - press[1]); if (far > PRESS_SLIP) u->drag = TURNING, press[2] = mixf(press[0], in->cx, PRESS_SLIP / far), press[3] = mixf(press[1], in->cy, PRESS_SLIP / far); } // only the slip is lost, not the rest of a quick flick
     if (u->drag == TURNING) { const float x = clampf(in->cx - press[2], -.04f, .04f), y = clampf(in->cy - press[3], -.04f, .04f); g->yaw += x * 1.25f; g->tilt = clampf(g->tilt - y * .9f, .12f, 1.52f); u->spin = mixf(u->spin, x * 1.25f / dt, .12f); press[2] += x; press[3] += y; } // a wild swing is caught up with in the next few ticks
     if (u->drag == GLIDING) { g->yaw += u->spin * dt; u->spin *= 1 - 5 * dt; if (fabsf(u->spin) < .02f && fabsf(g->yaw - n->yaw) + fabsf(g->tilt - n->tilt) < .002f) u->drag = LET_GO; } // it goes on turning a little when you let go
     if (u->drag == NORTHWARD) { const float to = roundf(g->yaw / 6.2831853f) * 6.2831853f; g->yaw += (to - g->yaw) * (1 - expf(-5 * dt)); if (fabsf(to - g->yaw) < .001f) g->yaw = to, u->drag = LET_GO; }
+    float by[2] = {in->slide[0], in->slide[1]}; const int pull = u->drag == PRESSED && (k & K_SLIDE) && (press[2] != press[0] || press[3] != press[1] || hyp(in->cx - press[0], in->cy - press[1]) > PRESS_SLIP); // a click moves nothing
+    if (pull) { if (c->grab == 2) by[0] += in->cx - press[2], by[1] += in->cy - press[3]; press[2] = in->cx; press[3] = in->cy; }
     // Slide along the ground, faster the higher you are.
     float f = !!(k & K_FWD) - !!(k & K_BACK), r = !!(k & K_RIGHT) - !!(k & K_LEFT), len = hyp(f, r);
-    const int slid = in->slide[0] != 0 || in->slide[1] != 0; float *know = s->ui.known; know[KNOW_MOVE] += (len > 0 || (k & K_SLIDE)) * dt + slid * .012f; know[KNOW_ZOOM] += (in->zoom != 0) * .06f; know[KNOW_TURN] += (in->yaw != 0 || in->pitch != 0 || (k & (K_TURNL | K_TURNR)) || (u->drag == TURNING && hyp(in->cx - press[0], in->cy - press[1]) > .1f)) * dt;
+    const int slid = by[0] != 0 || by[1] != 0; float *know = s->ui.known; know[KNOW_MOVE] += (len > 0 || pull) * dt + slid * .012f; know[KNOW_ZOOM] += (in->zoom != 0) * .06f; know[KNOW_TURN] += (in->yaw != 0 || in->pitch != 0 || (k & (K_TURNL | K_TURNR)) || (u->drag == TURNING && hyp(in->cx - press[0], in->cy - press[1]) > .1f)) * dt;
     if (c->trip > 0 && (len > 0 || slid || in->zoom != 0 || (k & K_GRAB))) { c->trip = 0; *g = (Pose){.at = {n->at[0], n->at[1], n->at[2]}, .yaw = g->yaw, .tilt = n->tilt, .dist = n->dist}; } // you take over
-    if (len > 0 || slid || (k & K_SLIDE) || in->go[2] > 0) s->follow = 0; // turning around a boat you follow is fine
+    if (len > 0 || slid || pull || in->go[2] > 0) s->follow = 0; // turning around a boat you follow is fine
     if (len > 0) {
         float v = (8 + 0.75f * n->dist) * ((k & (K_DOWN | K_RUN)) ? 2.5f : 1) * dt / len, sy = sinf(n->yaw), cy = cosf(n->yaw);
         g->at[0] += (sy * f + cy * r) * v; g->at[2] += (-cy * f + sy * r) * v;
@@ -132,8 +134,8 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     if (c->trip > 0) { c->trip = fminf(c->trip + dt / c->takes, 1); path(&c->from, g, ramp(0, 1, c->trip), n); if (c->trip >= 1) c->trip = 0; }
     else { n->tilt += (g->tilt - n->tilt) * e; n->dist *= powf(g->dist / n->dist, e); }
     // While it turns, the spot you pressed stays where it is. When it slides along, that spot stays under the cursor.
-    if (u->drag == TURNING || u->drag == GLIDING || (u->drag == PRESSED && (k & K_SLIDE))) {
-        const int along = k & K_SLIDE && u->drag == PRESSED; float eye[3], dir[3]; ray(n, along ? in->cx : press[0], along ? in->cy : press[1], eye, dir);
+    if (u->drag == TURNING || u->drag == GLIDING || pull) {
+        const int along = pull; float eye[3], dir[3]; ray(n, along ? in->cx : press[0], along ? in->cy : press[1], eye, dir);
         if (c->grab == 1 && dir[1] < -0.04f && eye[1] > c->held[1] + 0.5f) {
             float t = (c->held[1] - eye[1]) / dir[1], dx = c->held[0] - eye[0] - dir[0] * t, dz = c->held[2] - eye[2] - dir[2] * t, l = hyp(dx, dz), most = n->dist * 6 * dt; // no flinging near the horizon
             if (l > most) { dx *= most / l; dz *= most / l; }
@@ -142,7 +144,7 @@ int cam_tick(State *s, const Input *in, uint32_t hit) {
     }
     // Two fingers: the land goes where they go. Above the horizon, or far off, it moves as it does nearer by.
     if (slid) { const float y = n->at[1], most = n->dist * 6 * dt; float eye[3], d0[3], d1[3], cy = in->cy; for (int i = 0; i < 30; i++, cy -= .1f) { ray(n, in->cx, cy, eye, d0); if (d0[1] < -.05f && (y - eye[1]) / d0[1] < 1.6f * n->dist) break; }
-        ray(n, in->cx + in->slide[0], cy + in->slide[1], eye, d1); if (d0[1] < -.02f && d1[1] < -.02f) { const float a = (y - eye[1]) / d0[1], b = (y - eye[1]) / d1[1]; float dx = d0[0] * a - d1[0] * b, dz = d0[2] * a - d1[2] * b, l = hyp(dx, dz); if (l > most) { dx *= most / l; dz *= most / l; } g->at[0] += dx; g->at[2] += dz; n->at[0] += dx; n->at[2] += dz; } }
+        ray(n, in->cx + by[0], cy + by[1], eye, d1); if (d0[1] < -.02f && d1[1] < -.02f) { const float a = (y - eye[1]) / d0[1], b = (y - eye[1]) / d1[1]; float dx = d0[0] * a - d1[0] * b, dz = d0[2] * a - d1[2] * b, l = hyp(dx, dz); if (l > most) { dx *= most / l; dz *= most / l; } g->at[0] += dx; g->at[2] += dz; n->at[0] += dx; n->at[2] += dz; } }
     for (int a = 0; a < 3; a += 2) { g->at[a] = clampf(g->at[a], -EDGE, EDGE); n->at[a] = clampf(n->at[a] + (c->trip > 0 ? 0 : (g->at[a] - n->at[a]) * e), -EDGE, EDGE); }
     n->at[1] += (dry(s, n->at[0], n->at[2]) - n->at[1]) * (1 - expf(-5 * dt)); g->at[1] = n->at[1];
 

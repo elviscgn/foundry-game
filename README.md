@@ -42,9 +42,9 @@ That puts **Foundry** in the Applications folder of your home folder. Click it l
 
 | Touchpad and keys | |
 |---|---|
-| Two fingers, or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> | Move (<kbd>Shift</kbd> is faster) |
+| Press and drag, two fingers, or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> | Move (<kbd>Shift</kbd> is faster) |
 | Pinch | Zoom, all the way out to the Earth |
-| Press and drag, or <kbd>Q</kbd> <kbd>E</kbd> | Turn and tilt |
+| Hold <kbd>Ctrl</kbd>, press and drag, or <kbd>Q</kbd> <kbd>E</kbd> | Turn and tilt |
 | <kbd>Option</kbd> and two fingers | Tilt |
 | <kbd>B</kbd> | Build |
 | <kbd>R</kbd> | Ranking |
@@ -59,12 +59,11 @@ That puts **Foundry** in the Applications folder of your home folder. Click it l
 
 | Do | Does |
 |---|---|
-| Swipe with two fingers, or WASD | Move over the island (Shift is faster) |
+| Press and drag, swipe with two fingers, or WASD | Move over the island (Shift is faster) |
 | Pinch | Zoom towards the cursor. All the way out is the Earth |
 | Double-tap with two fingers | Jump in close, and back out |
-| Press and drag, or Q and E | Turn around the spot you pressed, and tilt |
+| Hold Ctrl, press and drag, or Q and E | Turn around the spot you pressed, and tilt |
 | Click the compass | Face north |
-| Hold Shift, press and drag | Pull the island along |
 | With a mouse: wheel, right-drag | Zoom, move |
 | Tab | Drop in where the cursor points, and back up again |
 | M | The Earth: 1 Earth, 2 Countries, 3 Minerals, 4 Blueprint, 5 Flat map. M again goes home |
