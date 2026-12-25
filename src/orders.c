@@ -1,5 +1,5 @@
 // The page where you pick orders and choose who to buy from, and the list of what you have promised.
-#include "pen.h"
+#include "flags.h"
 #include "countries.h"
 
 enum { O_CLOSE = W_ORDER, O_TAKE, O_ASK = O_TAKE + 4, O_ROW = O_ASK + 4 };
@@ -12,11 +12,11 @@ static int next_buy(const State *s, int i) { const int k = deals_step(s, i); ret
 static int64_t cheapest(const State *s, int g, int32_t kg) { Seller q[3]; const int n = deals_sellers(s, g, kg, q); int64_t c = 0; for (int i = 0; i < n; i++) if (!q[i].risk && (!c || q[i].cost < c)) c = q[i].cost; return c; }
 
 // One choice: a column with a picture, a big figure, a few lines and a button. Returns 1 when it is clicked.
-typedef struct { int art; const char *over, *name, *big, *line[4]; const char *button; int red, cant; } Choice;
+typedef struct { int art; const char *over, *name, *big, *line[4]; const char *button; int red, cant, good, who; } Choice; // good and who: a number + 1, or 0
 static int column(Pen *p, int id, float x, float y, float w, const Choice *c, int live) {
     const float k = p->k, H = p->f->h; const float by = fminf(y + 306 * k, H - 96 * k); (void)w;
-    disc(p, x + 27 * k, y, 27 * k, 0, WHITE, 1); icon(p, c->art, x + 27 * k, y, 34, NAVY, 1, 1);
-    say(p, F_TEXT, 16, x + 70 * k, y - 8 * k, LEFT, WHITE, .95f, "%s", c->over); say(p, F_BIG, 24, x + 70 * k, y + 18 * k, LEFT, WHITE, 1, "%s", c->name);
+    const float bob = 2.5f * k * sinf(p->u->clock * 1.6f + x * .01f), px = x + 36 * k; if (c->good) good(p, c->good - 1, px, y - 4 * k + bob, 88 * k, 1), flag(p, c->who - 1, px + 30 * k, y + 28 * k, 38 * k, 1); else if (c->who) flag(p, c->who - 1, px, y, 76 * k, 1); else if (portrait(c->art) >= 0) mini(p, portrait(c->art), px, y - 4 * k, 104 * k, 1); else icon(p, c->art, px, y, 40, WHITE, 1, 1);
+    say(p, F_TEXT, 16, x + 96 * k, y - 8 * k, LEFT, WHITE, .95f, "%s", c->over); say(p, F_BIG, 24, x + 96 * k, y + 18 * k, LEFT, WHITE, 1, "%s", c->name);
     say(p, F_BIG, 46, x, y + 96 * k, LEFT, WHITE, 1, "%s", c->big); float ly = y + 134 * k; for (int i = 0; i < 4; i++) if (c->line[i]) { const int last = i == c->red; if (last) disc(p, x + 5 * k, ly - 5 * k, 5 * k, 0, RED, 1); say(p, last ? F_BOLD : F_TEXT, 17, x + (last ? 18 * k : 0), ly, LEFT, WHITE, 1, "%s", c->line[i]); ly += 28 * k; }
     const int in = live && over(p, x - 6 * k, by - 32 * k, x + 200 * k, by + 32 * k); const float g = warm(p, id, in && !c->cant), bx = x + 27 * k; if (c->cant) disc(p, bx, by, 26 * k, 1.8f * k, WHITE, .8f), icon(p, I_CLOSE, bx, by, 20, WHITE, .85f, 1); else knob(p, bx, by, 26, I_NEXT, 26, g, 1);
     say(p, F_BIG, 20, x + 68 * k, by + 7 * k, LEFT, WHITE, 1, "%s", c->button); return in && p->f->click && !c->cant;
@@ -30,7 +30,7 @@ static void offers(Pen *p, float x0, float y, float step, int live) {
         snprintf(l1, sizeof l1, "%s now, the rest with every box", dollars(a, (double)d->early)); snprintf(l2, sizeof l2, "Be ready in %s", days(b, d->days));
         const int many = d->good == G_CAN && works && deals_cans(s, d) > 0; if (d->good == G_CAN) snprintf(l3, sizeof l3, !works ? "You need a fishery for it" : many ? "Too much: you make %s a day" : "You make about %s a day", tonnes(a, play_cans(s))); else if (d->good == G_STEEL && mill) snprintf(l3, sizeof l3, "Your mill needs %s for ore and fuel", dollars(a, (double)(cheapest(s, G_ORE, d->kg * ORE_FOR) + cheapest(s, G_FUEL, d->kg)))); else if (d->good == G_STEEL) snprintf(l3, sizeof l3, "Make it in a steel mill, or buy it"); else if (d->good == G_WHEAT && play_farm(&s->world.play) >= 0) snprintf(l3, sizeof l3, "Your own farm grows it"); else snprintf(l3, sizeof l3, "Costs you %s abroad", dollars(a, (double)cheapest(s, d->good, d->kg)));
         snprintf(l4, sizeof l4, "Someone else takes it in %s", days(b, (double)d->until - now)); const int hurry = d->until < now + DAY;
-        const Choice c = {.art = ART[d->good], .over = over_, .name = name, .big = dollars(big, (double)d->pay), .line = {l1, l2, l3, l4}, .red = many ? 2 : hurry ? 3 : -1, .button = full ? "You are full" : "Take it", .cant = full};
+        const Choice c = {.good = d->good + 1, .who = d->who + 1, .over = over_, .name = name, .big = dollars(big, (double)d->pay), .line = {l1, l2, l3, l4}, .red = many ? 2 : hurry ? 3 : -1, .button = full ? "You are full" : "Take it", .cant = full};
         if (column(p, O_TAKE + i, x, y, step, &c, live)) { int at = 0; while (at < DEALS && t->deal[at].on) at++; send(p, DO_TAKE, (uint32_t)i); u->deal = (uint32_t)at + 1; u->fresh = 20; }
         const float by = fminf(y + 306 * k, p->f->h - 96 * k), ax = x + 172 * k; if (!d->asked) { const int in = live && over(p, ax - 4 * k, by - 22 * k, ax + 130 * k, by + 24 * k); const float g = warm(p, O_ASK + i, in); say(p, F_BOLD, 16, ax, by, LEFT, WHITE, 1, "Ask for more"); round_box(p, ax, by + 5 * k, ax + wide(p, F_BOLD, 16, "Ask for more"), by + 6.5f * k, .7f * k, 0, WHITE, .45f + .55f * g); say(p, F_TEXT, 14, ax, by + 23 * k, LEFT, WHITE, .95f, "1 in 3 walk away"); if (in && p->f->click) send(p, DO_MORE, (uint32_t)i); } }
 }
@@ -42,7 +42,7 @@ static void sellers(Pen *p, int i, int g, float x0, float y, float step, int liv
         const Choice h = {.art = I_FARM, .over = "Grow it yourself", .name = "Build a wheat farm", .big = dollars(big, COST_FARM), .line = {l1, l2, "And your people eat its bread"}, .red = -1, .button = poor ? less : "Pick a place", .cant = poor}; if (column(p, O_TAKE + 3, x0, y, step, &h, live)) desk_plan(p, PLAN_FARM); col = 1; }
     for (int j = 0; j < n; j++, col++) { char a[32], over_[48], l1[64], l2[64], l3[64], big[32], less[40]; const int late = q[j].ticks + (g == d->good ? .5 : 2) * DAY > left, poor = c->cash < q[j].cost; snprintf(over_, sizeof over_, "%s", q[j].risk ? "At war, so it is cheap" : j == 0 ? "The fastest" : q[j].cost == low ? "The cheapest" : "Further away");
         snprintf(l1, sizeof l1, "Here in %s", days(a, q[j].ticks)); if (q[j].risk) snprintf(l2, sizeof l2, "1 ship in 3 is sunk on the way"); else if (late) snprintf(l2, sizeof l2, "That is too late for this order"); else if (make) { const double keeps = (double)(d->pay - q[j].cost); snprintf(l2, sizeof l2, keeps < 0 ? "You lose %s on this order" : "This order leaves you %s", dollars(a, fabs(keeps))); } else snprintf(l2, sizeof l2, "$%.2f a kilo", (double)q[j].cost / 100 / kg); if (poor) snprintf(less, sizeof less, "%s short", dollars(a, (double)(q[j].cost - c->cash))); *l3 = 0;
-        const Choice h = {.art = make ? I_STEEL : ART[g], .over = over_, .name = COUNTRY[q[j].who].name, .big = dollars(big, (double)q[j].cost), .line = {l1, l2, NULL}, .red = q[j].risk || late || (make && q[j].cost > d->pay) ? 1 : -1, .button = poor ? less : make ? "Buy it ready" : "Buy", .cant = poor};
+        const Choice h = {.who = q[j].who + 1, .over = over_, .name = COUNTRY[q[j].who].name, .big = dollars(big, (double)q[j].cost), .line = {l1, l2, NULL}, .red = q[j].risk || late || (make && q[j].cost > d->pay) ? 1 : -1, .button = poor ? less : make ? "Buy it ready" : "Buy", .cant = poor};
         if (column(p, O_TAKE + j, x0 + step * (float)col, y, step, &h, live)) { send(p, DO_BUY, (uint32_t)(g | q[j].who << 4)); u->fresh = 20; } }
 }
 void orders(void *pen, float in) {
@@ -73,7 +73,7 @@ void orders_list(void *pen) {
     Pen *p = pen; const State *s = p->s; const Trade *t = &s->world.trade; const Play *c = &s->world.play; Ui *u = p->u; const float k = p->k, x = p->f->w - 44 * k; float y = 132 * k; char m[96], a[24], b[24], name[80], line[128];
     for (int n = 0; n < DEALS; n++) { int i = -1; for (int q = 0; q < DEALS; q++) { if (!t->deal[q].on) continue; int before = 0; for (int r = 0; r < DEALS; r++) before += t->deal[r].on && (t->deal[r].until < t->deal[q].until || (t->deal[r].until == t->deal[q].until && r < q)); if (before == n) i = q; } if (i < 0) break; // the most urgent on top
         const Deal *d = &t->deal[i]; const double left = (double)d->until - c->tick; const int step = deals_step(s, i), act = step > STEP_WAIT, late = left < 1.2 * DAY; state_of(s, i, m); snprintf(name, sizeof name, "%s of %s for %s", tonnes(a, d->kg), GOOD_NAME[d->good], COUNTRY[d->who].name); snprintf(line, sizeof line, "%s · %s left", m, days(b, left));
-        const float w = fmaxf(wide(p, F_BOLD, 16, name), wide(p, F_TEXT, 15, line)); const int in = over(p, x - 34 * k - w, y - 24 * k, x + 24 * k, y + 27 * k); knob(p, x, y, 17, ART[d->good], 20, warm(p, O_ROW + i, in), act); keep_clear(p, x - 40 * k - w, y - 28 * k, p->f->w, y + 32 * k, 1);
+        const float w = fmaxf(wide(p, F_BOLD, 16, name), wide(p, F_TEXT, 15, line)); const int in = over(p, x - 34 * k - w, y - 24 * k, x + 24 * k, y + 27 * k); const float lit = warm(p, O_ROW + i, in); disc(p, x, y, 20 * k, 0, act ? RED : NAVY, act ? 1 : .45f + .3f * lit); good(p, d->good, x, y - k, (40 + 5 * lit) * k, 1); flag(p, d->who, x + 14 * k, y + 14 * k, 21 * k, 1); keep_clear(p, x - 40 * k - w, y - 28 * k, p->f->w, y + 32 * k, 1);
         say(p, F_BOLD, 16, x - 28 * k, y - 3 * k, RIGHT, WHITE, 1, "%s", name); say(p, F_TEXT, 15, x - 28 * k, y + 16 * k, RIGHT, WHITE, .97f, "%s", line); const float x1 = x - 28 * k, x0 = x1 - 150 * k, part = clampf((float)(left / d->days), 0, 1); round_box(p, x0, y + 23 * k, x1, y + 25.5f * k, 1.2f * k, 0, WHITE, .35f); round_box(p, x1 - (x1 - x0) * part, y + 23 * k, x1, y + 25.5f * k, 1.2f * k, 0, late ? RED : WHITE, 1);
         if (in && p->f->click) desk_step(p, i); y += 64 * k; }
     (void)u;

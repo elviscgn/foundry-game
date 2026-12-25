@@ -37,6 +37,7 @@ enum {
     M_MILL = 106, M_HAULER,      // the steel mill
     M_GENERATOR = 110, M_SOLAR, M_POLE, M_WIRE, // makes power, and brings it
     M_FARM = 108, M_FIELD,       // the wheat farm, and one of its fields
-    M_END
+    M_GOOD = 128,      // 15: one for every good. Cars are M_CAR, so that number has crates: a bit of everything
+    M_END = M_GOOD + 17 // the last two: a piece of road and an industrial zone, for their buttons
 };
 static inline int is_plant(int m) { return m <= M_PLANTS || (m >= M_CLOVE && m < M_TRAWLER); }

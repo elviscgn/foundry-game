@@ -14,7 +14,7 @@
 #define LETTER_REACH 0.16f // how far around a letter its distance is known, in letter heights
 #define ORE_LIGHT {0xff8f63, 0x62ecc8, 0xcdbcff} // iron, copper and coal in a survey: rust, verdigris, and for coal a colour you can see in the dark
 #define SKETCH 256 // the small map in the island picker, dots along a side
-enum { Q_TEXT, Q_GLOW, Q_DIM, Q_ROUND, Q_SHADE, Q_MAP, Q_BLUR, Q_CLOUD, Q_LINE, Q_MINI }; // what a menu piece is: letter, dark edge around a letter, darker ground behind text, round box or ring, fade to dark, small map, the world out of focus, a bank of cloud, a slanted line, a small picture of a model
+enum { Q_TEXT, Q_GLOW, Q_DIM, Q_ROUND, Q_SHADE, Q_MAP, Q_BLUR, Q_CLOUD, Q_LINE, Q_MINI, Q_FLAG, Q_STREAM, Q_AREA }; // what a menu piece is: letter, dark edge around a letter, darker ground behind text, round box or ring, fade to dark, small map, the world out of focus, a bank of cloud, a slanted line, a small picture of a model, a waving flag, a stream that bends from one height to another, what lies under a piece of a graph
 #define OMAP 1024      // the ore map: iron, copper, coal, each above a half where there is ore
 enum { TRACK, ROAD, STREET };
 // The globe.

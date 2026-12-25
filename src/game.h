@@ -80,7 +80,7 @@ typedef struct { uint32_t first, count; } Span;
 #define MLOD 5
 typedef struct { Span lod[MLOD]; float far[MLOD], r, top; int cast; } Model; // cast: the level that throws shadows far away; near you it is at least two better. far: where each level of detail ends, in metres
 
-#define MODELS 128
+#define MODELS 148
 #define MAX_INST 170000u
 #define BUILT 1024u  // of those, for what you built
 #define MOVERS 1024u // and for what moves, once for each of the three pictures in the works
@@ -141,7 +141,7 @@ enum { NOTE_NONE, NOTE_WET, NOTE_BLOCKED, NOTE_DEEP, NOTE_FULL, NOTE_SEA };
 
 // ---- letters and menus ----
 enum { F_BIG, F_TEXT, F_BOLD, FONTS }; // Clash Display 600, Switzer 500 and 600
-enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, I_STORE, I_ORDERS, I_STEEL, I_ORE, I_FUEL, I_COTTON, I_CEMENT, I_COPPER, I_MILL, I_FARM, I_POWER, I_GENERATOR, I_SOLAR, I_LINE, ICONS, LAYERS = 5 };
+enum { I_NONE = -1, I_SURVEY, I_WALK, I_WORLDS, I_BACK, I_NEXT, I_CLOSE, I_PORT, I_HOUSE, I_LIGHT, I_MINE, I_PEOPLE, I_JOBS, I_DRAG, I_SWIPE, I_PINCH, I_TWIST, I_BUILD, I_CANNERY, I_ROAD, I_LORRY, I_BOAT, I_WHEAT, I_BIGGER, I_FISH, I_PAUSE, I_PLAY, I_FASTER, I_EARTH, I_FLAG, I_GEM, I_GRID, I_MAP, I_MENU, I_FULL, I_QUIT, I_CRANE, I_RANK, I_WAR, I_STORE, I_ORDERS, I_STEEL, I_ORE, I_FUEL, I_COTTON, I_CEMENT, I_COPPER, I_MILL, I_FARM, I_POWER, I_GENERATOR, I_SOLAR, I_LINE, I_TRADE, ICONS, LAYERS = 5 };
 enum { STYLE_BRIGHT, STYLE_TOYS, STYLE_SOLID, STYLE_PAINTED }; // how the icons look, see icon() in pen.h
 #define GLYPHS 97 // from the space to the ~, then a curly apostrophe and a middle dot
 typedef struct { float u0, v0, u1, v1, x0, y0, x1, y1, adv; } Glyph; // its place in the picture, its box around the start of the writing line, how far to the next letter. In letter heights, y down
@@ -149,15 +149,15 @@ typedef struct { Glyph g[FONTS][GLYPHS], icon[ICONS * LAYERS]; float kern[FONTS]
 typedef struct { float box[4], tex[4]; uint32_t col, kind; float p, q; } Quad; // one thing on the screen, in points from the top left. col: 0xAARRGGBB, kind: Q_...
 #define QUADS 6000
 typedef struct { float w, h, x, y, dt; int click, key, away, held, drop; /* held, drop: while something is painted on the land, the button is down, and it was let go after a drag */ const char *debug; int front, logo, icons; float since, fade; } Face; // front: the start screen shows. since: for how many seconds. fade: how much of it is left after it was closed, below 0 when it is all gone. logo: which one. the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
-enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_GLOBE, KEY_4, KEY_5, KEY_RANK, KEY_ORDERS, KEY_OTHER };
+enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_GLOBE, KEY_4, KEY_5, KEY_RANK, KEY_ORDERS, KEY_OTHER, KEY_TRADE };
 enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16, HOT_SIGN = 32, HOT_PAINT = 64 /* a press on the land paints instead of moving it */ }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still, and what you can click is a sign on the land: a press there can still become a drag
 typedef struct { Order order; uint32_t n; int hot, drop, globe, north, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
-enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_RANK, TOOL_ORDERS, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
+enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_RANK, TOOL_ORDERS, TOOL_TRADE, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
 enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_BIGGER, PLAN_STORE, PLAN_MILL, PLAN_FARM, PLAN_GENERATOR, PLAN_SOLAR, PLAN_LINE, PLAN_ZONE };
 enum { INDUSTRY, ENERGY, LOGISTICS, DRAWERS }; // the parts of the Build menu // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
 enum { LET_GO, PRESSED, TURNING, GLIDING, NORTHWARD }; // what a press on the land has become
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
-typedef struct { float open, calm, survey, worlds, reach, from[2], leave, map, warm[640], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS]; uint32_t deal, fresh, skip, skip_n, tool, kind, seed, drawn, hidden, plan, works, nation, last_nation; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t drawer, tray, tied; float asked[2], asked_m; int asked_n; // the last place you pointed at for a building, and metres of road or power line from there. asked_m under 0: nothing gets out
+typedef struct { float open, calm, survey, worlds, reach, from[2], leave, map, warm[720], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS], clock; uint32_t deal, fresh, skip, skip_n, tool, kind, seed, drawn, hidden, plan, works, nation, last_nation, trade; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t drawer, tray, tied; float asked[2], asked_m; int asked_n; // the last place you pointed at for a building, and metres of road or power line from there. asked_m under 0: nothing gets out
     int tie[2]; float cards; float start[4]; uint32_t start_for, start_size, spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; float press[4], spin; uint32_t drag; Zone paint; } Ui; // paint: the industrial zone you are drawing.
     // drag: PRESSED and so on. press: where that began, and where it was a moment ago. spin: how fast it turns.  drawer: the open part of the Build menu. cards: 0 to 1 while its cards come in. tied: 1 + where a new power line starts. tie: the two ends of the line you could build. shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road, 3 those of a power line. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
@@ -231,6 +231,7 @@ int lay_spots(const State *, Pt spot[8], float road[8]);
 int lay_reach(const State *, float x, float z, float turn, float *metres);
 int lay_plot(const State *, int kind, float x, float z, float *turn); void lay_plant(State *, int plant, int new_), lay_cables(State *);
 int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);
+void books_day(State *), book(State *, int way, int good, double kg, double cents); float books_a_day(const State *, int country, int way, float usd[BOOK_GOODS], float kg[BOOK_GOODS]); // books.c
 int64_t play_earn(Play *, int64_t), play_spend(Play *, int64_t); int play_afford(Play *, int64_t); void play_makes(Play *, double);
 void play_pay(Play *, int64_t); // half to the builders here, half abroad
 void power_supply(const State *, Supply *), power_hour(State *, const Supply *), power_tick(State *), power_ready(State *); int power_order(State *, const Order *), power_lack(const State *, const Supply *, int k), power_first(const State *, const Supply *, int *lack), power_spots(const State *, int kind, Pt *spot, float *line, int most), power_plants(const State *), power_end(const State *, int end, float *x, float *z); // power.c
@@ -244,7 +245,7 @@ extern const char *const LAND_NAME[LANDS], *const LAND_SAYS[LANDS];
 void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very island is called
 // letters.c, ui.c
 void letters_make(Type *, uint8_t *picture);
-void desk(void *pen, int part, float y), atlas(void *pen), front(void *pen, float in), rank(void *pen, float in), orders(void *pen, float in), orders_list(void *pen), desk_plan(void *pen, uint32_t what), desk_step(void *pen, int deal); void orders_open(Ui *, int deal); const char *dollars(char out[32], double cents); int good_art(int good); const char *nth(char out[16], int n); // 48th
+void desk(void *pen, int part, float y), atlas(void *pen), front(void *pen, float in), rank(void *pen, float in), books(void *pen, float in), orders(void *pen, float in), orders_list(void *pen), desk_plan(void *pen, uint32_t what), desk_step(void *pen, int deal); void orders_open(Ui *, int deal); const char *dollars(char out[32], double cents); int good_art(int good); const char *nth(char out[16], int n); // 48th
 const char *desk_port(const State *, char out[80]); void desk_town(void *pen);
 void ui_draw(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 // game.c, dig.c, camera.c

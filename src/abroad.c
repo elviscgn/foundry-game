@@ -34,6 +34,7 @@ void abroad_wake(State *s) {
     look(s); remember(s, now);
 }
 void abroad_tick(State *s, const Order *o) {
+    if (s->world.play.made) books_day(s);
     const Play *p = &s->world.play; Abroad *e = &s->world.earth; if (!p->made) return; rescale(e); if (o->what && o->what != DO_SPEED) e->n.dice = (e->n.dice ^ (p->tick + 1ull) * 0x9E3779B97F4A7C15ull) | 1; // whatever you do, the world's luck turns out another way
     e->n.next += p->speed; if (e->n.next < EARTH_DAY) return; e->n.next -= EARTH_DAY; nations_day(&e->n); look(s); if (today(s) >= e->past.next) remember(s, today(s));
 }

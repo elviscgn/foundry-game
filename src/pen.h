@@ -8,7 +8,7 @@
 
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
 enum { LEFT, MIDDLE, RIGHT };
-enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_TOWN = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_NORTH = 286, W_RANK = 290, W_ORDER = 384 }; // who uses which number in Ui.warm
+enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_TOWN = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_NORTH = 286, W_RANK = 290, W_BOOKS = 640, W_ORDER = 384 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
 typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain; uint32_t hole; Quad *glow; } Pen; // hole: what shows through a white icon, 0 is navy. glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
 
@@ -41,6 +41,9 @@ static float say(Pen *p, int font, float size, float x, float y, int side, uint3
 }
 static inline const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
 
+__attribute__((unused)) static void line(Pen *p, float x0, float y0, float x1, float y1, float thick, uint32_t rgb, float alpha) { Quad *q = quad(p, Q_LINE, fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1), rgb, alpha); q->p = thick / 2; q->q = (x1 - x0) * (y1 - y0) < 0 ? -1 : 1; }
+__attribute__((unused)) static float round_up(float x) { const float ten = powf(10, floorf(log10f(fmaxf(x, 1e-3f)))), r = x / ten; return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5f ? 2.5f : r <= 5 ? 5 : 10) * ten; } // the next round number up
+
 // ---- the mouse ----
 static int over(Pen *p, float x0, float y0, float x1, float y1) { const Face *f = p->f; int in = p->a > .5f && f->x >= x0 && f->x <= x1 && f->y >= y0 && f->y <= y1; if (in) p->d->hot |= HOT_HAND; return in; }
 static float warm(Pen *p, int id, int on) { return ease(&p->u->warm[id], on ? 1 : 0, 14, p->f->dt); }
@@ -48,6 +51,7 @@ static float warm(Pen *p, int id, int on) { return ease(&p->u->warm[id], on ? 1 
 static void mini(Pen *p, int i, float x, float y, float size, float alpha) { // a model standing on its button
     const float u = (float)(i % MINIS), v = (float)(i / MINIS), n = (float)((PORTRAITS + MINIS - 1) / MINIS); Quad *q = quad(p, Q_MINI, x - size / 2, y - size / 2, x + size / 2, y + size / 2, WHITE, alpha); q->tex[0] = u / MINIS; q->tex[1] = v / n; q->tex[2] = (u + 1) / MINIS; q->tex[3] = (v + 1) / n;
 }
+__attribute__((unused)) static void good(Pen *p, int g, float x, float y, float size, float a) { mini(p, portrait(-1 - g), x, y, size, a); } // one of the goods, as itself
 static void knob(Pen *p, float x, float y, float r, int art, float size, float in, float on) { // every button is the same white disc, red while it is on
     r *= p->k * (1 + .06f * in + .05f * on); dim(p, x - r * .6f, y - r * .5f, x + r * .6f, y + r * .7f, r * .9f, .16f, 1); const int bright = p->f->icons == STYLE_BRIGHT; uint32_t face = WHITE; if (bright) { static const uint32_t FACE[] = {0x1f6fc8, 0x0c7d79, 0x237d3d, 0xb5540f, 0x7452c8, 0x33475f}; const char c = p->t->ink[art * LAYERS]; face = FACE[c == 'b' || c == 'c' ? 0 : c == 't' ? 1 : c == 'g' || c == 'k' ? 2 : c == 'y' || c == 'o' || c == 'm' ? 3 : c == 's' ? 4 : 5]; }
     const int toy = p->f->icons == STYLE_TOYS ? portrait(art) : -1; if (toy >= 0) { disc(p, x, y, r, 0, WHITE, 1); disc(p, x, y, r + 1.5f * p->k * on, 3.5f * p->k, RED, on); mini(p, toy, x, y - r * .10f, r * (2.45f + .15f * in), 1); return; }

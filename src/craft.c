@@ -263,4 +263,5 @@ static void yours(Mesh *m) {
     begin(&b, m, M_ROPE, 600, 0, 0, 0); LEVELS(1) { level(&b); box(&b, -.07f, 0, -.07f, .07f, 1, .07f, 0x3a3128, MAT_SOLID); } DONE(.2f, 1);
     cannery(m, 0); cannery(m, 1); store(m); mill(m); farm(m); generator(m); solar(m); lines(m);
 }
-void craft_build(Mesh *m) { yours(m); traffic(m); ships(m); street(m); }
+void goods_build(Mesh *); // goods.c
+void craft_build(Mesh *m) { yours(m); traffic(m); ships(m); street(m); goods_build(m); }

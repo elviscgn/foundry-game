@@ -360,11 +360,27 @@ fragment float4 soft_f(S i [[stage_in]], texture2d<float> pic [[texture(0)]]) { 
 
 // ---- menus, drawn over the finished picture ----
 struct Quad { float4 box, tex; uint col, kind; float p, q; };
-struct U { float4 pos [[position]]; float2 at, uv; float2 half_ [[flat]]; float4 col [[flat]]; float p [[flat]], q [[flat]]; uint kind [[flat]]; };
+struct U { float4 pos [[position]]; float2 at, uv; float2 half_ [[flat]]; float4 col [[flat]]; float p [[flat]], q [[flat]]; uint kind [[flat]]; float4 t [[flat]]; };
 vertex U ui_v(uint id [[vertex_id]], uint n [[instance_id]], const device Quad *quad [[buffer(0)]], constant float4 &view [[buffer(1)]]) { // view: width and height in points, pixels in a point, 1 to leave out the letters
     const device Quad &k = quad[n]; float2 c = float2(id & 1, id >> 1), grow = k.kind == Q_ROUND ? 1 : k.kind == Q_LINE ? k.p + 1 : 0, p = mix(k.box.xy - grow, k.box.zw + grow, c); U o;
-    o.pos = float4(p.x / view.x * 2 - 1, 1 - p.y / view.y * 2, 0, 1); o.half_ = (k.box.zw - k.box.xy) / 2; o.at = p - (k.box.xy + k.box.zw) / 2; o.uv = mix(k.tex.xy, k.tex.zw, c) / (k.kind <= Q_GLOW ? float2(LETW, LETH) : float2(1));
+    o.pos = float4(p.x / view.x * 2 - 1, 1 - p.y / view.y * 2, 0, 1); o.half_ = (k.box.zw - k.box.xy) / 2; o.at = p - (k.box.xy + k.box.zw) / 2; o.t = k.tex; o.uv = k.kind >= Q_FLAG ? c : mix(k.tex.xy, k.tex.zw, c) / (k.kind <= Q_GLOW ? float2(LETW, LETH) : float2(1));
     o.col = float4(hex(k.col), float(k.col >> 24) / 255); o.p = k.p; o.q = k.q; o.kind = k.kind; return o;
+}
+static float star(float2 p, float r, float n, float in) { // below 0 inside: a star with n points, one of them straight up
+    const float w = M_PI_F / n, a = abs(fract(atan2(p.x, -p.y) / (2 * w) + 0.5) - 0.5) * 2 * w; const float2 q = length(p) * float2(cos(a), sin(a)), A = float2(r, 0), B = r * in * float2(cos(w), sin(w)), e = normalize(B - A); return (q.x - A.x) * e.y - (q.y - A.y) * e.x;
+}
+static float3 cloth(float2 uv, float4 t, float3 A, float w) { // a flag, 3 wide and 2 high. w: one dot
+    const float3 B = hex(uint(t.x)), C = hex(uint(t.y)), M = hex(uint(t.z)); const uint what = uint(t.w), k = what >> 3, m = what & 7; const float2 p = uv * float2(3, 2); float3 c = A; float2 at = float2(1.5, 1); float r = 0.42;
+    #define ON(d) saturate(0.5 - (d) / w)
+    if (k == 0) c = mix(mix(A, B, ON(2.0 / 3 - p.y)), C, ON(4.0 / 3 - p.y)), r = 0.26; else if (k == 1) c = mix(mix(A, B, ON(1 - p.x)), C, ON(2 - p.x)), r = 0.38;
+    else if (k == 2) c = mix(A, B, ON(1 - p.y)); else if (k == 3) { const float d = min(abs(p.x - 1.1), abs(p.y - 1)); c = mix(mix(A, B, ON(d - 0.26)), C, ON(d - 0.13)); }
+    else if (k == 4) c = mix(mix(A, B, ON(1 - p.y)), C, ON(p.x - 0.95)), at.x = 0.475, r = 0.30; else if (k == 5) { const float d = (p.x * 2 + p.y * 3 - 6) / 3.6; c = mix(mix(A, B, ON(-d)), C, ON(abs(d) - 0.24)), at = float2(0.62, 0.5), r = 0.3; }
+    else if (k == 6) c = mix(mix(A, B, ON(1 - p.y)), C, ON((p.x + abs(p.y - 1) * 1.3 - 1.3) / 1.64)), at.x = 0.42, r = 0.27; else if (k == 7) c = mix(A, C, ON(0.76 - abs(p.y - 1))), r = 0.46;
+    else if (k == 8) { c = mix(A, B, ON(abs(fract(p.y * 3.5 / 2) - 0.5) / 1.75 - 0.143)); c = mix(c, C, ON(max(p.x - 1.35, p.y - 1.143))), at = float2(0.675, 0.57), r = 0.36; }
+    else { const float2 d = p - float2(1.5, 2); c = mix(A, B, ON((abs(fract(atan2(d.y, d.x) * 9 / M_PI_F / 2) - 0.5) - 0.25) * length(d) * 0.7)); c = mix(c, C, ON(length(d) - 0.55)); }
+    const float2 d = p - at; float s = 1; if (m == 1) s = length(d) - r; else if (m == 2) s = star(d, r * 1.12, 5, 0.40); else if (m == 3) s = max(length(d) - r, r * 0.80 - length(d - float2(r * 0.36, 0))); else if (m == 4) s = abs(length(d) - r * 0.82) - r * 0.2; else if (m == 5) s = (abs(d.x) * 0.62 + abs(d.y) - r) / 1.18; else if (m == 6) s = star(d, r * 1.1, 12, 0.66); else if (m == 7) s = min(max(abs(d.x) - r * 0.3, abs(d.y) - r), max(abs(d.y) - r * 0.3, abs(d.x) - r));
+    return m ? mix(c, M, ON(s)) : c;
+    #undef ON
 }
 static float smooth_height(texture2d<float> t, float2 uv) { // bends between the dots instead of kinking (cubic B-spline, four samples)
     float2 s = uv * SKETCH - 0.5, f = fract(s); s -= f; float2 g = 1 - f, w0 = g * g * g / 6, w1 = 2.0 / 3 - f * f * (2 - f) / 2, w2 = 2.0 / 3 - g * g * (2 - g) / 2, w3 = f * f * f / 6, a = w0 + w1, b = w2 + w3, p = (s - 0.5 + w1 / a) / SKETCH, q = (s + 1.5 + w3 / b) / SKETCH;
@@ -373,6 +389,13 @@ static float smooth_height(texture2d<float> t, float2 uv) { // bends between the
 fragment float4 ui_f(U i [[stage_in]], float4 under [[color(0)]], constant float4 &view [[buffer(1)]], texture2d<float> pic [[texture(0)]], texture2d<float> soft [[texture(1)]], texture2d<float> letters [[texture(2)]], texture2d<float> map [[texture(3)]], texture2d<float> fog [[texture(4)]], texture2d<float> mist [[texture(5)]], texture2d<float> minis [[texture(6)]]) {
     float a = i.col.a; float3 c = i.col.rgb;
     if (i.kind == Q_MINI) { const float4 m = minis.sample(flat_smp, i.uv) * a; return float4(under.rgb * (1 - m.a) + m.rgb, 1); }
+    if (i.kind == Q_FLAG) { // it hangs from its left side, so that side is calm
+        const float2 s = i.half_ * 2; const float far = i.uv.x, ph = far * 5.5 - i.q * 2.6, lift = sin(ph) * 0.045 * far; const float2 uv = float2(i.uv.x, (i.uv.y - 0.5 - lift) * 1.10 + 0.5), d = abs(uv - 0.5) * s - s / 2 + i.p;
+        const float e = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - i.p; c = cloth(uv, i.t, c, 3 / (s.x * view.z)) * (1 + 0.20 * cos(ph) * (0.25 + 0.75 * far)); return float4(mix(under.rgb, c, a * saturate(0.5 - e * view.z)), 1); }
+    if (i.kind == Q_STREAM) { // brighter where the next wave comes along
+        const float2 s = i.half_ * 2, p = i.uv * s; const float u = i.uv.x, m = u * u * (3 - 2 * u), y = mix(i.t.x, i.t.y, m), h = mix(i.t.z, i.t.w, m), lean = 6 * u * (1 - u) * (i.t.y - i.t.x) / s.x, d = (p.y - y);
+        const float wave = pow(0.5 + 0.5 * sin(p.x / 26 - i.p * 3.2), 3.0); c = c * (0.62 + 0.20 * smoothstep(h, -h, d)) + float3(0.30, 0.34, 0.38) * wave * 0.55 * saturate(1 - abs(d) / max(h, 0.5)); return float4(mix(under.rgb, c, a * saturate((h - abs(d)) / sqrt(1 + lean * lean) * view.z + 0.5) * saturate((i.q - u) * 12)), 1); }
+    if (i.kind == Q_AREA) { const float hgt = i.half_.y * 2, y = i.uv.y * hgt, top = mix(i.t.x, i.t.y, i.uv.x); return float4(mix(under.rgb, c, a * saturate((y - top) * view.z + 0.5) * (0.10 + 0.90 * saturate((hgt - y) / max(i.p, 1.0)))), 1); }
     if (i.kind == Q_TEXT) a *= saturate((letters.sample(flat_smp, i.uv).r - 0.5) * 2 * LETTER_REACH * i.p * view.z + 0.5) * (1 - view.w);
     else if (i.kind == Q_GLOW) { // right around a letter nothing may be brighter than this. What is dark enough already stays as it is
         float e = smoothstep(0.0, 0.62, letters.sample(flat_smp, i.uv).r * 2), m = 1 - (1 - min(1.0, i.q / max(dot(under.rgb, float3(0.2126, 0.7152, 0.0722)), 1e-3))) * e * a; return float4(under.rgb * m + c * (1 - m), 1); }

@@ -31,7 +31,12 @@ typedef struct {
 #define PAST 160
 typedef struct { Nations n; float was[NATIONS][BEFORE]; } Start;                           // what tools/bake.c writes
 typedef struct { uint32_t n; float every, next, day[PAST], of[NATIONS][PAST]; } Past;       // GDP per person over time, in your own days. Below 0: before you. every: days between two points
-typedef struct { Nations n; Past past; uint32_t buyer; float cans; uint32_t scale; uint8_t spare[4092]; } Abroad; // scale: 1 when the graph is in the dollars of nations_gdp() as it is now, 0 in a game from before the rich countries were moved up. // buyer: the country your cans go to. cans: what a can costs out there, 1 on your first day. spare: take new saved fields from here
+#define BOOK_GOODS 16      // the goods, and one more for the rest: cloves and visitors one way, things for the shops the other
+#define BOOK_DAYS 10
+#define BOOK_LINE 80
+enum { EXPORTS, IMPORTS };
+typedef struct { uint32_t day, first; float usd[2][BOOK_DAYS][BOOK_GOODS], kg[2][BOOK_DAYS][BOOK_GOODS], line[BOOK_LINE][2]; } Books; // your trade with the world, day by day, dollars and kilos. day, first: counted from 1, 0 is a game from before there were books
+typedef struct { Nations n; Past past; uint32_t buyer; float cans; uint32_t scale; Books books; uint8_t spare[4092 - sizeof(Books)]; } Abroad; // scale: 1 when the graph is in the dollars of nations_gdp() as it is now, 0 in a game from before the rich countries were moved up. // buyer: the country your cans go to. cans: what a can costs out there, 1 on your first day. spare: take new saved fields from here
 extern const char *const GOOD_NAME[GOODS];
 void nations_day(Nations *), nations_start(Nations *, uint64_t seed, int years), nations_passed(Nations *, int who, int place);
 double nations_price(int g), nations_pays(const Nations *, int country, int g), nations_asks(const Nations *, int country, int g), nations_far(int country); float nations_gdp(const Nation *);

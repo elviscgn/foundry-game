@@ -57,7 +57,7 @@ double power_bill(const State *s, const Supply *u) { // cents for a day on which
     float kw = 0; for (int g = 0; g < ENDS; g++) { float sun = 0; for (int i = 0; i < PLANTS; i++) if (s->world.trade.power.plant[i].on && s->world.trade.power.plant[i].kind == SOLAR && u->plan[WORKS + i] == g) sun += PLANT_KW; kw += fmaxf(fminf(u->wanted[g], u->coming[g]) - sun, 0); } return (double)(kw * 24 * FUEL_KWH) * s->world.trade.power.fuel;
 }
 void power_hour(State *s, const Supply *u) {
-    Power *p = &s->world.trade.power; Play *y = &s->world.play; if (y->tick % DAY == 0 || p->fuel <= 0) p->fuel = (float)fuel_price(s); const float kg = burns(s, u) * FUEL_KWH; if (kg <= 0) return; const double c = (double)kg * p->fuel; p->burnt += (int32_t)kg; play_spend(y, (int64_t)c); play_makes(y, -c);
+    Power *p = &s->world.trade.power; Play *y = &s->world.play; if (y->tick % DAY == 0 || p->fuel <= 0) p->fuel = (float)fuel_price(s); const float kg = burns(s, u) * FUEL_KWH; if (kg <= 0) return; const double c = (double)kg * p->fuel; p->burnt += (int32_t)kg; book(s, IMPORTS, G_FUEL, (double)kg, (double)play_spend(y, (int64_t)c)); play_makes(y, -c);
 }
 void power_tick(State *s) {
     Power *p = &s->world.trade.power; Play *y = &s->world.play;

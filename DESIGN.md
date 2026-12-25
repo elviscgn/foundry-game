@@ -85,6 +85,7 @@ Both are read-only reference. We take ideas, lessons and map data, never code.
 
 **From StateCraft**
 - The real Earth map, with real mineral sites sized by real reserves (its data came from the US Geological Survey; keep the credits). Oil, gas, coal and uranium shares there are estimates.
+- Trade: one page for every country. What it buys flows in from the left, through its flag, and what it sells flows out to the right. A wide stream is a lot of money. Every dollar that crosses the sea stands in the books, and a test adds them up. Goods are shown as themselves (small 3D models) and countries by their flags, on every page: words only where a picture can't say it.
 - Rankings: money, exports, people, power, army, industry. This is how you see yourself climb to number one.
 - Steel is stored power: upgrades cost steel, and tearing a building down gives 80% back. What you build in peace is what you can turn into guns.
 - War for a province is a race to a score, decided by force, equipment and supply, not luck. Ammunition, food and fuel really get used. Losing your capital hurts most; your last province gets one last stand.
