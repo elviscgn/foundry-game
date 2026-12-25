@@ -42,11 +42,12 @@ void scene_see(const State *s, const Mesh *m, const Eye *e, uint32_t *list, uint
     for (int l = 0; l <= NLOD; l++) { Span *o = l < NLOD ? &out->patch[l] : &out->dug; o->first = at; for (uint32_t i = 0; i < nseen; i++) if (lod[seen[i]] == l) list[at++] = seen[i]; o->count = at - o->first; }
     // Copies: pick a level of detail for each, then list them grouped by model and level.
     seen[nseen++] = NPATCH * NPATCH; const uint32_t more[2][2] = {{BUILT_0, BUILT_0 + s->nbuilt}, {m->mover_0, m->mover_0 + (e->shadow ? 0 : m->movers)}}; // what you built, and what moves: it casts no shadow, because one picture of the shadows is kept for a long time
-    const float z2 = 1 / (e->zoom * e->zoom);
+    const float z2 = 1 / (e->zoom * e->zoom); float half[2]; const int plan = !e->shadow && live_plan(s, half); const float *at_ = s->ui.ghost, turn_c = plan ? cosf(at_[2]) : 1, turn_s = plan ? sinf(at_[2]) : 0;
     for (uint32_t i = 0; i < nseen + 2; i++) for (uint32_t n = i < nseen ? s->cell[seen[i]] : more[i - nseen][0], to = i < nseen ? s->cell[seen[i] + 1] : more[i - nseen][1]; n < to; n++) {
         const Inst *k = &s->inst[n]; const Model *o = &m->model[s->what[n]]; int l = 0;
         if (e->folded && k->b >> 31) { level[n] = MLOD; continue; }
         if (e->clear > 0 && is_plant(s->what[n])) { float dx = k->p[0] - e->eye[0], dz = k->p[2] - e->eye[2], r = e->clear + o->r; if (dx * dx + dz * dz < r * r && e->eye[1] < k->p[1] + o->top * k->h + 3) { level[n] = MLOD; continue; } } // no leaves in your face when looking from above
+        if (plan && is_plant(s->what[n])) { const float dx = k->p[0] - at_[0], dz = k->p[2] - at_[1]; if (fabsf(dx * turn_c + dz * turn_s) < half[0] + 2.5f && fabsf(dz * turn_c - dx * turn_s) < half[1] + 2.5f) { level[n] = MLOD; continue; } } // they will be gone when it is built
         if (e->shadow == 2) { l = o->cast; while (l && !o->lod[l].count) l--; } else { float dx = k->p[0] - e->eye[0], dy = k->p[1] - e->eye[1], dz = k->p[2] - e->eye[2], d = (dx * dx + dy * dy + dz * dz) * z2; if (e->shadow) d *= 1.5f; while (l < MLOD && d > o->far[l] * o->far[l]) l++; if (e->shadow && l < o->cast - 2) l = o->cast - 2; }
         if (l < MLOD && (!o->lod[l].count || (e->shadow && o->far[0] > 1e8f))) l = MLOD; // clouds and far islands cast no shadow
         level[n] = (uint8_t)l; if (l < MLOD) count[s->what[n]][l]++;

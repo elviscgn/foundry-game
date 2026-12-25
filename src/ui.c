@@ -92,7 +92,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     if (f->key == KEY_HIDE) u->hidden ^= 1;
     const int yours = s->world.play.made; // a country of your own, with money
     if (f->key == KEY_ESC && !v->globe) { if (u->tool == TOOL_BUILD && u->plan) u->plan = PLAN_NONE; else u->tool = u->tool == TOOL_NONE && u->open > 2.4f && !u->leave ? TOOL_MENU : TOOL_NONE; }
-    if (yours && f->key == KEY_RANK) u->tool = TOOL_RANK; if (yours && f->key == KEY_ORDERS) orders_open(u, -1);
+    if (yours && f->key == KEY_RANK) u->tool = TOOL_RANK; if (yours && f->key == KEY_ORDERS && deals_open(s)) orders_open(u, -1);
     if (yours && f->key == KEY_BUILD) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
     if (asked) u->tool = u->tool == asked ? TOOL_NONE : asked;
     if (foot > .3f && u->tool < TOOL_MENU) u->tool = TOOL_NONE;
@@ -105,9 +105,10 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     // Who lives here.
     if (!yours) { float x = W - 30 * k; count(p, &x, I_JOBS, s->town.jobs, "jobs"); count(p, &x, I_PEOPLE, s->town.homes, "people"); }
     // The tools.
-    const float ty = H - 78 * k; const Play *c = &s->world.play; const int paid = !yours || c->sold > 0; float tx = W / 2 - 52 * k * (float)(2 * !!yours + 2 * paid + 1); // a new country has little to press: Survey and Walk come once you are paid. The keys always work
+    const float ty = H - 78 * k; const Play *c = &s->world.play; const int paid = !yours || c->sold > 0, asked_for = yours && deals_open(s); float tx = W / 2 - 52 * k * (float)(!!yours + asked_for + 2 * paid + 1); // a new country has little to press: Orders, Survey and Walk come once you are paid
     if (yours && tool(p, 3, tx, ty, I_BUILD, "Build", "B", u->tool == TOOL_BUILD)) u->tool = u->tool == TOOL_BUILD ? TOOL_NONE : TOOL_BUILD, u->plan = PLAN_NONE;
-    if (yours) { tx += 104 * k; if (tool(p, W_ORDER + 41, tx, ty, I_ORDERS, "Orders", "O", 0)) orders_open(u, -1); tx += 104 * k; }
+    if (yours) tx += 104 * k;
+    if (asked_for) { if (tool(p, W_ORDER + 41, tx, ty, I_ORDERS, "Orders", "O", 0)) orders_open(u, -1); tx += 104 * k; }
     if (paid && tool(p, 0, tx, ty, I_SURVEY, "Survey", "1", u->tool == TOOL_SURVEY)) u->tool = u->tool == TOOL_SURVEY ? TOOL_NONE : TOOL_SURVEY;
     if (paid) tx += 104 * k;
     if (paid && tool(p, 1, tx, ty, I_WALK, "Walk", "2", u->tool == TOOL_WALK)) u->tool = u->tool == TOOL_WALK ? TOOL_NONE : TOOL_WALK;

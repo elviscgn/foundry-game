@@ -20,6 +20,13 @@ static int64_t steel_in(const State *s) { // steel that is being made or driven,
     for (int i = 0; i < LORRIES; i++) if (p->lorry[i].on && p->works[p->lorry[i].works].size == MILL) n += p->lorry[i].cans + p->lorry[i].raw / MIX; return n;
 }
 static int64_t on_rope(const State *s, int g) { const Ship *h = &s->world.play.ship; return h->spare[0] == g + 1 && h->box < 0 ? -h->box : 0; }
+static int64_t under_way(const State *s, int g, int fish) { // cans or your own wheat on the way to the quay. fish: count the cans that will come out of the fish at the factories as well
+    const Play *p = &s->world.play; int64_t n = 0; for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (w->on && w->linked && !w->rise && (g == G_WHEAT ? w->size == FARM : w->size <= BIG)) n += w->cans + (g == G_CAN && fish ? w->raw * 6 / 10 : 0); }
+    for (int i = 0; i < LORRIES; i++) { const Lorry *l = &p->lorry[i]; const int size = p->works[l->works].size; if (l->on && (g == G_WHEAT ? size == FARM : size <= BIG)) n += l->cans + (g == G_CAN && fish ? l->raw * 6 / 10 : 0); } return n;
+}
+int32_t deals_cans(const State *s, const Deal *d) { // kilos of cans you would be short of with this order too. 0: you will manage. What is caught from now on takes two and a half days to get into a can and onto the ship
+    double all = d->kg - s->world.play.cans - (double)under_way(s, G_CAN, 1); for (int i = 0; i < DEALS; i++) { const Deal *q = &s->world.trade.deal[i]; if (q->on && q->good == G_CAN) all += q->kg - q->sent; } return (int32_t)fmax(all - play_cans(s) * .8 * fmax((double)d->days / DAY - 2.5, 0), 0);
+}
 int32_t deals_missing(const State *s, int g) { // kilos that all your orders need and nobody has bought yet
     const Trade *t = &s->world.trade; int64_t want = 0; const int part = g == G_ORE || g == G_FUEL, need = part ? G_STEEL : g;
     for (int i = 0; i < DEALS; i++) if (t->deal[i].on && t->deal[i].good == need) want += t->deal[i].kg - t->deal[i].sent;
@@ -62,8 +69,8 @@ static void offer(State *s, int k) {
 }
 static void over(State *s, Deal *d) { s->world.trade.last = *d; d->on = 0; }
 static void end(State *s, Deal *d) { // too late: they buy it from someone else, and you give back what you got for nothing
-    Trade *t = &s->world.trade; Play *p = &s->world.play; const int64_t owe = d->early + d->pay * 15 / 100 - (int64_t)((double)d->pay * d->sent / d->kg); t->missed++; if (owe > 0) play_spend(p, owe); else play_earn(p, -owe);
-    int other = 1; for (int i = 1; i < NATIONS; i++) if (i != d->who && s->world.earth.n.of[i].K[d->good] * (.5 + roll(s, 100) / 100.) > s->world.earth.n.of[other].K[d->good]) other = i; const int64_t lost = owe > 0 ? owe : 0; over(s, d); tell(s, NEWS_LATE, lost / 100 * 100 + other);
+    Trade *t = &s->world.trade; Play *p = &s->world.play; const int64_t owe = d->early - d->early * d->sent / d->kg + d->pay * 15 / 100; t->missed++; play_spend(p, owe); // and a fine
+    int other = 1; for (int i = 1; i < NATIONS; i++) if (i != d->who && s->world.earth.n.of[i].K[d->good] * (.5 + roll(s, 100) / 100.) > s->world.earth.n.of[other].K[d->good]) other = i; over(s, d); tell(s, NEWS_LATE, owe / 100 * 100 + other);
 }
 int deals_order(State *s, const Order *o) {
     Trade *t = &s->world.trade; Play *p = &s->world.play;
@@ -90,8 +97,8 @@ int deals_due(const State *s, uint32_t in) { // is there anything for the ship t
     for (int i = 0; i < DEALS; i++) { const Deal *d = &t->deal[i]; if (!d->on) continue; const int32_t have = d->good == G_CAN ? p->cans : t->stock[d->good], left = d->kg - d->sent; if (have >= left || have >= 5000 || (have > 0 && d->until < p->tick + 2 * DAY)) return 1; }
     return 0;
 }
-int deals_wait(const State *s) { // a few seconds more and it would be on board: then the ship waits for it
-    if (deals_due(s, 1200)) return 1; const Trade *t = &s->world.trade; for (int i = 0; i < DEALS; i++) if (t->deal[i].on && t->deal[i].good == G_STEEL && steel_in(s) > 0 && s->world.play.ship.t < 2 * DAY) return 1; return 0;
+int deals_wait(const State *s) { // what you promised is being made or driven to the quay: the ship waits for it, up to two days
+    if (deals_due(s, 1200)) return 1; const Trade *t = &s->world.trade; if (s->world.play.ship.t >= 2 * DAY) return 0; for (int i = 0; i < DEALS; i++) { const Deal *d = &t->deal[i]; if (d->on && d->sent < d->kg && (d->good == G_STEEL ? steel_in(s) : d->good == G_CAN || d->good == G_WHEAT ? under_way(s, d->good, 1) : 0) > 0) return 1; } return 0;
 }
 int deals_lift(State *s) { // the next box, up on the rope
     Trade *t = &s->world.trade; Play *p = &s->world.play; Ship *h = &p->ship;
@@ -100,12 +107,12 @@ int deals_lift(State *s) { // the next box, up on the rope
     Deal *d = &t->deal[next]; const int g = d->good; int32_t *have = g == G_CAN ? &p->cans : &t->stock[g], left = d->kg - d->sent, kg = left < BOX_BIG ? left : BOX_BIG; if (kg > *have) { if (*have < 1000 && h->t < 1200) return 0; kg = *have; }
     t->hang = g == G_CAN ? kg * p->can_price : t->worth[g] * kg / *have; if (g != G_CAN) t->worth[g] -= t->hang; *have -= kg; h->box = kg; h->spare[0] = (uint8_t)(g + 1); h->spare[1] = (uint8_t)(next + 1); return 1;
 }
-int64_t deals_land(State *s) { // it is down: on the quay, or in the ship. Returns what you were paid
+int64_t deals_land(State *s) { // it is down: on the quay, or in the ship. Returns what you were paid: part of it when you say yes, the rest with every box
     Trade *t = &s->world.trade; Play *p = &s->world.play; Ship *h = &p->ship; const int g = h->spare[0] - 1, i = h->spare[1] - 1; int64_t got = 0;
     if (h->box < 0) { t->stock[g] -= h->box; t->worth[g] += t->hang; if (!deals_due(s, 0)) tell(s, NEWS_LANDED_IN, g); }
     else if (i < 0) { if (g == G_CAN) p->cans += h->box; else { t->stock[g] += h->box; t->worth[g] += t->hang; } } // the order ended while it hung there: back on the quay
-    else { Deal *d = &t->deal[i]; d->sent += h->box; t->sent[g] += h->box; if (g == G_CAN) p->shipped += h->box; const double part = (double)d->pay * h->box / d->kg; play_makes(p, part - t->hang); t->profit += (int64_t)(part - t->hang);
-        if (d->sent >= d->kg) { got = play_earn(p, d->pay - d->early); t->earned += d->pay; t->done++; over(s, d); tell(s, NEWS_DONE, got); } }
+    else { Deal *d = &t->deal[i]; const int64_t rest = d->pay - d->early, had = rest * d->sent / d->kg; d->sent += h->box; got = play_earn(p, rest * d->sent / d->kg - had); t->sent[g] += h->box; if (g == G_CAN) p->shipped += h->box; const double part = (double)d->pay * h->box / d->kg; play_makes(p, part - t->hang); t->profit += (int64_t)(part - t->hang);
+        if (d->sent >= d->kg) { t->earned += d->pay; t->done++; over(s, d); tell(s, NEWS_DONE, d->pay); } }
     t->hang = 0; h->box = 0; h->spare[0] = h->spare[1] = 0; return got;
 }
 
@@ -116,7 +123,7 @@ int32_t deals_load(State *s, int32_t kg) { // ore and fuel onto a lorry
     t->worth[G_ORE] -= a; t->worth[G_FUEL] -= b; t->in_mill += a + b; t->stock[G_ORE] -= o; t->stock[G_FUEL] -= f; return kg;
 }
 void deals_steel(State *s, int32_t kg) { Trade *t = &s->world.trade; if (kg <= 0) return; const double all = (double)steel_in(s) + kg, w = t->in_mill * kg / all; t->in_mill -= w; t->worth[G_STEEL] += w; t->stock[G_STEEL] += kg; } // unloaded at the harbour: call it when the lorry is empty
-void deals_smelt(State *s, Works *w) { int32_t kg = MILL_HOUR * MIX; if (kg > w->raw) kg = w->raw; kg = kg / MIX * MIX; w->raw -= kg; w->cans += kg / MIX; w->made += kg / MIX; Trade *t = &s->world.trade; t->made += kg / MIX; t->used[G_ORE] += kg / MIX * ORE_FOR; t->used[G_FUEL] += kg / MIX * FUEL_FOR; }
+void deals_smelt(State *s, Works *w, float share) { int32_t kg = (int32_t)(MILL_HOUR * share) * MIX; if (kg > w->raw) kg = w->raw; kg = kg / MIX * MIX; w->raw -= kg; w->cans += kg / MIX; w->made += kg / MIX; Trade *t = &s->world.trade; t->made += kg / MIX; t->used[G_ORE] += kg / MIX * ORE_FOR; t->used[G_FUEL] += kg / MIX * FUEL_FOR; }
 
 // ---- what to do next ----
 static int32_t grown(const State *s, int k, uint32_t until) { // the wheat your farm can have on the quay by then: what is on the road, what lies in the yard, and what still grows
@@ -126,17 +133,19 @@ static int32_t grown(const State *s, int k, uint32_t until) { // the wheat your 
 int deals_step(const State *s, int i) { // for one order
     const Trade *t = &s->world.trade; const Play *p = &s->world.play; const Deal *d = &t->deal[i]; if (!d->on) return STEP_NONE; const int g = d->good, mill = play_mill(p);
     if (g == G_CAN) { int works = 0, loose = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG) works++, loose += !p->works[k].linked; return !works ? STEP_FISHERY : loose == works ? STEP_ROAD : STEP_WAIT; }
-    if (g == G_STEEL && mill >= 0) { if (deals_missing(s, G_ORE)) return STEP_ORE; if (deals_missing(s, G_FUEL)) return STEP_FUEL; if (!p->works[mill].linked) return STEP_ROAD; return STEP_WAIT; }
+    if (g == G_STEEL && mill >= 0) { if (deals_missing(s, G_ORE)) return STEP_ORE; if (deals_missing(s, G_FUEL)) return STEP_FUEL; Supply u; power_supply(s, &u); if (power_lack(s, &u, mill)) return STEP_POWER; if (!p->works[mill].linked) return STEP_ROAD; return STEP_WAIT; }
     const int farm = play_farm(p); if (g == G_WHEAT && farm >= 0 && deals_missing(s, g) <= grown(s, farm, d->until)) return p->works[farm].linked ? STEP_WAIT : STEP_ROAD; // your own farm grows it in time
     return deals_missing(s, g) ? g == G_STEEL ? STEP_STEEL : STEP_BUY : STEP_WAIT;
 }
+int deals_open(const State *s) { const Trade *t = &s->world.trade; return s->world.play.sold > 0 || t->done || t->missed || deals_running(t); } // the world only asks you for something once you have sold it something
 int deals_aim(const State *s, int *which) { // one thing at a time: orders first, and while their ships are at sea, your own country
-    const Trade *t = &s->world.trade; const Play *p = &s->world.play; int own = play_aim(p); *which = -1; if (own == AIM_FISHERY && t->done && play_farm(p) < 0) own = AIM_FARM; // you live from orders: bread first
-    if (own == AIM_FEED) return own; int64_t due = INT64_MAX; int aim = -1;
-    for (int i = 0; i < DEALS; i++) { const int k = deals_step(s, i); if (k <= STEP_WAIT || t->deal[i].until >= due) continue; due = t->deal[i].until; *which = i; aim = k == STEP_FISHERY ? AIM_FISHERY : k == STEP_ROAD ? AIM_ROAD : k == STEP_STEEL ? AIM_MILL : AIM_BUY; }
-    if (aim >= 0) return aim; int any = 0; for (int k = 0; k < OFFERS; k++) any |= t->offer[k].on; if (own == AIM_ROAD || (own == AIM_STORE && deals_running(t) && p->cash >= COST_STORE) || (own == AIM_FARM && deals_running(t) && p->cash >= COST_FARM)) return own; return any && deals_running(t) < deals_most(t) ? AIM_ORDER : own;
+    const Trade *t = &s->world.trade; const Play *p = &s->world.play; const int own = play_aim(s), power = own == AIM_POWER || own == AIM_MORE; *which = -1; if (!deals_open(s)) return own; int64_t due = INT64_MAX; int aim = -1;
+    for (int i = 0; i < DEALS; i++) { const int k = deals_step(s, i); if (k <= STEP_WAIT || t->deal[i].until >= due) continue; due = t->deal[i].until; *which = i; aim = k == STEP_FISHERY ? AIM_FISHERY : k == STEP_ROAD ? AIM_ROAD : k == STEP_POWER ? (own == AIM_LINE || own == AIM_MORE ? own : AIM_POWER) : k == STEP_STEEL ? AIM_MILL : AIM_BUY; }
+    if (aim >= 0) return aim; int any = 0; for (int k = 0; k < OFFERS; k++) any |= t->offer[k].on; const int64_t c = p->cash;
+    if (own == AIM_ROAD || own == AIM_LINE || (power && c >= COST_GENERATOR) || (deals_running(t) && ((own == AIM_STORE && c >= COST_STORE) || (own == AIM_FARM && c >= COST_FARM)))) return own; // what stands still comes first
+    return any && deals_running(t) < deals_most(t) ? AIM_ORDER : own;
 }
 int deals_call(const State *s) { // nothing runs and somebody waits for you: then the orders come to you, and not again for six days if you say no
-    const Trade *t = &s->world.trade; const Play *p = &s->world.play; int any = 0; for (int i = 0; i < OFFERS; i++) any |= t->offer[i].on; for (int k = 0; k < WORKS; k++) if (p->works[k].on && !p->works[k].linked) return 0; /* first the road you are busy with */ if (!p->made || !any || deals_running(t) || !(p->boat[0].doing > SAILING || p->eaten)) return 0;
+    const Trade *t = &s->world.trade; const Play *p = &s->world.play; int any = 0; for (int i = 0; i < OFFERS; i++) any |= t->offer[i].on; for (int k = 0; k < WORKS; k++) if (p->works[k].on && !p->works[k].linked) return 0; /* first the road you are busy with */ if (!p->made || !any || deals_running(t) || !deals_open(s)) return 0;
     return !t->seen || p->tick - t->seen > 6 * DAY;
 }

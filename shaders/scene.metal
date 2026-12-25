@@ -101,6 +101,13 @@ vertex V scene_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vtx
     if (moves & X_FLAG) { float a = q.x * 1.5 - t * 4.2; w += float3(-k.s, 0, k.c) * sin(a) * 0.09 * q.x; w.y -= 0.02 * q.x * q.x * (1 + 0.3 * sin(a * 0.5)); c *= 0.90 + 0.16 * cos(a); o.col = half3(lin(c)); }
     if (m == MAT_HAND) { w = (f.hand * float4(q, 1)).xyz; N = (f.hand * float4(N, 0)).xyz; o.ao = 1; }
     o.w = w; o.n = half3(N); o.mat = m; o.pos = f.vp * float4(w, 1);
+    if (m == MAT_WIRE) { // k.a: how much higher the far end is, in centimetres above -327.68 m. k.b: 1, 2: the wires meet at the near, the far end. 4: power flows. From bit 8: how far along the line it starts, in decimetres
+        const float L = length(float2(k.c, k.s)), up = float(k.a) * 0.01 - 327.68, x = i.p[0], at = x * L + float(k.b >> 8) * 0.1; const float3 side = float3(-k.s, 0, k.c) / max(L, 0.01) * q.z * (k.b & 1 ? x : 1) * (k.b & 2 ? 1 - x : 1);
+        float4 P[3]; for (int e = 0; e < 3; e++) { const float t = x + (e - 1) * 0.02; P[e] = f.vp * float4(float3(k.p) + side + float3(t * k.c, t * up - 4 * t * (1 - t) * k.h, t * k.s), 1); }
+        const float tall = length(float3(f.vp[0][1], f.vp[1][1], f.vp[2][1])), aspect = tall / length(float3(f.vp[0][0], f.vp[1][0], f.vp[2][0])), w1 = P[1].w; float2 d = (P[2].xy * P[0].w - P[0].xy * P[2].w) * float2(aspect, 1); d = normalize(d + 1e-6);
+        const float spark = k.b & 4 ? pow(saturate(0.5 + 0.5 * cos((at - t * 14) * 0.11)), 30.0) : 0, wide = max(0.028 * tall / max(w1, 0.1), 0.0008 * (1 - smoothstep(900.0, 1500.0, w1))) * (1 + 1.3 * spark);
+        o.pos = P[1]; o.pos.xy += float2(-d.y / aspect, d.x) * wide * w1 * float(char(i.n[2])) / 127; o.w = float3(k.p) + side + float3(x * k.c, x * up, x * k.s); o.n = half3(0, 1, 0); o.ao = 1; o.mat = MAT_SOLID; o.col = half3(mix(lin(c), float3(1.0, 0.86, 0.42) * 1.5, spark));
+    }
     if (m == MAT_HAND) { o.pos.z = o.pos.z * 0.05 + 0.95 * o.pos.w; o.w = f.eye.xyz; } // always in front of walls
     return o;
 }

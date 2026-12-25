@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/banner.jpg" alt="Foundry: take the poorest country on Earth to number 1" width="100%"></p>
 
-You run **Zanzibar**, the poorest of 48 countries. You have $58,000, one fishing boat and 7,330 people to feed. They are hungry, so feed them first: the town, then the villages. Then can the fish they leave, sell it to the world, and climb the ranking one country at a time.
+You run **Zanzibar**, the poorest of 48 countries. You have $66,000, one fishing boat and 7,330 people to feed. Build your first factory, give it power, link it to the port, and your first cans are sold within a minute. Then feed every village, take orders from abroad, and climb the ranking one country at a time.
 
 The other 47 don't wait for you. They trade, get rich, go broke and fight wars over what's in the ground.
 

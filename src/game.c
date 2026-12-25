@@ -164,7 +164,9 @@ static void tick(State *s, const Input *in) {
 
 static void view(State *s, float a, float look_x, float look_y, View3 *v) { cam_view(s, a, look_x, look_y, v); globe_view(s, a, v); }
 static int update(State *s, Mesh *m, int slot, float ahead) { // ahead: how far the picture is past the last step, in steps
-    int changed = dig_update(s, m); live(s, m, slot, ahead); Vtx *v = m->v + fx_first(slot); uint32_t n = 0;
+    int changed = dig_update(s, m), rise = 0; live(s, m, slot, ahead); for (int i = 0; i < WORKS; i++) rise += s->world.play.works[i].on ? s->world.play.works[i].rise : 0; for (int i = 0; i < PLANTS; i++) rise += s->world.trade.power.plant[i].on ? s->world.trade.power.plant[i].rise : 0; for (int i = 0; i < WIRES; i++) rise += s->world.trade.power.wire[i].on ? s->world.trade.power.wire[i].rise : 0;
+    if (rise != s->rising && (!rise || rise < s->rising - 60 || rise > s->rising)) s->rising = rise, changed = 1; // what is being built throws a longer shadow twice a second
+    Vtx *v = m->v + fx_first(slot); uint32_t n = 0;
     for (int i = 0; i < 48; i++) { const Chip *c = &s->chips[i]; if (!c->life) continue;
         float r = .05f * fminf(c->life / 25.f, 1) * (.7f + (i % 5) * .2f), a = c->life * .13f + i; const float T[4][3] = {{cosf(a), .3f, sinf(a)}, {-sinf(a), .4f, cosf(a)}, {-.6f * cosf(a), -.9f, -.5f}, {.2f, .9f, -cosf(a)}};
         static const uint8_t F[12] = {0, 1, 2, 0, 1, 3, 1, 2, 3, 0, 2, 3};

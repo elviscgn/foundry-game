@@ -207,6 +207,34 @@ static void farm(Mesh *m) { // a red barn with a white cross on its doors, a sil
         if (d < 2) for (int i = 0; i < 7; i++) { static const float P[7][3] = {{-19, 0, -3}, {-16.6f, 0, -3}, {-19, 0, -.6f}, {-16.6f, 0, -.6f}, {-17.8f, 1.5f, -3}, {-17.8f, 1.5f, -.6f}, {-13.6f, 0, 1.6f}}; box(&b, P[i][0] - 1.1f, .05f + P[i][1], P[i][2] - .8f, P[i][0] + 1.1f, 1.5f + P[i][1], P[i][2] + .8f, i & 1 ? 0xe2c06a : 0xd6b05a, MAT_SOLID); } } DONE(27, 15);
     begin(&b, m, M_FIELD, 260, 900, 7000, 0); LEVELS(3) { level(&b); box(&b, -22, -2.4f, -17, 22, .04f, 17, 0x8a6a42, MAT_SOLID); wheat(&b, -21, -16, 21, 16, 3); } DONE(27, 2);
 }
+static void lying(B *b, float x0, float x1, float y, float z, float r, int n, uint32_t col) { // a tank on its side
+    for (int i = 0; i < n; i++) { V3 p[2][2]; for (int e = 0; e < 2; e++) { const float a = 6.2832f * (float)(i + e) / (float)n; p[e][0] = v3(x0, y + cosf(a) * r, z + sinf(a) * r); p[e][1] = v3(x1, p[e][0].y, p[e][0].z); }
+        quad(b, p[1][0], p[1][1], p[0][1], p[0][0], col, MAT_SOLID); tri(b, v3(x1, y, z), p[0][1], p[1][1], dim(col, .9f), MAT_SOLID); tri(b, v3(x0, y, z), p[1][0], p[0][0], dim(col, .9f), MAT_SOLID); }
+}
+static void generator(Mesh *m) { // a big engine in its housing with two exhausts, its tank of fuel, and the box where the line starts
+    B b; begin(&b, m, M_GENERATOR, 260, 1000, 7000, 0); LEVELS(3) { level(&b); const int n = d == 0 ? 16 : 8; const uint32_t Y = 0xf2a02c, G = 0x3a4047; box(&b, -9, -2.4f, -7, 9, .05f, 7, 0x8f8a84, MAT_SLAB);
+        box(&b, -7.4f, .05f, -5.2f, 3.2f, .5f, 1.2f, G, MAT_SOLID); box(&b, -7.1f, .5f, -4.9f, 2.9f, 4.1f, .9f, Y, MAT_SOLID); box(&b, -6.6f, 4.1f, -4.4f, 2.4f, 4.5f, .4f, G, MAT_SOLID); box(&b, 2.86f, .9f, -4.4f, 3.06f, 3.8f, .4f, 0x22272c, MAT_SOLID); // the housing, its roof and the radiator
+        if (d < 2) { for (int i = 0; i < 6; i++) box(&b, 3.04f, 1.12f + i * .44f, -4.4f, 3.14f, 1.3f + i * .44f, .4f, 0x7b858e, MAT_SOLID); for (int i = 0; i < 4; i++) { const float x = -6.75f + i * 2.4f; box(&b, x, .85f, .88f, x + 2.1f, 3.8f, .99f, 0xffb74a, MAT_SOLID); for (int j = 0; j < 4; j++) box(&b, x + .3f, 1.95f + j * .42f, .97f, x + 1.8f, 2.17f + j * .42f, 1.05f, G, MAT_SOLID); } }
+        for (int e = 0; e < 2; e++) { const float x = -5.2f + e * 2.3f; cyl(&b, x, -3.1f, .42f, .42f, 4.5f, 7.6f, n, 0x6a747d, MAT_SOLID, 0); cyl(&b, x, -3.1f, .52f, .52f, 7.4f, 8.6f, n, RED, MAT_SOLID, 1); } // the exhausts
+        lying(&b, -6.8f, 1.4f, 2.05f, 4.3f, 1.35f, n, 0xf4f1ea); lying(&b, -3.4f, -2.0f, 2.05f, 4.3f, 1.39f, n, 0xe0553d); for (int e = 0; e < 2; e++) box(&b, -5.6f + e * 5.4f, .05f, 3.3f, -5.1f + e * 5.4f, 1.3f, 5.3f, G, MAT_SOLID); if (d < 2) beam(&b, v3(-2.7f, .7f, 3.2f), v3(-2.7f, .7f, .9f), .18f, .18f, G, MAT_SOLID); // the tank of fuel
+        box(&b, 4.9f, .05f, -5.8f, 7.9f, 2.3f, -2.9f, 0x7d8a94, MAT_SOLID); if (d < 2) for (int i = 0; i < 5; i++) box(&b, 5.1f + i * .58f, .4f, -2.9f, 5.35f + i * .58f, 2.0f, -2.5f, 0x66727c, MAT_SOLID); for (int i = 0; i < 3; i++) cyl(&b, 5.5f + i * .9f, -4.2f, .17f, .10f, 2.3f, 3.75f, d ? 5 : 9, WHITE, MAT_SOLID, 1); // the line hooks on here
+        if (d < 2) { box(&b, 4.6f, .05f, 1.4f, 4.9f, 2.9f, 1.7f, G, MAT_SOLID); box(&b, 4.0f, 1.9f, 1.66f, 5.5f, 3.0f, 1.76f, 0xf2a02c, MAT_SOLID); tri(&b, v3(4.9f, 2.85f, 1.78f), v3(4.42f, 2.36f, 1.78f), v3(4.78f, 2.42f, 1.78f), G, MAT_SOLID); tri(&b, v3(4.6f, 2.02f, 1.78f), v3(5.06f, 2.52f, 1.78f), v3(4.72f, 2.46f, 1.78f), G, MAT_SOLID); } } DONE(11.5f, 9); // careful: electricity
+}
+static void solar(Mesh *m) { // four rows of dark blue glass leaning towards the sun, and the box where the line starts
+    B b; begin(&b, m, M_SOLAR, 240, 1000, 7000, 0); LEVELS(3) { level(&b); const float DEEP = 3.8f, HI = 2.6f, LO = .8f, len = sqrtf(DEEP * DEEP + (HI - LO) * (HI - LO)), ny = DEEP / len, nz = (HI - LO) / len; box(&b, -17, -2.4f, -12.5f, 17, .04f, 12.5f, 0xb3ab8d, MAT_SOLID);
+        for (int r = 0; r < 4; r++) { const float X0 = -15.6f, X1 = r ? 15.6f : 11.2f, za = -10.9f + r * 5.9f, zb = za + DEEP;
+            quad(&b, v3(X0, HI, za), v3(X0, LO, zb), v3(X1, LO, zb), v3(X1, HI, za), 0x1c4478, MAT_GLASS); quad(&b, v3(X1, HI - .09f, za), v3(X1, LO - .09f, zb), v3(X0, LO - .09f, zb), v3(X0, HI - .09f, za), 0x8d979f, MAT_SOLID); box(&b, X0, LO - .1f, zb - .02f, X1, LO + .03f, zb + .05f, 0xe6eaec, MAT_SOLID); box(&b, X0, HI - .1f, za - .05f, X1, HI + .03f, za + .02f, 0xe6eaec, MAT_SOLID);
+            if (d < 2) { const int each = (int)((X1 - X0) / (d ? 5.2f : 2.6f) + .5f); const float w = d ? .07f : .05f; for (int i = 0; i <= each; i++) { const float x = mixf(X0 + w, X1 - w, (float)i / (float)each), oy = .03f * ny, oz = .03f * nz; quad(&b, v3(x - w, HI + oy, za + oz), v3(x - w, LO + oy, zb + oz), v3(x + w, LO + oy, zb + oz), v3(x + w, HI + oy, za + oz), 0xdfe5e8, MAT_SOLID); }
+                { const float y = (HI + LO) / 2 + .03f * ny, z = (za + zb) / 2 + .03f * nz, dy = w * nz, dz = w * ny; quad(&b, v3(X0, y + dy, z - dz), v3(X0, y - dy, z + dz), v3(X1, y - dy, z + dz), v3(X1, y + dy, z - dz), 0xdfe5e8, MAT_SOLID); }
+                for (int i = 0; i < 6; i++) { const float x = mixf(X0 + 1, X1 - 1, i / 5.f); box(&b, x - .08f, 0, za + .5f, x + .08f, HI - .3f, za + .66f, 0x8d979f, MAT_SOLID); box(&b, x - .08f, 0, zb - .6f, x + .08f, LO + .15f, zb - .44f, 0x8d979f, MAT_SOLID); } } }
+        box(&b, 12.7f, .04f, -11.4f, 16.4f, 2.5f, -8.2f, WHITE, MAT_SOLID); box(&b, 12.5f, 2.5f, -11.6f, 16.6f, 2.72f, -8.0f, 0x3a4047, MAT_SOLID); box(&b, 13.3f, .05f, -8.22f, 14.4f, 2.1f, -8.12f, 0xf2a02c, MAT_SOLID); for (int i = 0; i < 3; i++) cyl(&b, 14.0f + i * .6f, -9.8f, .13f, .08f, 2.7f, 3.35f, d ? 5 : 9, WHITE, MAT_SOLID, 1);
+        if (d < 2) { for (int k = -1; k <= 1; k += 2) box(&b, -17, 0, k * 12.3f - .14f, 17, .32f, k * 12.3f + .14f, 0xe6e0d2, MAT_SOLID), box(&b, k * 16.8f - .14f, 0, -12.4f, k * 16.8f + .14f, .32f, 12.4f, 0xe6e0d2, MAT_SOLID); } } DONE(21, 4);
+}
+static void lines(Mesh *m) { // a wooden pole that carries three wires, and the three wires to the next one: x runs from 0 to 1, the graphics chip hangs them up
+    B b; begin(&b, m, M_POLE, 170, 700, 3000, 0); LEVELS(3) { level(&b); const int n = d == 0 ? 10 : d == 1 ? 6 : 4; const float r = d < 2 ? .21f : .3f; cyl(&b, 0, 0, r, r * .68f, -1, HANGS - .3f, n, gray(1), MAT_PAINT, 1); beam(&b, v3(0, HANGS - .65f, -1.12f), v3(0, HANGS - .65f, 1.12f), .17f, .2f, gray(.82f), MAT_PAINT);
+        if (d < 2) for (int k = -1; k <= 1; k++) cyl(&b, 0, k * .95f, .10f, .07f, k ? HANGS - .56f : HANGS - .3f, HANGS + .04f, d ? 5 : 8, WHITE, MAT_SOLID, 1); if (!d) for (int k = -1; k <= 1; k += 2) beam(&b, v3(.05f, HANGS - 1.5f, k * .1f), v3(.05f, HANGS - .7f, k * .75f), .07f, .07f, gray(.7f), MAT_PAINT); } DONE(1.3f, 9);
+    begin(&b, m, M_WIRE, 2e8f, 0, 0, 0); LEVELS(1) { level(&b); enum { N = 24 }; for (int k = -1; k <= 1; k++) for (int i = 0; i < N; i++) { static const uint8_t F[6] = {0, 1, 2, 0, 2, 3}; for (int e = 0; e < 6; e++) { const int c = F[e]; pt(&b, v3((float)(i + (c == 1 || c == 2)) / N, 0, k * .95f), v3(0, 0, c > 1 ? 1 : -1), 0x2a2f35, MAT_WIRE, 0); } } } DONE(1, 1);
+}
 static void yours(Mesh *m) {
     B b; begin(&b, m, M_TRAWLER, 190, 800, 6000, 0); LEVELS(3) { level(&b); b.extra = X_FLOAT; // your fishing boats: wheelhouse in front, net and winch behind
         const Hull H = {15, 4.7f, 1.7f, 1.5f, .25f, 1.1f, .28f, .28f, .46f, .80f, 1.5f, .5f, 0xb8392b, 0, WHITE, WHITE, 0xb98a55, MAT_PAINT, 0}; hull(&b, H); const float X0 = .9f, X1 = 4.2f, Y = 1.1f;
@@ -233,6 +261,6 @@ static void yours(Mesh *m) {
         for (int k = -1; k <= 1; k += 2) { beam(&b, v3(-1.0f, .9f, k * .8f), v3(-.1f, 6.2f, 0), .22f, .22f, D, MAT_SOLID); beam(&b, v3(-1.7f, 1.5f, k * .95f), v3(-1.7f, .7f, k * .55f), .16f, .16f, D, MAT_SOLID); } box(&b, -2.1f, .7f, -.9f, -1.0f, .95f, .9f, D, MAT_SOLID); for (int i = 0; i < 3; i++) box(&b, -1.95f, 1.2f, -.6f + i * .42f, -1.15f, 1.95f, -.25f + i * .42f, i & 1 ? 0xb89a68 : 0xa88a5a, MAT_SOLID); // the winch
         box(&b, 11.7f, 13.55f, -.2f, 12.2f, 14.1f, .2f, D, MAT_SOLID); beam(&b, v3(-1.5f, 1.8f, 0), v3(0, 13.6f, 0), .07f, .07f, R, MAT_SOLID); } DONE(12.5f, 15);
     begin(&b, m, M_ROPE, 600, 0, 0, 0); LEVELS(1) { level(&b); box(&b, -.07f, 0, -.07f, .07f, 1, .07f, 0x3a3128, MAT_SOLID); } DONE(.2f, 1);
-    cannery(m, 0); cannery(m, 1); store(m); mill(m); farm(m);
+    cannery(m, 0); cannery(m, 1); store(m); mill(m); farm(m); generator(m); solar(m); lines(m);
 }
 void craft_build(Mesh *m) { yours(m); traffic(m); ships(m); street(m); }
