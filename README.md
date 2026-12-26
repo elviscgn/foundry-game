@@ -32,7 +32,7 @@ Pick a spot next to your factories and the track finds its own way to the port. 
 
 ## Watch the town grow tall
 
-<img src="docs/town.jpg" alt="Zanzibar Town on day 31, with apartment blocks behind the old stone houses" width="100%">
+<img src="docs/town.jpg" alt="Zanzibar Town on day 35, with apartment blocks behind the old stone houses" width="100%">
 
 The island is limestone, so you can make your own cement. Your town takes it first and swaps old houses for apartment blocks as long as there is work. Ships buy the rest.
 

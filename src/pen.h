@@ -7,7 +7,7 @@
 #include <string.h>
 
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
-enum { PAPER = 0xfbf8f2, INSET = 0xefe9dd, RULE = 0xd9d1c1, TEXT = 0x17262e, FAINT = 0x5d6b70, GO = 0x0c7d4b, GAIN = 0x0b7445, LOSS = 0xb93a1f, PICK = 0x1478b8, SHADOW = 0x0a1c28, RED_INK = 0xc8381f }; // the whole colour scheme of the cards. Another look is another line like this one
+enum { PAPER = 0x0a2233, INSET = 0x2b5468, RULE = 0x5f8297, TEXT = 0xffffff, FAINT = 0xdce8ee, GO = 0xd63e1c, GAIN = 0x8bebb4, LOSS = 0xffb19c, PICK = 0xf0563a, SHADOW = 0x051a30, RED_INK = 0xd63e1c }; // the whole colour scheme: white words straight on the world, red for what you can do
 enum { LEFT, MIDDLE, RIGHT };
 enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_TOWN = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_NORTH = 286, W_RANK = 290, W_BOOKS = 640, W_ORDER = 384, W_PANEL = 720, W_MARKET = 740 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
@@ -61,20 +61,21 @@ __attribute__((unused)) static void knob(Pen *p, float x, float y, float r, int 
 }
 
 // ---- cards ----
-static int picture(int art) { return art == I_ORDERS || art == I_TRADE ? -18 : art == I_POWER ? I_GENERATOR : art == I_PEOPLE || art == I_RANK ? I_HOUSE : art; } // the model that stands for something without one of its own
+__attribute__((unused)) static int picture(int art) { return art == I_ORDERS || art == I_TRADE ? -18 : art == I_POWER ? I_GENERATOR : art == I_PEOPLE || art == I_RANK ? I_HOUSE : art; } // the model that stands for something without one of its own
 __attribute__((unused)) static int card(Pen *p, float x0, float y0, float x1, float y1, float r) { // everything on it is written with p->plain = 1. Returns its place, for card_to
-    const float k = p->k, b = 26 * k; Ui *u = p->u; const int at = (int)p->d->n; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b + 9 * k, x1 + b, y1 + b + 9 * k, SHADOW, .46f); q->p = r * k; q->q = b; round_box(p, x0, y0, x1, y1, r * k, 0, PAPER, 1); if ((int)p->d->n != at + 2) return -1;
+    const float k = p->k, b = 84 * k; Ui *u = p->u; const int at = (int)p->d->n; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b, x1 + b, y1 + b, SHADOW, .60f); q->q = 82 * k; q->p = fminf(60 * k, fminf(y1 - y0, x1 - x0) / 2); round_box(p, x0, y0, x1, y1, r * k, 0, SHADOW, .02f); if ((int)p->d->n != at + 2) return -1;
     if (p->a > .5f && u->lids[1] < 20) { float *l = u->lid[1][u->lids[1]++]; l[0] = x0; l[1] = y0; l[2] = x1; l[3] = y1; if (p->f->x >= x0 && p->f->x <= x1 && p->f->y >= y0 && p->f->y <= y1) p->d->hot |= HOT_COVER; } return at;
 }
 __attribute__((unused)) static void card_to(Pen *p, int at, float y1) { // once it is known how much is on the last card: where it ends
-    if (at < 0) return; p->q[at].box[3] = y1 + 35 * p->k; p->q[at + 1].box[3] = y1; Ui *u = p->u; if (p->a <= .5f || !u->lids[1]) return; float *l = u->lid[1][u->lids[1] - 1]; l[3] = y1; if (p->f->x >= l[0] && p->f->x <= l[2] && p->f->y >= l[1] && p->f->y <= y1) p->d->hot |= HOT_COVER;
+    if (at < 0) return; p->q[at].box[3] = y1 + 84 * p->k; p->q[at + 1].box[3] = y1; Ui *u = p->u; if (p->a <= .5f || !u->lids[1]) return; float *l = u->lid[1][u->lids[1] - 1]; l[3] = y1; if (p->f->x >= l[0] && p->f->x <= l[2] && p->f->y >= l[1] && p->f->y <= y1) p->d->hot |= HOT_COVER;
 }
 __attribute__((unused)) static int wrapped(Pen *p, int font, float size, float x, float y, float room, float step, uint32_t rgb, const char *what) { // on as many lines as it takes. Returns how many
     char l[160]; int n = 0; while (*what) { int end = 0, best = 0; for (int i = 0; i < 159; i++) { if (what[i] && what[i] != ' ') continue; memcpy(l, what, (size_t)i); l[i] = 0; end = i; if (!best || wide(p, font, size, l) <= room) best = i; else break; if (!what[i]) break; } (void)end; if (!best) break; memcpy(l, what, (size_t)best); l[best] = 0; say(p, font, size, x, y + (float)n * step * p->k, LEFT, rgb, 1, "%s", l); n++; what += best; while (*what == ' ') what++; } return n;
 }
+enum { W_TABS = 832 }; // which numbers in Ui.warm: five for the tabs of the world pages
 __attribute__((unused)) static const char *const WORLD_TABS[] = {"Ranking", "Trade", "The Earth"};
 __attribute__((unused)) static void pill(Pen *p, float x0, float y0, float x1, float y1, float r) { // a small card that is only read: the mouse goes through it
-    const float k = p->k, b = 16 * k; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b + 5 * k, x1 + b, y1 + b + 5 * k, SHADOW, .42f); q->p = r * k; q->q = b; round_box(p, x0, y0, x1, y1, r * k, 0, PAPER, 1);
+    const float k = p->k, b = 16 * k; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b + 5 * k, x1 + b, y1 + b + 5 * k, SHADOW, .60f); q->p = r * k; q->q = b;
 }
 enum { B_GO, B_QUIET, B_OFF }; // something you can do, something smaller, something you can't do now
 __attribute__((unused)) static int button(Pen *p, int id, float x0, float y0, float x1, float y1, int kind, float size, const char *what) { // is it clicked?
@@ -85,10 +86,10 @@ __attribute__((unused)) static float fit(const Pen *p, int font, float size, flo
 __attribute__((unused)) static int choice(Pen *p, int id, float x, float y, float w, float h, int on, const char *what) { // one of a few words next to each other. Is it clicked?
     const float k = p->k; const int in = !on && over(p, x, y, x + w, y + h); const float g = warm(p, id, in || on); if (g > .01f) round_box(p, x, y, x + w, y + h, 11 * k, 0, INSET, on ? 1 : .6f * g); say(p, F_BIG, 20, x + w / 2, y + h / 2 + 7 * k, MIDDLE, on ? TEXT : FAINT, 1, "%s", what); return in && p->f->click;
 }
-__attribute__((unused)) static int sheet(Pen *p, float in, float *x, float *y, float *x1, float y1, int id, const char *const *tab, int n, int on, int live, int *shut) { // a page: one big card between the top and the buttons, with its tabs. x, y: where its own part begins, x1: its right side. Returns the tab that was clicked, or -1. id: two for the page, then one for every tab
-    const float k = p->k, W = p->f->w; quad(p, Q_ROUND, 0, 0, W, p->f->h, 0x06202f, .45f)->p = 0; const float top = 94 * k + (1 - in) * 14 * k; *x = W / 2 - 530 * k; *x1 = W / 2 + 530 * k; card(p, *x, top, *x1, y1, 18); int hit = -1; float at = *x + 14 * k;
-    for (int i = 0; i < n; i++) { const float w = wide(p, F_BIG, 20, tab[i]) + 34 * k; if (choice(p, id + 2 + i, at, top + 10 * k, w, 40 * k, i == on, tab[i]) && live) hit = i; at += w + 6 * k; }
-    const float cx = *x1 - 32 * k, cy = top + 30 * k; const int c = live && over(p, cx - 22 * k, cy - 22 * k, cx + 22 * k, cy + 22 * k); disc(p, cx, cy, (17 + 2 * warm(p, id, c)) * k, 0, INSET, 1); icon(p, I_CLOSE, cx, cy, 14, TEXT, 1, 1); *shut = c && p->f->click; *y = top + 58 * k; return hit;
+__attribute__((unused)) static int sheet(Pen *p, float in, float *x, float *y, float *x1, float y1, int id, const char *const *tab, int n, int on, int live, int *shut) { // a page: the world out of focus fills the screen, and the words lie on it. x, y: where its own part begins, x1: its right side. Returns the tab that was clicked, or -1. id: two for the page, then one for every tab
+    const float k = p->k, W = p->f->w; quad(p, Q_BLUR, 0, 0, W, p->f->h, NAVY, 1)->p = 1; p->d->hot |= live ? HOT_COVER : 0; (void)y1; const float top = 100 * k + (1 - in) * 14 * k; *x = W / 2 - 530 * k; *x1 = W / 2 + 530 * k; int hit = -1; float at = *x + 18 * k;
+    for (int i = 0; i < n; i++) { const float w = wide(p, F_BIG, 30, tab[i]); const int o = i != on && live && over(p, at - 8 * k, top, at + w + 8 * k, top + 48 * k); const float g = warm(p, id + 2 + i, o || i == on); say(p, F_BIG, 30, at, top + 34 * k, LEFT, i == on ? WHITE : FAINT, .72f + .28f * g, "%s", tab[i]); if (i == on) round_box(p, at, top + 46 * k, at + w, top + 49.5f * k, 1.7f * k, 0, RED, 1); if (o && p->f->click) hit = i; at += w + 34 * k; }
+    const float cx = *x1 - 36 * k, cy = top + 24 * k; const int c = live && over(p, cx - 24 * k, cy - 24 * k, cx + 24 * k, cy + 24 * k); knob(p, cx, cy, 19, I_CLOSE, 20, warm(p, id, c), 0); *shut = c && p->f->click; *y = top + 62 * k; return hit;
 }
 
 __attribute__((unused)) static void compass(Pen *p, float x, float y, float turn) { // comes up once the view is turned away from north. The red end points there, and a click turns you back
@@ -114,9 +115,9 @@ static void keep_clear(Pen *p, float x0, float y0, float x1, float y1, int words
 __attribute__((unused)) static float label(Pen *p, int id, float x, float y, float z, float dist, uint32_t dot, int art, const char *name, const char *more, int through, int ready) { // a name on a thin line above a place. Click it to fly there. through: also when something is in front of it. Returns how lit it is
     // A name that shows is not so quick to go: a hill has to hide more of it, and it may come closer to the edge.
     const float k = p->k, W = p->f->w, H = p->f->h; float *const was = &p->u->warm[id]; const float edge = *was > .3f && *was < 1.5f ? 10 * k : 24 * k; float at[2], sx = 0, sy = 0; int ok = p->a > .02f && cam_point(p->v, x, y, z, at), clear = 1; if (ok) { sx = W / 2 + at[0] * H / 2; sy = H / 2 - at[1] * H / 2; clear = in_sight(p->s, p->v->eye, x, y + (*was > .3f && *was < 1.5f ? 7 : 2), z); ok = ready && sx > edge && sx < W - edge && sy > 66 * k + edge && sy < H - 16 * k - edge; }
-    const float size = more ? 18 : art >= 0 ? 17 : 15, w = (fmaxf(wide(p, F_BIG, size, name), more ? wide(p, F_TEXT, 14, more) : 0) + (art >= 0 ? more ? 48 * k : 42 * k : 0)) / 2 + 9 * k, tall = (more ? 42 : art >= 0 ? 28 : 21) * k; float up = 0, mx = 0, side = 0; int fits = 0; // mx: the middle of the words, kept on the screen
+    const float size = more ? 18 : art >= 0 ? 17 : 15, w = (fmaxf(wide(p, F_BIG, size, name), more ? wide(p, F_TEXT, 14, more) : 0) + (art >= 0 ? more ? 40 * k : 34 * k : 0)) / 2 + 8 * k, tall = (more ? 42 : art >= 0 ? 28 : 21) * k; float up = 0, mx = 0, side = 0; int fits = 0; // mx: the middle of the words, kept on the screen
     for (int n = 0; ok && n < 21 && !fits; n++) { // above the place, nearest first, then hanging below it. Clear of other words and lines, and its own line crosses no words. If that can't be, it stays away
-        static const float SIDE[3] = {0, -1, 1}; const int row = n / 3; side = SIDE[n % 3]; up = row < 5 ? (44 + 26 * (float)row) * k : (row == 5 ? -24 : -50) * k - tall; mx = clampf(sx + side * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float y1 = sy - up, y0 = y1 - tall, l0 = up > 0 ? y1 : sy, l1 = up > 0 ? sy : y0; fits = y0 > 12 * k && y1 < H - 12 * k;
+        static const float SIDE[3] = {0, -1, 1}; const int row = n / 3; side = SIDE[n % 3]; up = row < 5 ? (44 + 26 * (float)row) * k : (row == 5 ? -24 : -50) * k - tall; mx = clampf(sx + side * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float y1 = sy - up, y0 = y1 - tall, l0 = up > 0 ? y1 : sy, l1 = up > 0 ? sy : y0; fits = y0 > 88 * k /* the top belongs to your country and the treasury */ && y1 < H - 12 * k;
         for (int i = 0; i < p->ntaken && fits; i++) { const float *r = p->taken[i]; if (r[4] == -(float)id) continue; if (mx + w > r[0] && mx - w < r[2] && y1 > r[1] && y0 < r[3]) fits = 0; if (r[4] > 0 && sx > r[0] - 4 * k && sx < r[2] + 4 * k && l1 > r[1] && l0 < r[3]) fits = 0; } }
     // From above to below it fades over. No blinking: something in the way for a moment only dims it a little, but once it goes it goes, and it is back when it has had room for a while and the view is nearly still.
     float *seen = was, *lift = was + 1, *lean = was + 2; // seen: 0 to 1 how much it shows, 2 to 3 the same on its way out, below 0 the seconds left to wait. While it waits, the other two hold where it was on the screen
@@ -125,12 +126,8 @@ __attribute__((unused)) static float label(Pen *p, int id, float x, float y, flo
     const int room = ok && fits && up * *lift > 0; ok = room && (clear || through); if (*seen < 1.5f && (!room || (!ok && *seen < .6f))) *seen += 2;
     float lit = *seen < 1.5f ? *seen : *seen - 2; const int leaves = *seen > 1.5f; ok &= !leaves; ease(&lit, ok, ok ? 9 : leaves ? 16 : 2, p->f->dt); *seen = !leaves ? lit : lit > .02f ? lit + 2 : -NAME_WAIT; if (room) ease(lift, up / k, 12, p->f->dt), ease(lean, side, 12, p->f->dt); if (lit < .01f || !(sx || sy)) return 0;
     up = *lift * k; mx = clampf(sx + *lean * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float l0 = up > 0 ? sy - up + 5 * k : sy, l1 = up > 0 ? sy : sy - up - tall - 1 * k; if (room) keep_clear(p, mx - w, sy - up - tall, mx + w, sy - up, 1), keep_clear(p, sx - 3 * k, l0 - 5 * k, sx + 3 * k, l1 + 5 * k, 0);
-    const int in = ok && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); if (in) p->d->hot |= HOT_SIGN; const float a = p->a; p->a *= lit;
-    const int act = dot == RED; const uint32_t mark = act ? GO : in ? PICK : dot; round_box(p, sx - .9f * k, l0 - 5 * k, sx + .9f * k, l1, .9f * k, 0, act || in ? mark : WHITE, .95f); disc(p, sx, sy, (in ? 6.4f : 5.2f) * k, 0, NAVY, .55f); disc(p, sx, sy, (in ? 5 : 3.8f) * k, clear || in ? 0 : 1.4f * k, mark, 1);
-    if (art >= 0) { // a small card. A green one does something when you click it
-        const float y0 = sy - up - tall, y1 = sy - up, r = more ? 12 * k : 10 * k; const int was_ = p->plain; p->plain = 1; Quad *q = quad(p, Q_SOFT, mx - w - 10 * k, y0 - 6 * k, mx + w + 10 * k, y1 + 13 * k, SHADOW, .5f); q->p = r; q->q = 10 * k; round_box(p, mx - w, y0, mx + w, y1, r, 0, act ? GO : PAPER, act ? 1 : .97f); if (in) round_box(p, mx - w, y0, mx + w, y1, r, 2 * k, act ? WHITE : PICK, 1);
-        const int toy = portrait(picture(art)); if (act) disc(p, mx - w + 25 * k, (y0 + y1) / 2, (more ? 17 : 11) * k, 0, PAPER, 1); if (toy >= 0) mini(p, toy, mx - w + 26 * k, (y0 + y1) / 2 - 1 * k, (act ? 34 : more ? 44 : 34) * k, 1); else icon(p, art, mx - w + 25 * k, (y0 + y1) / 2, more ? 22 : 18, NAVY, 1, 1);
-        say(p, F_BIG, size, mx - w + (more ? 53 : 49) * k, y0 + (more ? 18.5f : 20) * k, LEFT, act ? WHITE : TEXT, 1, "%s", name); if (more) say(p, F_TEXT, 14, mx - w + 53 * k, y0 + 35.5f * k, LEFT, act ? WHITE : FAINT, 1, "%s", more); p->plain = was_; }
-    else { say(p, F_BIG, size, mx, sy - up - (more ? 20 : 4) * k, MIDDLE, WHITE, 1, "%s", name); if (more) say(p, F_TEXT, 14, mx, sy - up - 2 * k, MIDDLE, WHITE, .92f, "%s", more); }
+    const int in = ok && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); if (in) p->d->hot |= HOT_SIGN; const float a = p->a; p->a *= lit; dim(p, sx, l0, sx, l1, 6 * k, .25f, .8f);
+    round_box(p, sx - .8f * k, l0, sx + .8f * k, l1, .8f * k, 0, in ? RED : WHITE, .95f); disc(p, sx, sy, (in ? 6.4f : 5.2f) * k, 0, NAVY, .55f); disc(p, sx, sy, (in ? 5 : 3.8f) * k, clear || in ? 0 : 1.4f * k, in ? RED : dot, 1);
+    if (art >= 0) { knob(p, mx - w + 21 * k, sy - up - (more ? 21 : 14) * k, more ? 16 : 13, art, more ? 20 : 17, in, dot == RED ? 1 : in); say(p, F_BIG, size, mx - w + (more ? 45 : 42) * k, sy - up - (more ? 24 : 8) * k, LEFT, WHITE, 1, "%s", name); if (more) say(p, F_TEXT, 14, mx - w + 45 * k, sy - up - 5 * k, LEFT, WHITE, .95f, "%s", more); } else say(p, F_BIG, size, mx, sy - up - (more ? 20 : 4) * k, MIDDLE, WHITE, 1, "%s", name); if (more && art < 0) say(p, F_TEXT, 14, mx, sy - up - 2 * k, MIDDLE, WHITE, .92f, "%s", more);
     p->a = a; if (in && p->f->click) { p->d->go[0] = x; p->d->go[1] = z; p->d->go[2] = dist; } return in ? lit : 0;
 }
