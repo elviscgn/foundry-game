@@ -17,7 +17,6 @@ float books_a_day(const State *s, int c, int way, float usd[BOOK_GOODS], float k
     return all;
 }
 static const char *cash(char out[32], double x) { char m[24]; x = fabs(x); if (x >= 9.95e8) snprintf(out, 32, "$%.1f billion", x / 1e9); else if (x >= 9.95e6) snprintf(out, 32, "$%.0f million", x / 1e6); else if (x >= 9.95e5) snprintf(out, 32, "$%.1f million", x / 1e6); else snprintf(out, 32, "$%s", commas(m, x)); return out; }
-static const char *weight(char out[32], double kg) { char m[24]; if (kg < 1000) snprintf(out, 32, "%.0f kg", kg); else if (kg < 1e4) snprintf(out, 32, "%.1f t", kg / 1000); else snprintf(out, 32, "%s t", commas(m, kg / 1000)); return out; }
 
 enum { B_CLOSE = W_BOOKS, B_ROW, B_WITH = B_ROW + NATIONS, B_BACK = B_WITH + 8, B_GROW = W_BOOKS + 72, BLUE = 0x2f86d3 };
 static const uint32_t SIDE[2] = {BLUE, RED};
@@ -38,7 +37,7 @@ static void stream(Pen *p, float edge, float hub, float y, float w, int c, int w
     for (int i = 0; i < n; i++) { const float mid = at + r[i].high / 2, join = in + r[i].thick / 2, ya = way == IMPORTS ? mid : join, yb = way == IMPORTS ? join : mid, size = (24 + 16 * fminf(r[i].thick / (40 * k), 1)) * k; const int many = 2;
         for (int j = 0; j < many; j++) { float u = p->u->clock * .11f + (float)j / (float)many + (float)i * .37f + (float)way * .2f; u -= floorf(u); const float e = u * u * (3 - 2 * u); good(p, r[i].what, mixf(x0, x1, u), mixf(ya, yb, e) - size * .12f, size * (1 + .06f * sinf(p->u->clock * 3 + (float)(i * 2 + j))), ramp(.02f, .12f, u) * ramp(.98f, .86f, u) * ramp(u - .1f, u + .1f, grow)); }
         good(p, r[i].what, text + 25 * k, mid - k, 54 * k * (.6f + .4f * grow), 1); char name[48]; snprintf(name, sizeof name, "%s", r[i].what == REST ? "Everything else" : r[i].what == VISITORS ? "Cloves and visitors" : r[i].what == SHOPS ? "Things for the shops" : !c && way == IMPORTS && r[i].what == G_MACH ? "Machines and parts" : GOOD_NAME[r[i].what]); if (name[0] >= 'a' && name[0] <= 'z') name[0] -= 32;
-        say(p, F_BOLD, 17, tx, mid - 4 * k, LEFT, TEXT, 1, "%s", name); if (!c && r[i].kg >= 1) say(p, F_TEXT, 16, tx, mid + 16 * k, LEFT, FAINT, 1, "%s \xc2\xb7 %s", cash(m, r[i].usd), weight(t, r[i].kg)); else say(p, F_TEXT, 16, tx, mid + 16 * k, LEFT, FAINT, 1, "%s", cash(m, r[i].usd)); at += r[i].high; in += r[i].thick; }
+        say(p, F_BOLD, 17, tx, mid - 4 * k, LEFT, TEXT, 1, "%s", name); if (!c && r[i].kg >= ITEM / 2) say(p, F_TEXT, 16, tx, mid + 16 * k, LEFT, FAINT, 1, "%s for %s", items(t, r[i].kg), cash(m, r[i].usd)); else say(p, F_TEXT, 16, tx, mid + 16 * k, LEFT, FAINT, 1, "%s", cash(m, r[i].usd)); at += r[i].high; in += r[i].thick; }
 }
 static void with(Pen *p, float x, float y, float w, int c, int way, int live) { // who it trades with. A click takes you to their books
     const Nations *n = &p->s->world.earth.n; float v[NATIONS] = {0}, all = 0; const float k = p->k; for (int j = 1; j < NATIONS; j++) if (j != c) for (int g = 0; g < GOODS; g++) v[j] += (way == IMPORTS ? n->flow[j][c][g] : n->flow[c][j][g]) * (float)nations_price(g); for (int j = 1; j < NATIONS; j++) all += v[j];

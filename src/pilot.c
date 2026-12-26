@@ -10,14 +10,14 @@ static int64_t mill_takes(const State *s) { // a steel mill, its power, the line
 }
 static Order supply(const State *s, int64_t *owed) { // what you promised comes first: the mill as soon as an order for steel can pay for it, then what has to be bought. owed: what is still to be paid for
     const Trade *t = &s->world.trade; const Play *p = &s->world.play; const int64_t c = p->cash;
-    for (int i = 0; i < DEALS; i++) { const int step = deals_step(s, i); const Deal *d = &t->deal[i]; if (step == STEP_STEEL && c > COST_MILL + 300000) { Pt w[8]; float r[8]; const int n = lay_spots(s, w, r); if (n) return (Order){.what = DO_MILL, .x = w[0].x, .z = w[0].z}; }
+    for (int i = 0; i < DEALS; i++) { const int step = deals_step(s, i); const Deal *d = &t->deal[i]; if (step == STEP_STEEL && s->world.food.skill >= MILL_SKILL && c > COST_MILL + 300000) { Pt w[8]; float r[8]; const int n = lay_spots(s, w, r); if (n) return (Order){.what = DO_MILL, .x = w[0].x, .z = w[0].z}; }
         const int g = step == STEP_ORE ? G_ORE : step == STEP_FUEL ? G_FUEL : step == STEP_BUY ? d->good : -1; if (g < 0) continue; Seller q[3]; const int n = deals_sellers(s, g, deals_missing(s, g), q); int from = -1; for (int k = 0; k < n; k++) if (!q[k].risk && q[k].cost <= c && p->tick + q[k].ticks + DAY * (g == d->good ? 1 : 3) < d->until && (from < 0 || q[k].cost < q[from].cost)) from = k; if (from >= 0) return (Order){.what = DO_BUY, .who = (uint32_t)(g | q[from].who << 4)}; int64_t least = 0; for (int k = 0; k < n; k++) if (!q[k].risk && (!least || q[k].cost < least)) least = q[k].cost; *owed += least; }
     return (Order){0};
 }
 static Order take(const State *s) { // say yes to the order that pays best
     const Trade *t = &s->world.trade; const Play *p = &s->world.play; const int64_t c = p->cash; int64_t most = 0; int best = -1; const int mill = play_mill(p); int fishery = 0; for (int k = 0; k < WORKS; k++) fishery |= p->works[k].on && p->works[k].size <= BIG && p->works[k].linked;
     if (deals_running(t) >= deals_most(t)) return (Order){0}; int busy = 0; for (int i = 0; i < DEALS; i++) busy |= t->deal[i].on && t->deal[i].good == G_STEEL;
-    for (int i = 0; i < OFFERS; i++) { const Deal *d = &t->offer[i]; if (!d->on || (d->good == G_CAN && (!fishery || deals_cans(s, d) > 0)) || (d->good == G_STEEL && (busy || (mill < 0 && c + d->early < mill_takes(s))))) continue; const int64_t v = left_over(s, d, d->good == G_STEEL); if (v > most && c + d->early > (d->pay - v) * (d->good == G_STEEL ? 0 : 1)) { most = v; best = i; } }
+    for (int i = 0; i < OFFERS; i++) { const Deal *d = &t->offer[i]; if (!d->on || (d->good == G_CAN && (!fishery || deals_cans(s, d) > 0)) || (d->good == G_STEEL && (busy || s->world.food.skill < MILL_SKILL || (mill < 0 && c + d->early < mill_takes(s))))) continue; const int64_t v = left_over(s, d, d->good == G_STEEL); if (v > most && c + d->early > (d->pay - v) * (d->good == G_STEEL ? 0 : 1)) { most = v; best = i; } }
     return best < 0 ? (Order){0} : (Order){.what = DO_TAKE, .who = (uint32_t)best};
 }
 static Order power(const State *s, int sun) { // a plant for whoever has none, then the line

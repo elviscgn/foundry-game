@@ -22,7 +22,7 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch, axe; uint32_t fly, groun
 } Player;
 
 #define TICK_HZ 120
-#define STATE_VERSION 11
+#define STATE_VERSION 12
 #define SWING_HIT 15u // ticks
 #define SWING_LEN 42u
 
@@ -70,6 +70,7 @@ typedef struct {
     Abroad earth; // where version 7 ends: the other countries
     Food food; // where version 8 ends: fish for the villages
     Trade trade; // where version 9 ends: orders from abroad
+    Kept kept; // where version 11 ends: the past of all six rankings
     int8_t dig[BRICKS][BRICK * BRICK * BRICK]; // distance to the dug surface, negative is air. Only the first nbricks are saved.
 } World;
 
@@ -222,7 +223,7 @@ void scene_ready(State *);
 void scene_patch(State *, int a, int b);
 Order pilot(Pilot *, const State *);
 void play_ready(State *), play_tick(State *, const Order *), live(State *, Mesh *, int slot, float ahead), live_ready(State *); int live_plan(const State *, float half[2]); // play.c, live.c
-void abroad_wake(State *), abroad_tick(State *, const Order *), play_news(Play *, int what, int64_t much); float world_gdp(const State *, int country), play_gdp_first(const State *); // abroad.c
+void abroad_wake(State *), abroad_tick(State *, const Order *), play_news(Play *, int what, int64_t much); void world_measure(const State *, int by, float has[NATIONS]); float world_past(const State *, int by, int country, int point), world_gdp(const State *, int country), play_gdp_first(const State *); // abroad.c
 int town_open(State *), lay_free(const State *, int home), grow_wants(const State *), grow_why(const State *), grow_model(const Home *, float *tall, uint32_t tick); void town_path(const Town *, const Home *, Reach out[3]), grow_wake(State *), grow_hour(State *), lay_taller(State *, int home), lay_house(State *, int home), lay_street(State *, int street, int from, int to);
 void grow_again(State *, int built); void lay_wake(State *), lay_works(State *, int k), lay_road(State *, int k), lay_loops(State *), lay_crane(State *), roads_paint(State *, int j0, int j1);
 enum { SITE_OK, SITE_WET, SITE_STEEP, SITE_TAKEN, SITE_ROAD, SITE_FAR };
@@ -239,7 +240,7 @@ int64_t play_earn(Play *, int64_t), play_tax(Play *, int64_t), play_spend(Play *
 void play_pay(Play *, int64_t); // half to the builders here, half abroad
 void power_supply(const State *, Supply *), power_hour(State *, const Supply *), power_tick(State *), power_ready(State *); int power_order(State *, const Order *), power_lack(const State *, const Supply *, int k), power_first(const State *, const Supply *, int *lack), power_spots(const State *, int kind, Pt *spot, float *line, int most), power_plants(const State *), power_end(const State *, int end, float *x, float *z); // power.c
 float power_town(const State *), power_used(const State *, const Supply *, int net), power_light(const State *, const Supply *, int *from), power_wants(int size), power_need(const State *, int k), power_link(const State *, const Supply *, int k, int *a, int *b); double power_bill(const State *, const Supply *);
-int play_has(const Play *, int size), play_first(const Play *, int size), play_loose(const Play *, int size), lay_schools(const State *, Pt spot[8], float road[8]); float play_seats(const State *, int ready), play_faster(const State *); int32_t deals_parts(const State *), deals_fit(State *, int32_t kg); void deals_forge(State *, Works *, float share), deals_machines(State *, int32_t kg);
+int play_has(const Play *, int size), play_first(const Play *, int size), play_loose(const Play *, int size), lay_schools(const State *, Pt spot[8], float road[8]); float play_skill_for(int size), play_seats(const State *, int ready), play_faster(const State *); int32_t deals_parts(const State *), deals_fit(State *, int32_t kg); void deals_forge(State *, Works *, float share), deals_machines(State *, int32_t kg);
 int play_kiln(const Play *), deals_use(State *, int good, int32_t kg), grow_taller(const State *); void deals_cement(State *, int32_t kg);
 int deals_order(State *, const Order *), deals_most(const Trade *), deals_train(const State *), deals_running(const Trade *), deals_sellers(const State *, int good, int32_t kg, Seller out[3]), deals_due(const State *, uint32_t in), deals_wait(const State *), deals_lift(State *), deals_step(const State *, int deal), deals_aim(const State *, int *deal), play_mill(const Play *);
 int32_t play_cans(const State *), deals_missing(const State *, int good), deals_cans(const State *, const Deal *offer), deals_mix(const State *), deals_load(State *, int32_t kg); int64_t deals_land(State *); uint32_t deals_sea(int who); void deals_tick(State *), deals_steel(State *, int32_t kg), deals_smelt(State *, Works *, float share);
@@ -255,7 +256,7 @@ void land_name(uint32_t kind, uint32_t seed, char out[40]); // what this very is
 // letters.c, ui.c
 void letters_make(Type *, uint8_t *picture);
 void desk(void *pen, int part, float y), atlas(void *pen), front(void *pen, float in), rank(void *pen, float in), books(void *pen, float in), orders(void *pen, float in), bar(void *pen, float in), desk_plan(void *pen, uint32_t what), desk_step(void *pen, int deal); void orders_open(Ui *, int deal); int desk_serves(int aim), desk_has(uint32_t what, int drawer), orders_rows(void *pen, float x0, float x1, float y, float step, int draw, int *act); const char *dollars(char out[32], double cents); int good_art(int good); const char *nth(char out[16], int n); // 48th
-const char *desk_port(const State *, char out[80]); void desk_town(void *pen);
+const char *desk_port(const State *, char out[80]); uint32_t desk_port_look(void); void desk_town(void *pen);
 void ui_draw(State *, const Type *, const Face *, const View3 *, Quad *, Did *);
 // game.c, dig.c, camera.c
 float ground_at(const State *, float x, float z);

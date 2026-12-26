@@ -29,7 +29,9 @@ typedef struct {
 #define DAYS_IN_ONE 10    // of theirs in a day of yours
 #define BEFORE 40         // days of the graph from before your time
 #define PAST 160
-typedef struct { Nations n; float was[NATIONS][BEFORE]; } Start;                           // what tools/bake.c writes
+typedef struct { Nations n; float was[NATIONS][BEFORE], knew[NATIONS][BEFORE], sold[NATIONS][BEFORE], guns[NATIONS][BEFORE]; } Start;                           // what tools/bake.c writes
+enum { BY_EACH, BY_ALL, BY_PEOPLE, BY_SKILL, BY_EXPORTS, BY_ARMY, MEASURES }; // the six things the ranking counts
+typedef struct { uint32_t on, spare; float of[MEASURES - BY_PEOPLE][NATIONS][PAST]; } Kept; // the same points in time as Past, for people, skills, exports and army. GDP is GDP per person times people
 typedef struct { uint32_t n; float every, next, day[PAST], of[NATIONS][PAST]; } Past;       // GDP per person over time, in your own days. Below 0: before you. every: days between two points
 #define BOOK_GOODS 16      // the goods, and one more for the rest: cloves and visitors one way, things for the shops the other
 #define BOOK_DAYS 10
@@ -41,4 +43,4 @@ typedef struct { uint32_t n; uint16_t v[16][PRICE_DAYS]; } Prices; // what the b
 typedef struct { Nations n; Past past; uint32_t buyer; float cans; uint32_t scale; Books books; Prices prices; uint8_t spare[4092 - sizeof(Books) - sizeof(Prices)]; } Abroad; // scale: 1 when the graph is in the dollars of nations_gdp() as it is now, 0 in a game from before the rich countries were moved up. // buyer: the country your cans go to. cans: what a can costs out there, 1 on your first day. spare: take new saved fields from here
 extern const char *const GOOD_NAME[GOODS];
 void nations_day(Nations *), nations_start(Nations *, uint64_t seed, int years), nations_passed(Nations *, int who, int place);
-double nations_price(int g), nations_pays(const Nations *, int country, int g), nations_asks(const Nations *, int country, int g), nations_far(int country); float nations_gdp(const Nation *);
+double nations_price(int g), nations_pays(const Nations *, int country, int g), nations_asks(const Nations *, int country, int g), nations_far(int country); float nations_gdp(const Nation *), nations_skill(const Nation *), nations_sells(const Nations *, int country);

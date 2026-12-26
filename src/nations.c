@@ -162,5 +162,7 @@ double nations_price(int g) { tables(); return base[g]; }
 double nations_pays(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] / (1 + fmax(0, FREIGHT[g]) * far_[0][i]); } // what is left of their price once it has come by ship from you
 double nations_asks(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] * (1 + fmax(0, FREIGHT[g]) * far_[0][i]); } // what it costs you, brought to your harbour
 double nations_far(int i) { tables(); return far_[0][i]; } // .6 next door, 1.8 on the other side of the Earth
+float nations_skill(const Nation *x) { return (float)fmin(fmax(x->skill / 2.3, 0), .99); } // the part of the people who have been to school
+float nations_sells(const Nations *w, int c) { const Nation *x = &w->of[c]; if (x->income <= 0) return 0; double all = 0; EACH_G(g) for (int j = 1; j < N; j++) if (j != c) all += (double)w->flow[c][j][g] * nations_price(g); return (float)(all * nations_gdp(x) * COUNTRY[c].people * 1e6 / x->income); } // dollars a year from abroad: their money in dollars, where all they earn is their GDP
 float nations_gdp(const Nation *x) { return x->slow > 0 ? (float)(25500 * x->slow * x->slow) : 0; } // income in dollars. The curve puts the poorest at $850 and the richest near $90,000 when you start: fish alone never gets you far, factories do
 void nations_passed(Nations *w, int who, int place) { tell(w, TALE_PASSED, who, place, 0); }

@@ -41,6 +41,8 @@ static float say(Pen *p, int font, float size, float x, float y, int side, uint3
     return w;
 }
 static inline const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
+#define ITEM 100 // the game counts in kilos, the player in items: one is a crate of 100 kilos. Nobody ever reads a weight
+static inline const char *items(char out[24], double kg) { return commas(out, floor(kg / ITEM + .5)); }
 
 __attribute__((unused)) static void line(Pen *p, float x0, float y0, float x1, float y1, float thick, uint32_t rgb, float alpha) { Quad *q = quad(p, Q_LINE, fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1), rgb, alpha); q->p = thick / 2; q->q = (x1 - x0) * (y1 - y0) < 0 ? -1 : 1; }
 __attribute__((unused)) static float round_up(float x) { const float ten = powf(10, floorf(log10f(fmaxf(x, 1e-3f)))), r = x / ten; return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5f ? 2.5f : r <= 5 ? 5 : 10) * ten; } // the next round number up

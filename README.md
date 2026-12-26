@@ -42,7 +42,7 @@ Then send people to school. The more of them have been, the more every factory m
 
 ## Sell on a real market
 
-<img src="docs/market.jpg" alt="The market: pick a good, see its price, and sell it with one click" width="100%">
+<img src="docs/market.jpg" alt="The Sell page: what you have along the top, and the countries that want it below" width="100%">
 
 47 countries bid for what you make and offer what you need, each at their own price. Sell at the best price with one click, or name your own and wait. Flood the market with canned fish and the price drops, so sooner or later you have to make something harder. Your factories buy their own ore and fuel.
 
@@ -99,8 +99,8 @@ That puts **Foundry** in the Applications folder of your home folder. Click it l
 | With a mouse: wheel, right-drag | Zoom, move |
 | Tab | Drop in where the cursor points, and back up again |
 | M | The Earth: 1 Earth, 2 Countries, 3 Minerals, 4 Blueprint, 5 Flat map. M again goes home |
-| B | Build: fisheries, a wheat farm, a steel mill, an industrial zone, power, roads, boats, a crane, a railway, a cement works, schools, a machine works. New things turn up as you grow (Zanzibar) |
-| O | The market, and big orders from other countries (Zanzibar) |
+| B | Build: fisheries, a wheat farm, a steel mill, power, roads, boats, a crane, a railway, a cement works, schools, a machine works. New things turn up as you grow (Zanzibar) |
+| O | The Sell page: what you have and who wants it (Zanzibar) |
 | P, F | Stop the days, or make them go 2 or 4 times faster |
 | 1 | Survey: see the ore underground |
 | 2 | Walk: click where you want to land |

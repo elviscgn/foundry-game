@@ -11,7 +11,7 @@
 #define MIX (ORE_FOR + FUEL_FOR)
 #define MILL_ROOM 60000 // of ore and fuel in the mill's yard
 #define MILL_HOUR 400   // kilos of steel it makes in an hour
-#define COST_MILL 3400000
+#define COST_MILL 12000000
 typedef struct { uint8_t on, who, good, war; int32_t kg, sent; int64_t pay, early; uint32_t until, days, asked; } Deal; // early: the part of the pay you get when you say yes. until: the tick it is due, or for an offer the tick it is gone. days: ticks you get. asked: you have asked for more already
 typedef struct { uint8_t on, from, good, sunk; int32_t kg; int64_t cost; uint32_t since, at; } Cargo;            // sunk: it will not make it, and nobody knows yet
 #define BIDS 12         // your own orders on the market

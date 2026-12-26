@@ -79,19 +79,21 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define COST_SCHOOL 4000000
 #define SCHOOL_SEATS 6000 // people one school is enough for
 #define SCHOOL_GIVES .5f  // so much more every factory makes once everyone went to school
-#define SCHOOL_AIM 4000000 // cents sold abroad before a school makes sense
-#define COST_FORGE 11000000
+#define SCHOOL_AIM 1500000 // cents sold abroad before a school makes sense: every harder building waits for skills
+#define COST_FORGE 16000000
 enum { LEVEL_OK, LEVEL_GONE, LEVEL_BUSY, LEVEL_TOP, LEVEL_SCHOOL, LEVEL_MONEY }; // what play_level_why() says
 #define LEVELS_MOST 10
 #define LEVEL_MORE .6f      // of what it does at first: every level adds so much, and wants so much more power and people
 #define LEVEL_SKILL 3       // up to here anyone can do it. Every level after that takes another tenth of the country in school
 #define LEVEL_HOURS 10      // times the level: building goes on while it works
-#define FORGE_SKILL .3f   // how much of the country must have been to school for it
+#define KILN_SKILL .05f   // how much of the country must have been to school before you can build it
+#define MILL_SKILL .1f
+#define FORGE_SKILL .3f
 #define FORGE_HOUR 160    // kilos of machines in an hour, without skill
 #define FORGE_STEEL 2     // kilos of steel in one of machines
 #define FORGE_COPPER 1
 #define FORGE_MIX (FORGE_STEEL + FORGE_COPPER)
-#define FORGE_ROOM 24000  // of steel and copper in its yard
+#define FORGE_ROOM 60000  // of steel and copper in its yard
 static inline int only_sends(int size) { return size == FARM || size == KILN || size == SCHOOL; } // makes its goods from its own land: trucks bring it nothing
 #define FARM_DAY 8400 // kilos of wheat in a day with power: your people eat about an eighth, the rest is sold
 #define FARM_FULL 40000 // with this much on the quay and bread for days, the farm rests
@@ -105,6 +107,9 @@ static inline int only_sends(int size) { return size == FARM || size == KILN || 
 #define ZONE_KEEPS 2000000 // cents the mills leave in the treasury when they buy ore
 #define HANDS_IN 8 // one in so many people can work in what you built
 #define COST_COUNTRY 206000 // a day: teachers, nurses, the harbour, your own house
+#define PORT_CRANE 90     // ticks for one box with a crane
+#define ROPE_BUYS 12000   // kilos of steel's worth of ore and fuel that your mills order at once while the port loads by hand
+#define CRANE_BUYS 140000 // and with a crane
 #define BOX_BIG 5000 // ore, fuel, steel and wheat hang in bigger boxes than cans
 #define SHIP_IN 2400 // ticks for a ship to sail in, or out
 #define WHEAT_LOAD 20000 // comes by ship before the bread runs out
