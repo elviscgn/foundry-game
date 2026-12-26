@@ -42,6 +42,11 @@ enum {
     M_SCHOOL, M_FORGE, M_YARD_GATE, // and the machine works
     M_GOOD = 128,      // 15: one for every good. Cars are M_CAR, so that number has crates: a bit of everything
     M_SECTION = M_GOOD + 17, M_END, // the last two: a piece of road and an industrial zone, for their buttons
-    M_WARSHIP = 148, M_LANDER, M_SQUAD, M_GUN, M_BAGS, M_FLASH // the war: a troop ship, a boat for the beach, six soldiers, a field gun, sandbags, and fire
+    M_WARSHIP = 148, M_LANDER, M_FLAG, M_GUN, M_BAGS, M_FLASH, // the war: a troop ship, a boat for the beach, the flag of a group of soldiers, a field gun, sandbags, and fire
+    M_BOMBER = 154, M_AIRGUN, M_BOMB, M_RUBBLE, M_CRATER, M_SMOKE, M_FLAME, M_ABOARD, M_SOLDIER = 162 /* 9: four steps of a run, then he kneels, stands, lies, has fallen, waits */, // from the air: the plane, the gun that shoots at it, what it drops, what is left, and soldiers crouching in a boat
+    M_RIFLE = 171,     // yours, held in your hands
+    M_SHELLS = 172,    // the ammo factory
+    M_BASE = 174,      // the military base: barracks, a hall for the guns, a watchtower, and the parade ground where your soldiers stand
+    M_TRAINHALL = 173,      // the train shed at the port, where they unload. The track goes in from +x
 };
 static inline int is_plant(int m) { return m <= M_PLANTS || (m >= M_CLOVE && m < M_TRAWLER); }

@@ -20,15 +20,15 @@ enum { GROW_YES, GROW_NO_WORK, GROW_HUNGRY, GROW_FULL };
 #define LOOPP 3600   // points along the round trip of a lorry, 2 m apart
 
 // What you can tell your country to do. The buttons send these, recordings keep them, and nothing else changes the country.
-enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT, DO_STORE, DO_TAKE, DO_BUY, DO_MILL, DO_MORE, DO_FARM, DO_SEEN, DO_GENERATOR, DO_SOLAR, DO_LINE, DO_ZONE, DO_LOOKED, DO_RAIL, DO_KILN, DO_SCHOOL, DO_FORGE, DO_LEVEL, DO_BID, DO_UNBID, DO_DRAW, DO_UNROAD, DO_RAIL_LINK, DO_TRACK, DO_UNTRACK, DO_MEN, DO_GUNS, DO_PEACE, DO_RETAKE, DO_SEND_HOME };
-enum { T_FISHERY, T_BIGGER, T_FARM, T_MILL, T_ZONE, T_BOAT, T_GENERATOR, T_SOLAR, T_LINE, T_ROAD, T_CRANE, T_RAIL, T_KILN, T_SCHOOL, T_FORGE, TRAY }; // the cards of the Build menu, and their bits in Play.open
+enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT, DO_STORE, DO_TAKE, DO_BUY, DO_MILL, DO_MORE, DO_FARM, DO_SEEN, DO_GENERATOR, DO_SOLAR, DO_LINE, DO_ZONE, DO_LOOKED, DO_RAIL, DO_KILN, DO_SCHOOL, DO_FORGE, DO_LEVEL, DO_BID, DO_UNBID, DO_DRAW, DO_UNROAD, DO_RAIL_LINK, DO_TRACK, DO_UNTRACK, DO_MEN, DO_GUNS, DO_RETAKE, DO_READY, DO_SEND_HOME, DO_AIR, DO_MEND, DO_JOIN, DO_AMMO, DO_SHELLS, DO_BASE, DO_MOVE };
+enum { T_FISHERY, T_BIGGER, T_FARM, T_MILL, T_ZONE, T_BOAT, T_GENERATOR, T_SOLAR, T_LINE, T_ROAD, T_CRANE, T_RAIL, T_KILN, T_SCHOOL, T_FORGE, T_SHELLS, T_BASE, TRAY }; // the cards of the Build menu, and their bits in Play.open
 typedef struct { uint32_t what, who; float x, z, u, v; } Order;
 
 enum { IDLE, READY, LEAVING, SAILING, FISHING, HOMEWARD, DOCKING, UNLOADING }; // a boat
 typedef struct { uint8_t on, doing, shoal, fresh; float x, z, turn, speed; int32_t fish, wait; } Boat; // fresh: just bought, still on its way in
 typedef struct { float x, z; int32_t fish, most; } Shoal;
-enum { SMALL = 1, BIG, STORE, MILL, FARM, KILN, SCHOOL, FORGE }; // SCHOOL: no trucks and no power, only teachers. FORGE: the machine works, steel and copper in, machines out. // KILN: the cement works, which digs its own limestone, so like the farm it only sends out. the size of a fishery, or it is the warehouse or the steel mill. In the mill raw is ore and fuel, and cans is steel. On the farm cans is wheat
-typedef struct { uint8_t on, size, linked, short_of; float x, z, turn, y; int32_t raw, cans, coming, rise, made; } Works; // short_of: 1 fish, 2 people, 3 money, 4 room, 5 power, 6 staff, 7 the enemy. coming: fish on its way here. rise: ticks until it is built
+enum { SMALL = 1, BIG, STORE, MILL, FARM, KILN, SCHOOL, FORGE, SHELLS, BASE }; // BASE: where your army lives. No trucks, no power and nothing made. SHELLS: the ammo factory, steel and copper in, ammunition out. SCHOOL: no trucks and no power, only teachers. FORGE: the machine works, steel and copper in, machines out. // KILN: the cement works, which digs its own limestone, so like the farm it only sends out. the size of a fishery, or it is the warehouse or the steel mill. In the mill raw is ore and fuel, and cans is steel. On the farm cans is wheat
+typedef struct { uint8_t on, size, linked, short_of; float x, z, turn, y; int32_t raw, cans, coming, rise, made; } Works; // short_of: 1 fish, 2 people, 3 money, 4 room, 5 power, 6 staff, 7 the enemy, 8 bombs. coming: fish on its way here. rise: ticks until it is built
 enum { AT_WORKS, TO_PORT, AT_PORT, TO_WORKS };
 typedef struct { uint8_t on, doing, works, spare; float at, speed; int32_t raw, cans, space, wait; } Lorry; // at: metres along the round trip. space: how much fish it has been promised at the harbour
 typedef struct { uint8_t on, road, rows, spare; float x, z, dx, dz; uint32_t plots; } Zone; // a street for factories only. x, z: where it starts. d: which way it runs. rows: pairs of plots along it. plots: a bit for each one that fits, both sides of row 0 first. road: the street itself, in road[]
@@ -37,7 +37,7 @@ typedef struct { uint8_t works, joined; uint16_t n; float x[ROADP], z[ROADP]; } 
 enum { AWAY, ARRIVING, AT_QUAY, DEPARTING };
 typedef struct { uint8_t doing, crane, spare[2]; int32_t t, cans, wheat, box, hold; int64_t paid; } Ship; // box: what hangs on the rope, below zero is wheat coming ashore. hold: ticks until the next box. crane: 0 while it is still the old wooden derrick, then the seconds left to build it, plus 1. spare: for what orders bring and take, the good plus 1, and the order plus 1
 
-enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT, NEWS_GROWN, NEWS_TAKEN, NEWS_BOUGHT, NEWS_LANDED_IN, NEWS_SUNK, NEWS_DONE, NEWS_LATE, NEWS_MORE, NEWS_WALKED, NEWS_PLANT, NEWS_LINE, NEWS_OPEN, NEWS_ZONE, NEWS_LIGHT, NEWS_TRAIN, NEWS_BLOCK, NEWS_SKILL, NEWS_LEVEL, NEWS_FILLED, NEWS_UNROAD, NEWS_WAR, NEWS_FOE, NEWS_THANKS, NEWS_PEACE, NEWS_FLEET, NEWS_ANCHOR, NEWS_LANDS, NEWS_WAR_WON, NEWS_FALLEN, NEWS_THEY_LEFT, NEWS_BOUGHT_OFF, NEWS_DARED };
+enum { NEWS_NONE, NEWS_LANDED, NEWS_PAID, NEWS_WHEAT, NEWS_STORM_SOON, NEWS_STORM, NEWS_CALM, NEWS_BOOM, NEWS_SLUMP, NEWS_HUNGRY, NEWS_STRIKE, NEWS_FED, NEWS_THIN, NEWS_BROKE, NEWS_BUILT, NEWS_ROAD, NEWS_POOR, NEWS_FULL, NEWS_CHOICE, NEWS_CRANE, NEWS_PASSED, NEWS_BOAT, NEWS_GROWN, NEWS_TAKEN, NEWS_BOUGHT, NEWS_LANDED_IN, NEWS_SUNK, NEWS_DONE, NEWS_LATE, NEWS_MORE, NEWS_WALKED, NEWS_PLANT, NEWS_LINE, NEWS_OPEN, NEWS_ZONE, NEWS_LIGHT, NEWS_TRAIN, NEWS_BLOCK, NEWS_SKILL, NEWS_LEVEL, NEWS_FILLED, NEWS_UNROAD, NEWS_WAR, NEWS_FOE, NEWS_THANKS, NEWS_PEACE, NEWS_FLEET, NEWS_ANCHOR, NEWS_LANDS, NEWS_WAR_WON, NEWS_FALLEN, NEWS_THEY_LEFT, NEWS_NOTHING, NEWS_DARED, NEWS_RAID, NEWS_BOMBED, NEWS_MISSED, NEWS_MENDED, NEWS_LAST_PLANE };
 enum { AIM_FISHERY, AIM_POWER, AIM_LINE, AIM_ROAD, AIM_CANS, AIM_SHIP, AIM_MORE, AIM_FARM, AIM_BOAT, AIM_BIGGER, AIM_CRANE, AIM_SELL, AIM_ORDER, AIM_BUY, AIM_MILL, AIM_START, AIM_LIGHT, AIM_TRAIN, AIM_KILN, AIM_SCHOOL, AIM_FORGE, AIMS }; // what to do next, one thing at a time
 enum { STEP_NONE, STEP_WAIT, STEP_BUY, STEP_STEEL, STEP_ORE, STEP_FUEL, STEP_FISHERY, STEP_ROAD, STEP_POWER }; // what an order needs from you now
 #define SELL_AIM 10000000 // cents sold abroad: the first big goal
@@ -66,7 +66,8 @@ typedef struct { uint32_t first, day, n, last; float cash[PURSE], sum[LEDGER_DAY
 #define FLOWS 8
 typedef struct { int32_t seen[WORKS]; float made[FLOWS][WORKS]; uint32_t n, last; } Flow; // what every building made in the last eight half days, kilos. -1: it was not there yet. Fish comes in waves, so one day says little. seen: its counter at the last look
 typedef struct { uint8_t doing, fed, spare[2]; float at, speed; int32_t fish, wait; } Van; // fed: it has been there at least once
-typedef struct { Van van[VILLAGES]; int32_t stock[VILLAGES]; float hunger[VILLAGES]; int32_t own, bread, quay, grown; float growing; uint32_t stands[HOMES / 32]; uint16_t order[HOMES], after[HOMES]; int32_t blocks; float skill; int32_t village, spare[9]; } Food; // village: 1 when the game began with a few huts, 0 in a game from when the town was there already. skill: how much of your country went to school, 0 to 1. blocks: how many houses are apartment blocks now, the oldest first. order: the houses as they went up, after: how much you had built by then. // stock: fish that lies in each village. own: of the wheat at the harbour, what your farm grew: nobody abroad is paid for it. bread: all it ever gave the bakeries. quay: all it ever put on the quay for orders
+typedef struct { Van van[VILLAGES]; int32_t stock[VILLAGES]; float hunger[VILLAGES]; int32_t own, bread, quay, grown; float growing; uint32_t stands[HOMES / 32]; uint16_t order[HOMES], after[HOMES]; int32_t blocks; float skill; int32_t village, round, spare[8]; } Food; // round: how many blocks stood when every house was one. The next ones are towers in their place
+// village: 1 when the game began with a few huts, 0 in a game from when the town was there already. skill: how much of your country went to school, 0 to 1. blocks: how many houses are apartment blocks now, the oldest first. order: the houses as they went up, after: how much you had built by then. // stock: fish that lies in each village. own: of the wheat at the harbour, what your farm grew: nobody abroad is paid for it. bread: all it ever gave the bakeries. quay: all it ever put on the quay for orders
 
 // Worked out again after loading: the way every lorry drives, from the fishery to the harbour and back, as one closed line.
 typedef struct { int n; float len, port; float x[LOOPP], z[LOOPP], y[LOOPP], v[LOOPP]; } Loop; // port: where along it the fish is loaded. v: how fast a lorry may go there
@@ -83,7 +84,7 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define KILN_FUEL .25f // kilos of fuel burned for one of cement
 #define KILN_FULL 60000 // with this much on the quay it waits
 #define BLOCK_TAKES 6000 // kilos of cement in one apartment block
-#define BLOCKS_MOST 140
+#define BLOCKS_FIRST 140 // from here on the town only builds higher while work is left undone
 #define BLOCK_MORE 160 // people more than the house that stood there
 #define COST_SCHOOL 4000000
 #define SCHOOL_SEATS 6000 // people one school is enough for
@@ -92,7 +93,9 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define COST_FORGE 16000000
 enum { LEVEL_OK, LEVEL_GONE, LEVEL_TOP, LEVEL_SCHOOL, LEVEL_MONEY }; // what play_level_why() says
 #define LEVELS_MOST 10
-#define LEVEL_MORE .6f      // of what it does at first: every level adds so much, and wants so much more power and people
+#define LEVEL_MORE .6f      // of what it wants at first: every level takes so much more power and people
+#define LEVEL_BETTER .12f   // and it also gets better at it: every level adds more than the one before, so a big factory makes far more with each worker. That is what makes a country rich
+#define LEVEL_DEARER 1.7    // times what the level before it cost
 #define LEVEL_SKILL 3       // up to here anyone can do it. Every level after that takes another tenth of the country in school
 #define FLEET (WORKS + PLANTS) // all your fishing boats together, counted after the buildings and the power plants
 #define LEVEL_HOURS 10      // times the level: building goes on while it works
@@ -103,11 +106,22 @@ enum { LEVEL_OK, LEVEL_GONE, LEVEL_TOP, LEVEL_SCHOOL, LEVEL_MONEY }; // what pla
 #define FORGE_STEEL 2     // kilos of steel in one of machines
 #define FORGE_COPPER 1
 #define FORGE_MIX (FORGE_STEEL + FORGE_COPPER)
-#define FORGE_ROOM 60000  // of steel and copper in its yard
-static inline int only_sends(int size) { return size == FARM || size == KILN || size == SCHOOL; } // makes its goods from its own land: trucks bring it nothing
+#define FORGE_ROOM 60000  // of steel and copper in its yard, and in that of the ammo factory
+#define COST_SHELLS 14000000
+#define SHELLS_SKILL .2f
+#define SHELLS_HOUR 320   // kilos of ammunition in an hour, without skill: half of it is steel, half copper
+#define COST_BASE 6000000
+static inline int on_foot(int size) { return size == SCHOOL || size == BASE; } // no trucks and no trains: people walk there
+static inline int is_shop(int size) { return size == FORGE || size == SHELLS; } // both turn steel and copper into something better, each in its own mix
+static inline int shop_part(int size, int i) { return size == FORGE ? i ? FORGE_COPPER : FORGE_STEEL : 1; } // i: 0 steel, 1 copper
+static inline int shop_mix(int size) { return shop_part(size, 0) + shop_part(size, 1); }
+static inline int shop_out(int size) { return size == FORGE ? 1 : 2; } // kilos that one mix gives
+#define shop_good(size) ((size) == FORGE ? G_MACH : G_AMMO)
+static inline int only_sends(int size) { return size == FARM || size == KILN || size == SCHOOL || size == BASE; } // makes its goods from its own land: trucks bring it nothing
 #define FARM_DAY 8400 // kilos of wheat in a day with power: your people eat about an eighth, the rest is sold
 #define FARM_FULL 40000 // with this much on the quay and bread for days, the farm rests
 #define COST_BIGGER 6500000
+#define QUAY (FLEET + 1) // and your port. With every level its crane lifts more at once
 #define CRANE_LAID 99
 #define COST_CRANE 4800000
 #define COST_BOAT 2200000

@@ -1,6 +1,7 @@
 // Simple shapes that buildings, boats and vehicles are put together from. Every model stands at 0 with its front towards +z.
 #pragma once
 #include "mesh.h"
+#include <string.h>
 
 #define WHITE 0xf6f1e6
 #define CREAM 0xf3e3bd
@@ -82,7 +83,17 @@ static inline void roof_bits(B *b, float x0, float z0, float x1, float z1, float
     static const uint32_t TANK[3] = {0x3f7fb5, 0xe9e4d8, 0x3a3f48}; cyl(b, tx, tz, 1.05f, 1.05f, y + .8f, y + 2.3f, d ? 5 : 10, TANK[seed % 3], MAT_SOLID, 1); if (!d) cyl(b, tx, tz, 1.1f, .2f, y + 2.3f, y + 2.6f, 10, TANK[seed % 3], MAT_SOLID, 1);
     const int n = (int)((x1 - x0) * (z1 - z0) / 60); for (int i = 0; i < n && i < 5; i++) { float x = rr(&s, x0 + 4.6f, fmaxf(x1 - 4.2f, x0 + 4.7f)), z = rr(&s, z0 + 1.2f, z1 - 1.6f); if (r1(&s) < .4f) { if (!d) { quad(b, v3(x - .9f, y + .25f, z + .7f), v3(x + .9f, y + .25f, z + .7f), v3(x + .9f, y + 1.0f, z - .5f), v3(x - .9f, y + 1.0f, z - .5f), 0x1c3563, MAT_GLASS); beam(b, v3(x, y, z - .4f), v3(x, y + .95f, z - .45f), .08f, .08f, STEEL, MAT_SOLID); } } else { box(b, x - .7f, y, z - .5f, x + .7f, y + .95f, z + .5f, 0xdcd7cb, MAT_SOLID); if (!d) cyl(b, x, z, .34f, .34f, y + .95f, y + 1.02f, 8, 0x5c636c, MAT_SOLID, 1); } }
 }
-static inline void hedge(B *b, float x0, float z0, float x1, float z1, float y, float h) { box(b, x0, y, z0, x1, y + h, z1, 0x4f8a2c, MAT_SOLID); }
+static inline void hedge(B *b, float x0, float z0, float x1, float z1, float y, float h) { // clipped bushes: a rounded back with leaves of three greens, dark at the foot
+    if (b->lod) { box(b, x0, y, z0, x1, y + h, z1, 0x457c2a, MAT_SOLID); return; } const int along = x1 - x0 > z1 - z0; const float L = along ? x1 - x0 : z1 - z0, w = (along ? z1 - z0 : x1 - x0) / 2, mid = along ? (z0 + z1) / 2 : (x0 + x1) / 2, from = along ? x0 : z0; int n = (int)(L / .42f); n = n < 3 ? 3 : n > 16 ? 16 : n; enum { P = 6 };
+    static const float U[P] = {-.88f, -1.04f, -.72f, .72f, 1.04f, .88f}, V[P] = {0, .55f, 1.0f, 1.0f, .55f, 0}; static const uint32_t C[3] = {0x4f8f30, 0x5fa23a, 0x437d2a}; const int id = (int)(x0 * 13 + z0 * 7 + y); V3 last[P];
+    for (int i = 0; i <= n; i++) { V3 at[P]; const float in = i == 0 || i == n ? .8f : 1; for (int k = 0; k < P; k++) { const float t = from + L * (float)i / (float)n + (i && i < n ? .18f * (rnd(i, k, (uint32_t)id) - .5f) : 0), s = mid + w * U[k] * in * (.93f + .16f * rnd(i, k + 9, (uint32_t)id)), u = y + h * V[k] * (k > 1 && k < 4 ? in : 1) * (.93f + .16f * rnd(i, k + 19, (uint32_t)id)); at[k] = along ? v3(t, u, s) : v3(s, u, t); }
+        for (int k = 0; i && k < P - 1; k++) { const V3 a = last[k], c = at[k], e = at[k + 1], f = last[k + 1]; const uint32_t o = dim(C[(int)(rnd(i, k, 88) * 2.99f)], k == 0 || k == 4 ? .82f : 1.04f); if (along) { tri(b, c, a, f, o, MAT_SOLID); tri(b, c, f, e, dim(o, 1.06f), MAT_SOLID); } else { tri(b, a, c, e, o, MAT_SOLID); tri(b, a, e, f, dim(o, 1.06f), MAT_SOLID); } }
+        if (i == 0 || i == n) for (int k = 1; k < P - 1; k++) { if ((i == 0) == along) tri(b, at[0], at[k], at[k + 1], C[2], MAT_SOLID); else tri(b, at[0], at[k + 1], at[k], C[2], MAT_SOLID); } memcpy(last, at, sizeof last); }
+}
+static inline void behind(B *b, float x0, float x1, float z, float y, float w, float h, int n) { // windows and a drainpipe for the wall nobody thought of: it looks towards -z
+    if (b->lod > 1) return; for (int i = 0; i < n; i++) { const float x = mixf(x0, x1, ((float)i + .5f) / (float)n); box(b, x - w / 2 - .14f, y - .14f, z - .08f, x + w / 2 + .14f, y + h + .14f, z + .05f, WHITE, MAT_SOLID); box(b, x - w / 2, y, z - .11f, x + w / 2, y + h, z - .05f, GLASS, MAT_SOLID); if (!b->lod) { box(b, x - .05f, y, z - .14f, x + .05f, y + h, z - .08f, WHITE, MAT_SOLID); box(b, x - w / 2 - .25f, y - .26f, z - .22f, x + w / 2 + .25f, y - .14f, z + .05f, WHITE, MAT_SOLID); } }
+    if (!b->lod) for (int k = 0; k < 2; k++) { const float x = k ? x1 - .2f : x0 + .2f; box(b, x - .09f, 0, z - .22f, x + .09f, y + h + 1.2f, z - .04f, 0x8b949e, MAT_SOLID); }
+}
 static inline void gable(B *b, float x0, float z0, float x1, float z1, float y, float rise, float over, int style, uint32_t end, int mat) { // a pitched roof, ridge along x
     float zm = (z0 + z1) / 2, k = rise / ((z1 - z0) / 2), lo = y - over * k; tri(b, v3(x1, y, z1), v3(x1, y, z0), v3(x1, y + rise, zm), end, mat); tri(b, v3(x0, y, z0), v3(x0, y, z1), v3(x0, y + rise, zm), end, mat);
     panel(b, v3(x0 - over, lo, z1 + over), v3(x1 + over, lo, z1 + over), v3(x1 + over, y + rise, zm), v3(x0 - over, y + rise, zm), (x1 - x0) / 2, 3, style, 1.05f); panel(b, v3(x1 + over, lo, z0 - over), v3(x0 - over, lo, z0 - over), v3(x0 - over, y + rise, zm), v3(x1 + over, y + rise, zm), (x1 - x0) / 2, 3, style, 1.0f);

@@ -108,7 +108,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     // Names on the world. In a survey, the ores.
     ease(&u->survey, u->tool == TOOL_SURVEY && foot < .3f, u->tool == TOOL_SURVEY ? 6 : 9, dt); if (u->survey > .002f) u->reach = fminf(u->reach + (160 + u->reach * 2.4f) * dt, 4000);
     did->scan[0] = u->from[0]; did->scan[1] = u->from[1]; did->scan[2] = u->reach; did->scan[3] = u->survey < .002f ? 0 : u->survey;
-    survey(p); ease(&u->fronted, u->front && u->tool == TOOL_NONE, 7, dt); p->a = above * (1 - ramp(.1f, .5f, u->survey)) * (1 - ramp(.1f, .6f, u->fronted)); desk(p, 1, ty); places(p); desk(p, 2, ty); p->a = above * (1 - ramp(.1f, .5f, u->survey)); army_map(p); { uint32_t from = 0; dims_first(p, &from); p->a = above * (1 - ramp(.1f, .5f, u->survey)); p->deep = 0; desk(p, 3, ty); p->deep = 1; p->a = above; }
+    survey(p); ease(&u->fronted, u->front && u->tool == TOOL_NONE, 7, dt); p->a = above * (1 - ramp(.1f, .5f, u->survey)) * (1 - ramp(.1f, .6f, u->fronted)); army_signs(p); desk(p, 1, ty); places(p); desk(p, 2, ty); p->a = above * (1 - ramp(.1f, .5f, u->survey)); army_map(p); { uint32_t from = 0; dims_first(p, &from); p->a = above * (1 - ramp(.1f, .5f, u->survey)); p->deep = 0; desk(p, 3, ty); p->deep = 1; p->a = above; }
     { float y = H - 32 * k; p->a *= u->tool == TOOL_WALK || u->tool == TOOL_SURVEY || (u->tool == TOOL_BUILD && (u->plan == PLAN_ROAD || u->plan == PLAN_RAIL || u->plan == PLAN_ZONE)) /* there, dragging draws */ ? 0 : 1; if (u->known[KNOW_MOVE] < .9f) hint(p, y, KNOW_MOVE, I_DRAG, "", "Press and drag to move"); else if (u->known[KNOW_TURN] < .9f) hint(p, y, KNOW_TURN, I_NONE, "Ctrl", "Hold, press and drag to turn"); else hint(p, y, KNOW_ZOOM, I_PINCH, "", "Pinch to zoom"); } // one at a time
 
     // Landing somewhere on foot.
@@ -117,9 +117,9 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
         { const float w = wide(p, F_BIG, 18, "Click where you want to land") / 2 + 20 * k; pill(p, W / 2 - w, H - 184 * k, W / 2 + w, H - 144 * k, 14); } say(p, F_BIG, 18, W / 2, H - 158 * k, MIDDLE, TEXT, 1, "Click where you want to land"); if (free) { did->hot |= HOT_AIM; if (f->click) { did->drop = 1; if (ok) u->tool = TOOL_NONE; } } }
 
     // On foot: as little as possible.
-    p->a = below; { disc(p, W / 2, H / 2, 4 * k, 0, NAVY, .45f); disc(p, W / 2, H / 2, 2.4f * k, 0, WHITE, 1); float y = H - 32 * k; y -= hint(p, y, -1, I_NONE, "Tab", "Go back up"); y -= hint(p, y, KNOW_DIG, I_DRAG, "", "Hold to dig"); y -= hint(p, y, KNOW_WALK, I_NONE, "WASD", "Walk"); (void)y;
+    p->a = below; if (s->gunner.on) gunner_hud(p); else { disc(p, W / 2, H / 2, 4 * k, 0, NAVY, .45f); disc(p, W / 2, H / 2, 2.4f * k, 0, WHITE, 1); float y = H - 32 * k; y -= hint(p, y, -1, I_NONE, "Tab", "Go back up"); y -= hint(p, y, KNOW_DIG, I_DRAG, "", "Hold to dig"); y -= hint(p, y, KNOW_WALK, I_NONE, "WASD", "Walk"); (void)y;
         float x = W - 30 * k; for (int m = NMAT - 1; m >= 0; m--) if (s->world.bag[m]) { x -= say(p, F_TEXT, 15, x, H - 32 * k, RIGHT, WHITE, .92f, "%s", MAT_NAME[m]) + 6 * k; x -= say(p, F_BIG, 20, x, H - 32 * k, RIGHT, WHITE, 1, "%s", commas(n, s->world.bag[m])) + 24 * k; }
-        if (f->away) say(p, F_BIG, 22, W / 2, H / 2 + 60 * k, MIDDLE, WHITE, 1, "Click to look around"); }
+        if (f->away) say(p, F_BIG, 22, W / 2, H / 2 + 60 * k, MIDDLE, WHITE, 1, "Click to look around"); else if (gunner_may(s)) say(p, F_BIG, 22, W / 2, H / 2 + 60 * k, MIDDLE, WHITE, 1, "Click to take your rifle and fight"); }
     { static const char *const NOTE[] = {"", "Too close to the water to dig here", "Something is in the way", "Too deep for a pickaxe", "This island can’t take any more holes", "That’s water. Point at land to drop in"}; const uint32_t age = (uint32_t)s->player.tick - s->note_at; p->a = base * (s->note && s->note_at && age < 260 ? ramp(260, 200, (float)age) : 0); say(p, F_BIG, 20, W / 2, H * .66f, MIDDLE, WHITE, 1, "%s", NOTE[s->note <= NOTE_SEA ? s->note : 0]); }
 
     // Another island.

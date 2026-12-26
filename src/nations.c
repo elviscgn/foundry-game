@@ -173,7 +173,7 @@ double nations_price(int g) { tables(); return base[g]; }
 void nations_cans(Nations *w) { // a game from when people ate raw fish: the fisheries they need now have stood there all along
     EACH_N(n) { Nation *x = &w->of[n]; double *const all[] = {x->K, x->S, x->avg, x->lng, x->avgh, x->out, x->q, x->buys, x->want}; for (int k = 0; k < (int)(sizeof all / sizeof *all); k++) all[k][G_CAN] *= 2.4; for (int d = 0; d < SEA_DAYS; d++) x->sea[G_CAN][d] *= 2.4; x->onway[G_CAN] *= 2.4; }
 }
-int nations_eats_war(int g) { return g == G_CAN || g == G_WHEAT || g == G_BREAD || g == G_FUEL || g == G_STEEL || g == G_MACH; } // what keeps an army going: food first, then supplies
+int nations_eats_war(int g) { return g == G_CAN || g == G_WHEAT || g == G_BREAD || g == G_FUEL || g == G_STEEL || g == G_MACH || g == G_AMMO; } // what keeps an army going: food first, then supplies
 void nations_supply(Nations *w, int i, int g, double kg) { if (!nations_eats_war(g)) return; for (int k = 0; k < WARS; k++) if (w->war[k].on && (w->war[k].by == i || w->war[k].at == i)) { w->of[i].guns += kg / 1000 * w->of[i].p[g]; return; } } // you sold it to a country at war: its army heals by what it is worth there
 static double by_sea(int g) { return FREIGHT[g] < 0 ? .12 : FREIGHT[g]; } // countries don't send each other fresh food, but your market does
 double nations_pays(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] / (1 + by_sea(g) * far_[0][i]); } // what is left of their price once it has come by ship from you

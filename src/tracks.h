@@ -26,7 +26,7 @@ int track_grab(const State *s, float x, float z, float *px, float *pz, int *who)
     float best = 17;
     for (int k = 0; k < WORKS; k++) {
         const Works *w = &s->world.play.works[k];
-        if (!w->on || w->size == SCHOOL) continue;
+        if (!w->on || on_foot(w->size)) continue;
         float a,b; lay_gate(w,0,&a,&b);
         const Lot lot = works_lot(w);
         const float d = off_lot(&lot,x,z) <= 0 ? 0 : hyp(a-x,b-z);
@@ -88,7 +88,7 @@ void track_import(State *s) {
     net->paid[0] = (int64_t)(lay_long(main)*COST_TRACK);
     for (int k = 0; k < WORKS; k++) {
         const Works *w = &s->world.play.works[k];
-        if (!w->on || w->size == SCHOOL || (!s->world.trade.rail_link[k] &&
+        if (!w->on || on_foot(w->size) || (!s->world.trade.rail_link[k] &&
             (!w->linked || hyp(w->x-r->x,w->z-r->z) >= RAIL_NEAR))) continue;
         const int i = s->world.trade.rail_link[k] ? s->world.trade.rail_link[k]-1 : t->n-1;
         if (i >= t->n) continue;
@@ -201,5 +201,5 @@ void track_routes(State *s) {
         for (int i = 0; i < many[k]; i++) if (map->two[k] > 0 && map->dist[way[k][i]] <= map->two[k]+map->fade[k]) map->twin[way[k][i]] = 1;
         net->train[k].at = fminf(net->train[k].at,map->run[k]);
     }
-    rail_apart(s);
+    rail_cuts(s); rail_apart(s);
 }

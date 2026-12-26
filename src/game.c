@@ -50,7 +50,7 @@ void player_place(State *s, float x, float z, float yaw, float pitch) {
 static void wake(State *s) {
     memset((char *)s + offsetof(State, version), 0, sizeof *s - offsetof(State, version)); s->version = STATE_VERSION; s->size = sizeof *s;
     if (s->world.kind >= LANDS) s->world.kind = 0;
-    world_make(s); play_ready(s); abroad_wake(s); dig_wake(s); cam_ready(s); globe_ready(s);
+    world_make(s); play_ready(s); abroad_wake(s); dig_wake(s); cam_ready(s); globe_ready(s); arms_ready(s);
 }
 void game_wake(State *s) { wake(s); s->remade = 1; }
 static void start(State *s, uint32_t kind, uint32_t seed) {
@@ -144,7 +144,7 @@ static void walk(State *s, const Input *in, uint32_t hit) {
     p->pos[0] = fminf(fmaxf(x, -lim), lim); p->pos[2] = fminf(fmaxf(z, -lim), lim); p->pos[1] = y;
 
     // Pickaxe: hold to keep swinging, the hit lands partway through.
-    if (p->swing || (k & K_DIG)) { p->swing++; p->rest = 3 * TICK_HZ; }
+    if (s->gunner.on) p->swing = 0, p->rest = 0; else if (p->swing || (k & K_DIG)) { p->swing++; p->rest = 3 * TICK_HZ; }
     if (p->rest) p->rest--;
     p->axe = clampf(p->axe + (p->rest ? 7 : -3) * dt, 0, 1);
     if (p->swing == SWING_HIT) {
@@ -159,7 +159,7 @@ static void tick(State *s, const Input *in) {
     uint32_t hit = in->keys & ~p->held; p->held = in->keys; p->tick++;
     const Input still = {0}; const int away = globe_tick(s, in, hit); // out at the globe, nobody walks and the island's camera waits
     if (cam_tick(s, away ? &still : in, away ? 0 : hit)) walk(s, away ? &still : in, away ? 0 : hit); else memcpy(p->prev, p->pos, sizeof p->pos);
-    if (in->order.what == DO_UNROAD) play_unroad(s, in->order.who); play_tick(s, &in->order); abroad_tick(s, &in->order);
+    if (in->order.what == DO_UNROAD) play_unroad(s, in->order.who); play_tick(s, &in->order); gunner_tick(s, away ? &still : in); abroad_tick(s, &in->order);
     for (int i = 0; i < 48; i++) { Chip *c = &s->chips[i]; if (!c->life) continue; c->life--; c->v[1] -= 14 * dt; for (int a = 0; a < 3; a++) c->p[a] += c->v[a] * dt; if (solid_at(s, c->p[0], c->p[1], c->p[2]) > 0) { c->v[0] *= .5f; c->v[2] *= .5f; c->v[1] = fabsf(c->v[1]) * .3f; } }
 }
 

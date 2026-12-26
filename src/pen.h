@@ -42,7 +42,6 @@ static float say(Pen *p, int font, float size, float x, float y, int side, uint3
 }
 static inline const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
 static inline void ui_home(Ui *u) { if (!u->leave) u->kind = LAND_ZANZIBAR, u->seed = 1, u->leave = 1e-3f, u->tool = TOOL_NONE; } // back to your own country from an island you were only looking at
-#define ITEM 100 // the game counts in kilos, the player in items: one is a crate of 100 kilos. Nobody ever reads a weight
 static inline const char *items(char out[24], double kg) { return commas(out, floor(kg / ITEM + .5)); }
 
 __attribute__((unused)) static void line(Pen *p, float x0, float y0, float x1, float y1, float thick, uint32_t rgb, float alpha) { Quad *q = quad(p, Q_LINE, fminf(x0, x1), fminf(y0, y1), fmaxf(x0, x1), fmaxf(y0, y1), rgb, alpha); q->p = thick / 2; q->q = (x1 - x0) * (y1 - y0) < 0 ? -1 : 1; }
@@ -131,7 +130,7 @@ __attribute__((unused)) static float label(Pen *p, int id, float x, float y, flo
     const int room = ok && fits && up * *lift > 0; ok = room && (clear || through); if (*seen < 1.5f && (!room || (!ok && *seen < .6f))) *seen += 2;
     float lit = *seen < 1.5f ? *seen : *seen - 2; const int leaves = *seen > 1.5f; ok &= !leaves; ease(&lit, ok, ok ? 9 : leaves ? 16 : 2, p->f->dt); *seen = !leaves ? lit : lit > .02f ? lit + 2 : -NAME_WAIT; if (room) ease(lift, up / k, 12, p->f->dt), ease(lean, side, 12, p->f->dt); if (lit < .01f || !(sx || sy)) return 0;
     up = *lift * k; mx = clampf(sx + *lean * (w - 12 * k), w + 14 * k, W - w - 14 * k); const float l0 = up > 0 ? sy - up + 5 * k : sy, l1 = up > 0 ? sy : sy - up - tall - 1 * k; if (room) keep_clear(p, mx - w, sy - up - tall, mx + w, sy - up, 1), keep_clear(p, sx - 3 * k, l0 - 5 * k, sx + 3 * k, l1 + 5 * k, 0);
-    const int in = ok && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); if (in) p->d->hot |= HOT_SIGN; const float a = p->a; p->a *= lit; dim(p, sx, l0, sx, l1, 6 * k, .25f, .8f);
+    const int in = ok && !(p->d->hot & HOT_SIGN) /* two signs over one place: the first one gets the click */ && over(p, mx - w, fminf(sy - 6 * k, sy - up - tall), mx + w, fmaxf(sy + 6 * k, sy - up)); if (in) p->d->hot |= HOT_SIGN; const float a = p->a; p->a *= lit; dim(p, sx, l0, sx, l1, 6 * k, .25f, .8f);
     round_box(p, sx - .8f * k, l0, sx + .8f * k, l1, .8f * k, 0, in ? RED : WHITE, .95f); disc(p, sx, sy, (in ? 6.4f : 5.2f) * k, 0, NAVY, .55f); disc(p, sx, sy, (in ? 5 : 3.8f) * k, clear || in ? 0 : 1.4f * k, in ? RED : dot, 1);
     if (art >= 0) { knob(p, mx - w + 21 * k, sy - up - (more ? 21 : 14) * k, more ? 16 : 13, art, more ? 20 : 17, in, dot == RED ? 1 : in); say(p, F_BIG, size, mx - w + (more ? 45 : 42) * k, sy - up - (more ? 24 : 8) * k, LEFT, WHITE, 1, "%s", name); if (more) say(p, F_TEXT, 14, mx - w + 45 * k, sy - up - 5 * k, LEFT, WHITE, .95f, "%s", more); } else say(p, F_BIG, size, mx, sy - up - (more ? 20 : 4) * k, MIDDLE, WHITE, 1, "%s", name); if (more && art < 0) say(p, F_TEXT, 14, mx, sy - up - 2 * k, MIDDLE, WHITE, .92f, "%s", more);
     p->a = a; if (in && p->f->click) { p->d->go[0] = x; p->d->go[1] = z; p->d->go[2] = dist; } return in ? lit : 0;

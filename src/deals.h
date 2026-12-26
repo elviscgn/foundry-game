@@ -19,7 +19,7 @@ typedef struct { uint8_t on, from, good, sunk; int32_t kg; int64_t cost; uint32_
 #define BID_MOST 2000000000
 typedef struct { uint8_t on, buy, good, who; int32_t kg, done, sent; float price, mean; uint32_t since; } Bid; // price: cents a kilo, the worst you accept. done: kilos somebody took or sold you, sent: of those, on the ship. mean: what they went for. who: the last one
 typedef struct { uint8_t good, who, buy, spare; int32_t kg; uint32_t day; } Eaten;
-typedef struct { Bid legacy[12]; Eaten eaten[EATEN]; uint32_t next; float push[16]; } Market; // push: how far your own trading has moved each price. It goes back by a quarter a day
+typedef struct { Bid legacy[12]; Eaten eaten[EATEN]; uint32_t next; float push[16]; } Market; // push: how far your own trading has moved each price. Most of it is gone after a day
 typedef struct { uint8_t who; int32_t kg; float price; } Row; // one line of the market
 typedef struct {
     Deal offer[OFFERS], deal[DEALS]; Cargo cargo[CARGOES]; uint32_t again[OFFERS], dice, done, missed, seen; // again: when the next offer comes in that place

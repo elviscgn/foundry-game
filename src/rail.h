@@ -27,8 +27,8 @@ typedef struct {
 #define TRAIN_APART 3.f        // metres past the join where a train is out of the way
 #define TRAIN_GAP 4.f          // metres between a train and the one behind it
 #define RAIL_LANE 2.5f              // metres from the middle of the bed to each of the two lanes
-#define SWITCH_0 56.f          // the quay has one platform: here trains that leave change to their own lane
-#define SWITCH_1 96.f
+#define SHED_IN 13.f           // metres of track inside the train shed at the quay. Trains roll in on one lane and out on the other, and unload where you don't see them, so there is always room for the next
+#define SHED_END -90.f         // where a train stands in there. It brakes inside, so nobody behind it has to
 #define JOIN_0 25.f            // metres before and after a join where the lanes of two ways cross
 #define JOIN_1 35.f
 #define PATIENCE 2400          // ticks a train waits at a join. Then it goes, whatever happens

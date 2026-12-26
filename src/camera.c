@@ -82,19 +82,21 @@ static float path(const Pose *a, const Pose *b, float f, Pose *at) { // f: 0 to 
     at->at[0] = a->at[0] + dx * on; at->at[2] = a->at[2] + dz * on; at->dist = w / W; at->tilt = mixf(a->tilt, b->tilt, f); return len;
 }
 
+void cam_up(State *s) { // from on foot back above the island
+    Cam *c = &s->world.cam; Player *p = &s->player; float foot = c->now.foot, tilt = c->goal.tilt; c->mode = CAM_ABOVE;
+    c->goal = (Pose){.at = {p->pos[0], dry(s, p->pos[0], p->pos[2]), p->pos[2]}, .yaw = p->yaw, .tilt = tilt > 0.3f ? tilt : 0.72f, .dist = 90};
+    c->now = c->goal; c->now.foot = foot; c->prev = c->now;
+    p->swing = 0; p->vel[0] = p->vel[1] = 0;
+}
 static void swap(State *s, const Input *in) {
     Cam *c = &s->world.cam; Player *p = &s->player;
     if (c->mode == CAM_ABOVE) {
+        if (gunner_may(s)) { gunner_join(s); if (s->gunner.on) return; } // going down into a fight, you go to the front with your rifle
         float hit[3]; int ok = cam_pick(s, in->cx, in->cy, hit);
         if (!ok || ground_at(s, hit[0], hit[2]) < 0.3f || fabsf(hit[0]) > WORLD / 2 - 6 || fabsf(hit[2]) > WORLD / 2 - 6) { s->note = NOTE_SEA; s->note_at = (uint32_t)p->tick; return; }
         float yaw = remainderf(c->now.yaw, 6.2831853f); Pose keep = c->now; float foot = keep.foot;
         player_place(s, hit[0], hit[2], yaw, -0.08f); c->now = c->prev = c->goal = keep; c->now.foot = c->prev.foot = foot; c->mode = CAM_FOOT; c->trip = 0;
-    } else {
-        float foot = c->now.foot, tilt = c->goal.tilt; c->mode = CAM_ABOVE;
-        c->goal = (Pose){.at = {p->pos[0], dry(s, p->pos[0], p->pos[2]), p->pos[2]}, .yaw = p->yaw, .tilt = tilt > 0.3f ? tilt : 0.72f, .dist = 90};
-        c->now = c->goal; c->now.foot = foot; c->prev = c->now;
-        p->swing = 0; p->vel[0] = p->vel[1] = 0;
-    }
+    } else cam_up(s);
 }
 
 // Moves the camera one tick. Returns 1 while you are on foot, so the player should move instead.
@@ -172,6 +174,6 @@ void cam_view(State *s, float a, float look_x, float look_y, View3 *v) {
     float w = ramp(0, 1, q.foot), pitch; orbit(&q, v->eye, &pitch); v->globe = 0; v->cloud = v->away = 0; v->yaw = q.yaw; v->pitch = pitch; v->fov = CAM_FOV; v->foot = w; v->dist = q.dist; memcpy(v->at, q.at, sizeof v->at);
     if (w <= 0) return;
     float going = hyp(p->pos[0] - p->prev[0], p->pos[2] - p->prev[2]) * TICK_HZ, fy = p->yaw + look_x, fp = clampf(p->pitch + look_y, -1.5f, 1.5f), ff = 1.08f + 0.13f * clampf((going - 8) / 7, 0, 1);
-    for (int i = 0; i < 3; i++) { float at = p->prev[i] + (p->pos[i] - p->prev[i]) * a + (i == 1 ? EYE : 0); v->eye[i] += (at - v->eye[i]) * w; }
+    for (int i = 0; i < 3; i++) { float at = p->prev[i] + (p->pos[i] - p->prev[i]) * a + (i == 1 ? EYE - (s->gunner.on ? DUCKED * s->gunner.duck : 0) : 0); v->eye[i] += (at - v->eye[i]) * w; }
     v->yaw += remainderf(fy - v->yaw, 6.2831853f) * w; v->pitch += (fp - v->pitch) * w; v->fov += (ff - v->fov) * w;
 }

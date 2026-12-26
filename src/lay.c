@@ -18,6 +18,12 @@ static Near near_road(const State *s, float x, float z, float within) {
     for (int k = 0; k < t->nway; k++) { const Way *a = &t->way[k]; for (int e = 0; e < a->n - 1; e++) { if (fabsf(a->x[e] - x) > within + 24 || fabsf(a->z[e] - z) > within + 24 || a->air[e]) continue; float f, d = to_piece(a->x, a->z, e, x, z, &f) - a->hw; if (d < o.d) { const float dx = a->x[e + 1] - a->x[e], dz = a->z[e + 1] - a->z[e], l = hyp(dx, dz) + 1e-6f; o = (Near){d, a->x[e] + dx * f, a->z[e] + dz * f, mixf(a->y[e], a->y[e + 1], f), dx / l, dz / l, k}; } } }
     return o;
 }
+int lay_clear(const State *s, float x, float z, float within) {
+    if (near_road(s, x, z, within).way >= 0) return 0; const float r = (within + 2) * (within + 2);
+    for (uint32_t k = 0; k < s->world.railway.count; k++) { const Road *q = &s->world.railway.line[k]; for (int i = 0; i < q->n; i++) if ((q->x[i] - x) * (q->x[i] - x) + (q->z[i] - z) * (q->z[i] - z) < r) return 0; }
+    for (int i = 0; i < s->track.n; i++) if ((s->track.x[i] - x) * (s->track.x[i] - x) + (s->track.z[i] - z) * (s->track.z[i] - z) < r) return 0;
+    return 1;
+}
 static int within(const Block *b, float x, float z, float more) { const float dx = x - b->x, dz = z - b->z; return fabsf(dx * b->c + dz * b->s) < b->hw + more && fabsf(-dx * b->s + dz * b->c) < b->hd + more; }
 static void local(float turn, float x, float z, float lx, float lz, float *px, float *pz) { const float c = cosf(turn), s = sinf(turn); *px = x + lx * c - lz * s; *pz = z + lx * s + lz * c; }
 
@@ -200,7 +206,7 @@ void lay_house(State *s, int home) {
     touched(s, h->x - 14, h->z - 14, h->x + 14, h->z + 14);
 }
 void lay_taller(State *s, int home) { // five floors where the house stood: the same walls, only higher
-    const Home *h = &s->town.home[home]; for (int i = 0; i < s->nblocks; i++) if (s->blocks[i].x == h->x && s->blocks[i].z == h->z) { s->blocks[i].top = h->y + 17; return; }
+    const Home *h = &s->town.home[home]; for (int i = 0; i < s->nblocks; i++) if (s->blocks[i].x == h->x && s->blocks[i].z == h->z) { s->blocks[i].top = h->y + (h->kind == 5 ? 34 : 17); return; }
 }
 void lay_street(State *s, int street, int from, int to) { // from point to point of what is open of it
     const Way *w = &s->town.way[street]; if (w->n < 2) return; if (from < 0) from = 0; if (to > w->n - 1) to = w->n - 1; float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f; for (int e = from; e <= to; e++) x0 = fminf(x0, w->x[e]), x1 = fmaxf(x1, w->x[e]), z0 = fminf(z0, w->z[e]), z1 = fmaxf(z1, w->z[e]);
@@ -221,6 +227,7 @@ static float lay_value(int fields, float road) { return fields ? 80 * (float)fie
 void lay_works(State *s, int n) {
     const Works *w = &s->world.play.works[n]; const Lot lot = works_lot(w); int room[PLOTS] = {0}; const int first = w->size == FARM && s->world.food.village; if (first) for (int e = 0; e < PLOTS; e++) { float x, z; plot(w, e, &x, &z); room[e] = !crowded(s, x, z, w->turn, YARD_X, YARD_Z) && !fits(s, x, z, w->turn, YARD_X, YARD_Z); } // all at once, before any ground is levelled: as many fields as the tip promised. Older games keep the fields they had
     lay_yard(s, &lot); float px, pz; local(w->turn, w->x, w->z, 0, -8, &px, &pz); if (s->nblocks < MAX_BLOCKS) s->blocks[s->nblocks++] = (Block){px, pz, 19, 7.5f, cosf(w->turn), sinf(w->turn), w->y + 9};
+    if (w->size == BASE) { const float r = 78; clear_plants(s, w->x - r, w->z - r, w->x + r, w->z + r, off_lot, &lot, 40); } // open land all round it: the guns stand there and must see the sky
     if (w->size != FARM) return;
     for (int e = 0; e < PLOTS; e++) { Works f = *w; Field *q = &s->field[e]; plot(w, e, &f.x, &f.z); q->on = (first ? room[e] : !crowded(s, f.x, f.z, f.turn, YARD_X, YARD_Z) && !fits(s, f.x, f.z, f.turn, YARD_X, YARD_Z)) && s->nblocks < MAX_BLOCKS; if (!q->on) continue; f.y = 0; for (int i = 0; i < 9; i++) { local(f.turn, f.x, f.z, (float)(i % 3 - 1) * 15, (float)(i / 3 - 1) * 12, &px, &pz); f.y += high(s, px, pz) / 9; }
         f.y = fmaxf(f.y, 1.6f); *q = (Field){f.x, f.y, f.z, 1}; const Lot field = works_lot(&f); lay_yard(s, &field); s->blocks[s->nblocks++] = (Block){f.x, f.z, YARD_X - 1, YARD_Z - 1, cosf(f.turn), sinf(f.turn), f.y + .9f}; }
@@ -369,7 +376,7 @@ void lay_branch(State *s, int k) {
 
 static void gates(State *s);
 void lay_loops(State *s) {
-    for (int k = 0; k < WORKS; k++) { Works *w = &s->world.play.works[k]; Loop *o = &s->loop[k]; memset(o, 0, sizeof *o); w->linked = w->on && w->size == SCHOOL; if (!w->on || w->linked || !search(s, w)) continue; // to school you walk
+    for (int k = 0; k < WORKS; k++) { Works *w = &s->world.play.works[k]; Loop *o = &s->loop[k]; memset(o, 0, sizeof *o); w->linked = w->on && on_foot(w->size); if (!w->on || w->linked || !search(s, w)) continue; // to school you walk
         w->linked = (uint8_t)lay_round(s, w, o); }
     for (int k = 0; k < WORKS; k++) if (s->world.trade.rail_link[k] && s->world.trade.rail_link[k] <= s->track.n && s->world.play.works[k].on) { s->world.play.works[k].linked = 1; lay_branch(s, k); }
     track_routes(s);
@@ -436,7 +443,7 @@ int lay_schools(const State *s, Pt spot[8], float road[8]) { // room for a schoo
 int lay_stations(const State *s, Pt *spot, float *metres, int most) { // the best places for the station: close to as many buildings as it can be
     const Play *p = &s->world.play; const Yard *y = &s->town.port; enum { TRY = 24 }; Pt at[TRY]; float worth[TRY]; int n = 0, got = 0; static Rail r; if (s->world.trade.rail.on) return 0;
     // Cover the full service radius. Keep distant single factories eligible.
-    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || !w->linked || w->size == SCHOOL) continue; for (int j = -7; j <= 7; j++) for (int i = -6; i <= 6; i++) { float x, z, turn; local(w->turn, w->x, w->z, (float)i * 28, (float)j * 21, &x, &z); const float off = hyp(x - y->x, z - y->z); if (off < 150) continue; float v = -off * .0005f; for (int q = 0; q < WORKS; q++) { const Works *o = &p->works[q]; const float d = hyp(o->x - x, o->z - z); if (o->on && o->linked && o->size != SCHOOL && d < RAIL_NEAR - 4) v += 1 - d / RAIL_NEAR * .25f; }
+    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || !w->linked || on_foot(w->size)) continue; for (int j = -7; j <= 7; j++) for (int i = -6; i <= 6; i++) { float x, z, turn; local(w->turn, w->x, w->z, (float)i * 28, (float)j * 21, &x, &z); const float off = hyp(x - y->x, z - y->z); if (off < 150) continue; float v = -off * .0005f; for (int q = 0; q < WORKS; q++) { const Works *o = &p->works[q]; const float d = hyp(o->x - x, o->z - z); if (o->on && o->linked && !on_foot(o->size) && d < RAIL_NEAR - 4) v += 1 - d / RAIL_NEAR * .25f; }
         if (v <= 0 || (n == TRY && v <= worth[TRY - 1]) || lay_station(s, x, z, &turn) != SITE_OK) continue; int near = -1; for (int q = 0; q < n && near < 0; q++) if (hyp(at[q].x - x, at[q].z - z) < 45) near = q; if (near >= 0) { if (worth[near] >= v) continue; for (int q = near; q < n - 1; q++) at[q] = at[q + 1], worth[q] = worth[q + 1]; n--; }
         int q = n < TRY ? n++ : TRY - 1; while (q > 0 && worth[q - 1] < v) at[q] = at[q - 1], worth[q] = worth[q - 1], q--; at[q] = (Pt){x, z}; worth[q] = v; } }
     for (int i = 0; i < n && got < most; i++) { float turn, m; if (lay_station(s, at[i].x, at[i].z, &turn) == SITE_OK && lay_track(s, at[i].x, at[i].z, turn, &r, &m) == SITE_OK) spot[got] = at[i], metres[got++] = m; } return got;

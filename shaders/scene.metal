@@ -8,7 +8,7 @@ struct Frame {
     float4x4 vp, shadow[2], inv; // shadow: 0 near, 1 the whole world
     float4 eye, sun, fog;        // eye.w time; fog: x shadow softness, y eye height above the ground, z 1 when on foot, w density
     float4 scan, mark;           // scan: where a survey began, how far it has spread, how strong. mark: a ring on the ground, its middle, radius and strength
-    float4 war[3];               // who holds the land: the beach and the way out to sea, then the front line, the edge of the area, its side and how strong, then the port and what stage it is
+    float4 war[3];               // who holds the land: the beach and the way out to sea, then the front line, the edge of the area, its side and how strong, then the port, 1 while some of it is theirs, and how much the ends of the line curve back. It is war_front in war.c
     float4x4 hand;               // pickaxe to world
     float4 pal[PALETTE];
 };
@@ -49,9 +49,9 @@ static float every(float x, float step, float thick) { // a line at every step, 
 static float3 held(float3 c, float3 w, constant Frame &f) { if (!CHART || f.war[1].w <= 0) return c; // only the land and what grows on it, so that buildings, ships and soldiers stand out; the war map: your land green, theirs red, a white line where the armies meet
     if (w.y < 0.10) return c;
     float2 A = float2(f.sun.w, f.fog.y), O = f.war[0].zw, p = w.xz; float land = smoothstep(0.10, 0.45, w.y), l = dot(c, float3(0.30, 0.55, 0.15)), px = 0.0022 * distance(w, f.eye.xyz) + 0.05;
-    float area = f.war[1].z * (dot(p - f.war[2].xy, A) - f.war[1].y), side = max(abs(dot(p - f.war[0].xy, A)) - 100, 0.0), depth = dot(p - f.war[0].xy, O) - f.war[1].x - side * side * 0.012; // over zero: their side
+    float area = f.war[1].z * (dot(p - f.war[2].xy, A) - f.war[1].y), side = max(abs(dot(p - f.war[0].xy, float2(O.y, -O.x))) - 100, 0.0), depth = dot(p - f.war[0].xy, O) - f.war[1].x - side * side * f.war[2].w; // over zero: their side
     float u = dot(p, A), jag = 9 * (abs(fract(u / 37) - 0.5) * 4 - 1) + 5 * (abs(fract(u / 13.7 + 0.3) - 0.5) * 4 - 1); depth += jag; area += jag; // a front is never a straight line
-    float stage = f.war[2].z, line = stage < 0.5 ? 1e6 : stage < 1.5 ? min(depth, area) : area, theirs = smoothstep(-px, px, line) * step(0.5, stage);
+    float stage = f.war[2].z, line = stage < 0.5 ? 1e6 : min(depth, area), theirs = smoothstep(-px, px, line) * step(0.5, stage);
     float3 q = mix(float3(0.040, 0.400, 0.110), float3(0.640, 0.060, 0.030), theirs) * (0.45 + 2.6 * l); q *= 1 + 0.22 * theirs * (smoothstep(0.42, 0.5, abs(fract((p.x + p.y) / 16) - 0.5) * 2 * 0.5) * 2 - 1);
     c = mix(c, q, 0.74 * land * f.war[1].w); c = mix(c, float3(1.0), land * f.war[1].w * (1 - smoothstep(px, px * 2, abs(line)))); return mix(c, float3(1.0), 0.5 * land * f.war[1].w * (1 - smoothstep(px * 0.5, px, abs(area))));
 }

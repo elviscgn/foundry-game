@@ -2,7 +2,7 @@
 void lay_gate(const Works *w, float back, float *x, float *z) { local(w->turn, w->x, w->z, 0, YARD_Z + back, x, z); }
 int lay_grab(const State *s, float x, float z, float *px, float *pz, int *who) { // what a road that starts or ends here holds on to: a gate, another road, the port, or nothing
     const Play *p = &s->world.play; float best = 17; *who = -1; *px = x; *pz = z;
-    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || w->size == SCHOOL) continue; const Lot l = works_lot(w); float gx, gz; lay_gate(w, 0, &gx, &gz); const float d = off_lot(&l, x, z) < 1 ? 0 : hyp(gx - x, gz - z); if (d < best) best = d, *who = k, *px = gx, *pz = gz; }
+    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || on_foot(w->size)) continue; const Lot l = works_lot(w); float gx, gz; lay_gate(w, 0, &gx, &gz); const float d = off_lot(&l, x, z) < 1 ? 0 : hyp(gx - x, gz - z); if (d < best) best = d, *who = k, *px = gx, *pz = gz; }
     if (*who >= 0) return END_GATE; const Near n = near_road(s, x, z, 7); if (n.way >= 0) { *px = n.x; *pz = n.z; return END_ROAD; }
     if (quay_out(s, x, z) < 4) { float hx, hz; quay_at(s, -8.1f, 53, &hx, &hz); const Near q = near_road(s, hx, hz, 9); *px = q.way >= 0 ? q.x : hx; *pz = q.way >= 0 ? q.z : hz; return END_PORT; } return END_OPEN;
 }
