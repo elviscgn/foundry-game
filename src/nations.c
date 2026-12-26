@@ -22,6 +22,7 @@ static const double KIT[G] = {[G_CEMENT] = .3, [G_STEEL] = .3, [G_MACH] = .4};  
 static const double ARMY[G] = {[G_CAN] = .08, [G_CLOTHES] = .07, [G_FUEL] = .15, [G_AMMO] = .2, [G_STEEL] = .15, [G_MACH] = .1, [G_CARS] = .1, [G_ELEC] = .15}, PUBLIC[G] = {[G_CEMENT] = .45, [G_STEEL] = .3, [G_MACH] = .1, [G_FUEL] = .1, [G_ELEC] = .05};
 static const double BASKET[G] = {[G_FISH] = .08, [G_CAN] = .04, [G_BREAD] = .16, [G_CLOTHES] = .2, [G_FUEL] = .15, [G_CEMENT] = .07, [G_CARS] = .15, [G_ELEC] = .15};
 static const int FOOD[3] = {G_FISH, G_CAN, G_BREAD};
+static const double FRONT[G] = {[G_CAN] = .13, [G_BREAD] = .1, [G_CLOTHES] = .07, [G_FUEL] = .2, [G_AMMO] = .2, [G_STEEL] = .12, [G_MACH] = .08, [G_CARS] = .07, [G_ELEC] = .03}; // what an army that fights uses up: more food and fuel
 #define WEAR (.08 / 365)
 #define MARGIN 1.15
 #define TAX .2
@@ -35,6 +36,9 @@ static const int FOOD[3] = {G_FISH, G_CAN, G_BREAD};
 #define BOMB .12     // of all factories, in a year of war
 #define AT_SEA 2.    // freight is this much dearer to a country at war
 #define ARMS .55     // of what the state spends in a war
+#define BOND .5      // of what the country earns in a day, borrowed from its people for the war
+#define SHIFT .12    // more hours are worked in a war
+#define CALM 50      // days until the next war, at most, after the first 20
 #define MOVE .05     // of those without work, in a year
 static double cl(double x, double a, double b) { return x < a ? a : x > b ? b : x; }
 static double rnd(Nations *w) { uint64_t s = w->dice; s ^= s << 13; s ^= s >> 7; s ^= s << 17; w->dice = s; return (double)(s >> 11) / 9007199254740992.0; }
@@ -85,7 +89,7 @@ static void start_war(Nations *w, War *e) { // the likeliest pair: close, uneven
 static void end_war(Nations *w, War *e) { // the one with more left wins, and the loser pays
     Nation *a = &w->of[e->by], *b = &w->of[e->at]; const double edge = a->guns / fmax(b->guns, 1e-9); const int won = edge > 1.3 ? e->by : edge < 1 / 1.3 ? e->at : 0, lost = won == e->by ? e->at : e->by;
     if (won) { double *from = &w->of[lost].state, pay = fmax(0, *from) * .5; *from -= pay; w->of[won].state += pay; tell(w, TALE_WON, won, lost, e->why); } else tell(w, TALE_TRUCE, e->by, e->at, e->why);
-    if (won) w->grudge[lost][won] = 1; e->on = 0; e->until = w->day + 20 + (int)(150 * rnd(w));
+    if (won) w->grudge[lost][won] = 1; e->on = 0; e->until = w->day + 20 + (int)(CALM * rnd(w));
 }
 static void wars(Nations *w, int *fights) {
     memset(fights, 0, sizeof(int) * N); if (w->day < 4 * 365) return;
@@ -114,7 +118,7 @@ static double officials(const Nation *x, int war) { return x->taxes * (war ? ARM
 static void work(Nations *w, Today *t, int n, int war) { // how much each factory makes, who works there, what is repaired and what new ones are started
     Nation *x = &w->of[n]; double *plan = t->plan[n];
     EACH_G(g) { plan[g] = fmin(x->K[g], plan[g] + t->abroad[n][g]); double mat = 0; EACH_G(i) mat += need[g][i] * x->p[i]; if (x->p[g] < mat) plan[g] = 0; else if (x->p[g] < x->c[g]) plan[g] *= (x->p[g] - mat) / (x->c[g] - mat + 1e-9); }
-    double all = 0, here = 0; const double st = x->state > 0 ? officials(x, war) / x->wage : 0, men = fmax(.2 * x->people, x->people * .98 - st); EACH_G(g) { const double l = WORK[g] / x->skill * plan[g]; all += l; if (FREIGHT[g] < 0) here += l; } // short of workers: first what can't come by ship, then the rest
+    double all = 0, here = 0; const double st = x->state > 0 ? officials(x, war) / x->wage : 0, men = fmax(.2 * x->people, x->people * (war ? .98 + SHIFT : .98) - st); EACH_G(g) { const double l = WORK[g] / x->skill * plan[g]; all += l; if (FREIGHT[g] < 0) here += l; } // short of workers: first what can't come by ship, then the rest
     const double lf1 = here > men ? men / here : 1, lf2 = fmin(1, fmax(0, men - here) / fmax(all - here, 1e-9)); EACH_G(g) { const double lf = FREIGHT[g] < 0 ? lf1 : lf2; plan[g] *= lf; x->able[g] += ((lf < 1 ? fmax(.02, lf * x->able[g]) : fmin(1, x->able[g] * 1.2)) - x->able[g]) / 10; }
     EACH_G(g) { t->mend[n][g] = x->K[g] * .8 < x->out[g] || x->K[g] < 1.2 * plan[g] ? WEAR * x->K[g] : 0; EACH_G(i) t->works[n][i] += need[g][i] * plan[g] + kit[g][i] * t->mend[n][g]; } // repairs come first, except for factories nobody needs
     double room = 1; EACH_G(i) if (KIT[i] > 0) room = fmin(room, cl((x->S[i] / (SHELF[i] * x->lng[i] + 1e-9) - .3) / .4, 0, 1));
@@ -151,7 +155,7 @@ void nations_day(Nations *w) {
         x->land *= 1 + (YIELD + FIND * cl(fmax(x->p[G_WHEAT] / x->c[G_WHEAT], x->p[G_COTTON] / x->c[G_COTTON]) / MARGIN - 1, 0, 2)) / 365;
         EACH_G(g) { const double full = x->max[g] < 1e17 ? x->K[g] / fmax(x->max[g], 1e-9) : 0; double y = WORK[g] * (1 + full * full * full) * x->wage / (x->skill > 1 || HARD[g] == 0 ? x->skill : pow(x->skill, 1 + .6 * HARD[g])); EACH_G(i) y += (need[g][i] + kit[g][i] * WEAR / .85) * x->p[i]; x->c[g] = y; x->noise[g] = x->noise[g] * .9 + .1 * (2 * rnd(w) - 1); } // what one costs today
         shopping(x, cl(x->income + (x->homes - 40 * x->income) / 90, 0, fmax(0, x->homes) * .2), t->people[n]); EACH_G(g) t->people[n][g] *= 1 + x->noise[g];
-        const double purse = cl(x->taxes + (x->state - 20 * x->taxes) / 60, 0, fmax(0, x->state) * .2), arm = purse * (war ? ARMS : .2), pub = purse * (war ? .7 - ARMS : .45); EACH_G(g) { t->arms[n][g] = arm * .7 * ARMY[g] / x->p[g]; t->state[n][g] = t->arms[n][g] + pub * .8 * PUBLIC[g] / x->p[g]; } } // the rest of the purse is wages
+        const double bond = war ? fmin(BOND * x->income, .01 * fmax(0, x->homes)) : 0; x->homes -= bond; x->state += bond; /* a war is paid with borrowed money */ const double purse = cl(x->taxes + (x->state - 20 * x->taxes) / 60, 0, fmax(0, x->state) * .2), arm = purse * (war ? ARMS : .2) + bond / .7, pub = purse * (war ? .7 - ARMS : .45); EACH_G(g) { t->arms[n][g] = arm * .7 * (war ? FRONT[g] : ARMY[g]) / x->p[g]; t->state[n][g] = t->arms[n][g] + pub * .8 * PUBLIC[g] / x->p[g]; } } // the rest of the purse is wages
     EACH_G(g) trade(w, t, fights, g); EACH_N(n) work(w, t, n, fights[n]); EACH_N(n) shops(w, t, n, fights);
     double out = 0, room = 0, in[N], go[N], Y = 0, M = 0, c = 0; EACH_N(n) { const Nation *x = &w->of[n]; go[n] = w->day > 365 ? x->people * MOVE * cl(.9 - x->work, 0, 1) / 365 : 0; in[n] = cl(x->work - .93, 0, 1) * x->income / x->cost; room += in[n]; out += go[n]; } if (room > 0) EACH_N(n) w->of[n].people += out * in[n] / room - go[n]; // people without work move to where there is some
     EACH_N(n) { const Nation *x = &w->of[n]; Y += x->income; M += x->homes + x->firms + x->state; c += x->cost * x->income; } c /= Y; if (w->day == 4 * 365) w->target = c; w->target *= 1 + .025 / 365; // one world bank: money grows with what is made, plus a little, shared out by income

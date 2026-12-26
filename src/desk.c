@@ -117,6 +117,10 @@ static int said(const State *st, char s[120]) { // the last thing that happened,
         snprintf(s, 120, "Bought %s for %s", what, dollars(m, paid)); return 0; }
     case NEWS_LANDED_IN: snprintf(s, 120, "Your %s is ashore", GOOD_NAME[n_ % GOODS]); return 0;
     case NEWS_SUNK: { const Cargo *q = &t->cargo[n_ % CARGOES]; snprintf(s, 120, "Sunk! The ship from %s went down with %d of your %s", COUNTRY[q->from].name, q->kg / ITEM, GOOD_NAME[q->good]); return 1; }
+    case NEWS_WAR: snprintf(s, 120, "War! %s attacked %s. Both ask you for help", COUNTRY[c->news_what % 64 % NATIONS].name, COUNTRY[c->news_what / 64 % NATIONS].name); return 1;
+    case NEWS_FOE: snprintf(s, 120, "You picked a side: %s hunts your ships now", COUNTRY[n_ % NATIONS].name); return 1;
+    case NEWS_THANKS: snprintf(s, 120, "%s won the war and thanks you with %s", COUNTRY[n_ % NATIONS].name, dollars(m, how - n_)); return 0;
+    case NEWS_PEACE: if (c->news_what / 4096) snprintf(s, 120, "%s won the war. Your ships are safe again", COUNTRY[c->news_what / 4096 % NATIONS].name); else snprintf(s, 120, "%s and %s made peace. Your ships are safe again", COUNTRY[c->news_what % 64 % NATIONS].name, COUNTRY[c->news_what / 64 % 64 % NATIONS].name); return 0;
     case NEWS_DONE: snprintf(s, 120, "Delivered! %s paid you %s in all", COUNTRY[t->last.who].name, dollars(m, how)); return 0;
     case NEWS_LATE: snprintf(s, 120, "Too late. %s buys from %s now, and you lost %s", COUNTRY[t->last.who].name, COUNTRY[n_ % NATIONS].name, dollars(m, how - n_)); return 1;
     case NEWS_MORE: snprintf(s, 120, "They said yes: %s", dollars(m, (double)t->offer[n_ % OFFERS].pay)); return 0;

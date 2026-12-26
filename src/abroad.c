@@ -15,7 +15,7 @@ static double cans(const Nations *n) { double p = 0; for (int i = 1; i < NATIONS
 static void look(State *s) { // your place, and who pays the most for a can
     Abroad *e = &s->world.earth; Nations *n = &e->n; const float you = play_gdp(s); uint32_t place = 1; int below = 0; for (int i = 1; i < NATIONS; i++) { const float x = nations_gdp(&n->of[i]); if (x > you) place++; else if (!below || x > nations_gdp(&n->of[below])) below = i; }
     n->place = place; if (!n->best) n->best = place; if (place < n->best) { n->best = place; nations_passed(n, below, (int)place); play_news(&s->world.play, NEWS_PASSED, below + 100 * (int64_t)place); }
-    int buyer = e->buyer ? (int)e->buyer : 1; for (int i = 1; i < NATIONS; i++) if (nations_pays(n, i, G_CAN) > nations_pays(n, buyer, G_CAN) * (e->buyer ? 1.1 : 1)) buyer = i; e->buyer = (uint32_t)buyer; // they stay with you until somebody pays a tenth more
+    int buyer = e->buyer ? (int)e->buyer : 1; if (deals_hunts(s, buyer)) buyer = buyer % (NATIONS - 1) + 1; for (int i = 1; i < NATIONS; i++) if (!deals_hunts(s, i) && nations_pays(n, i, G_CAN) > nations_pays(n, buyer, G_CAN) * (e->buyer ? 1.1 : 1)) buyer = i; e->buyer = (uint32_t)buyer; // they stay with you until somebody pays a tenth more
     e->cans = (float)(cans(n) / cans(&world_start.n));
 }
 void world_measure(const State *s, int by, float has[NATIONS]) { // the same thing for every country, as it is today
@@ -53,5 +53,5 @@ void abroad_wake(State *s) {
 void abroad_tick(State *s, const Order *o) {
     if (s->world.play.made) books_day(s);
     const Play *p = &s->world.play; Abroad *e = &s->world.earth; if (!p->made) return; rescale(e); if (o->what && o->what != DO_SPEED) e->n.dice = (e->n.dice ^ (p->tick + 1ull) * 0x9E3779B97F4A7C15ull) | 1; // whatever you do, the world's luck turns out another way
-    e->n.next += p->speed; if (e->n.next < EARTH_DAY) return; e->n.next -= EARTH_DAY; nations_day(&e->n); look(s); if (today(s) >= e->past.next) remember(s, today(s));
+    e->n.next += p->speed; if (e->n.next < EARTH_DAY) return; e->n.next -= EARTH_DAY; { War was[WARS]; memcpy(was, e->n.war, sizeof was); nations_day(&e->n); deals_war(s, was); } look(s); if (today(s) >= e->past.next) remember(s, today(s));
 }
