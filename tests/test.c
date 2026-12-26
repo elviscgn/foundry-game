@@ -795,17 +795,17 @@ static void draw_hand(void) { // the same with the mouse
         const float dx = a_->x[m+1]-a_->x[m-1], dz = a_->z[m+1]-a_->z[m-1], l = hyp(dx,dz); w->x = a_->x[m]-dz/l*170; w->z = a_->z[m]+dx/l*170; w->turn = atan2f(-dx,-dz)+1.5708f;
         Road *b = &net->line[1]; memset(b,0,sizeof *b); float gx, gz; lay_gate(w,0,&gx,&gz); const int k_ = (int)(hyp(gx-a_->x[m],gz-a_->z[m])/3.5f)+1; b->n = k_+1; b->works = 1; b->joined = FREE_END;
         for (int i = 0; i <= k_; i++) b->x[i] = gx+(a_->x[m]-gx)*(float)i/(float)k_, b->z[i] = gz+(a_->z[m]-gz)*(float)i/(float)k_;
-        net->count = 2; track_routes(s); p->works[1].linked = 1; memset(net->train,0,sizeof net->train); // both start at the port, on top of each other
+        net->count = 2; track_routes(s); p->works[1].linked = 1; memset(net->train,0,sizeof net->train); track_routes(s); // both start at the port, on top of each other
         check(rail_serves(s,1) && s->rails.share[0][1] > 0 && s->rails.share[1][0] > 0, "the second track does not join");
-        const uint32_t clock = p->tick; int went[2] = {0}, last[2] = {0}, waits = 0; float nearest = 1e9f;
+        const uint32_t clock = p->tick; int went[2] = {0}, last[2] = {0}; float nearest = 1e9f;
         for (int i = 0; i < DAY*6; i++) {
             p->tick++; if (i % 600 == 0) p->raw += 20000, p->works[0].cans += 9000, p->works[1].cans += 9000, p->works[0].raw = p->works[1].raw = 0;
             rail_tick(s); float d[CARS], x[2][CARS], z[2][CARS]; int see[2][CARS];
-            for (int k = 0; k < 2; k++) { rail_cars(s,k,0,d); for (int c = 0; c < CARS; c++) see[k][c] = rail_spot(s,k,d[c],&x[k][c],&z[k][c]); went[k] += last[k] && !net->train[k].at; last[k] = net->train[k].at > 0; waits += net->train[k].returning > 1; }
+            for (int k = 0; k < 2; k++) { rail_cars(s,k,0,d); for (int c = 0; c < CARS; c++) see[k][c] = rail_lane(s,k,d[c],!net->train[k].returning,&x[k][c],&z[k][c]); went[k] += last[k] && !net->train[k].at; last[k] = net->train[k].at > 0; }
             for (int c = 0; c < CARS*CARS; c++) if (see[0][c/CARS] && see[1][c%CARS]) nearest = fminf(nearest,hyp(x[0][c/CARS]-x[1][c%CARS],z[0][c/CARS]-z[1][c%CARS]));
         }
         printf("two trains: %d and %d trips in 6 days, never nearer than %.1f m\n",went[0],went[1],nearest);
-        check(nearest > 4.5f, "two trains drive through each other: %.1f m",nearest); check(went[0] > 3 && went[1] > 3 && waits, "trains block each other: %d and %d trips",went[0],went[1]);
+        check(nearest > 4.5f, "two trains drive through each other: %.1f m",nearest); check(went[0] > 3 && went[1] > 3, "trains block each other: %d and %d trips",went[0],went[1]);
         p->tick = clock; net->count = 1; memset(&net->line[1],0,sizeof(Road)); memset(w,0,sizeof *w); memset(&net->train[1],0,sizeof net->train[1]); s->world.trade.rail.raw[1] = s->world.trade.rail.cans[1] = 0; track_routes(s);
     }
     { // Track goes where a road goes, over hills too. The ground under it is smooth, and the same after loading.

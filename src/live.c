@@ -172,9 +172,26 @@ static void drawn_track(const State *s, Out *o) {
             for (int e = -1; e <= 1; e += 2) if (i-1+e >= 0 && i+e < line->n) { const float a = atan2f(line->z[i+e]-line->z[i+e-1],line->x[i+e]-line->x[i+e-1]); curve += (float)e*remainderf(a-turn,6.2831853f)/len; near++; }
             if (near) curve /= (float)near;
             const float scale = len/4, sag = curve*len*len/8; // the ends stay where they are
-            show(o,M_SECTION,mx+sinf(turn)*sag,y,mz-cosf(turn)*sag,turn,scale,1,0,bent((y1-y0)/len,curve*scale));
-            if (s->rails.crossing[j*ROADP+i]) show(o,M_CROSSING,mx,y,mz,turn,1,1,0,0);
+            const int twin = s->rails.twin[j*ROADP+i] && s->rails.twin[j*ROADP+i-1]; // two lanes: drawn below
+            if (!twin) show(o,M_SECTION,mx+sinf(turn)*sag,y,mz-cosf(turn)*sag,turn,scale,1,0,bent((y1-y0)/len,curve*scale));
+            if (s->rails.crossing[j*ROADP+i]) for (int e = twin ? -1 : 0; e <= twin; e += 2) show(o,M_CROSSING,mx-sinf(turn)*RAIL_LANE*(float)e,y,mz+cosf(turn)*RAIL_LANE*(float)e,turn,1,1,0,0);
             if (marked) show(o,M_MARK,mx,y+.6f,mz,turn,1.4f,1,0xe0452e,0);
+        }
+    }
+    for (int k = 0; k < WORKS && net->count; k++) { // a lane for each direction, up to where another train's way has them already
+        const RailMap *map = &s->rails;
+        if (!rail_serves(s,k) || map->two[k] <= 0) continue;
+        float from = 0; for (int j = 0; j < k; j++) if (rail_serves(s,j)) from = fmaxf(from,map->both[k][j]);
+        const float end = map->two[k]+map->fade[k];
+        for (int out = 0; out < 2; out++) for (float d = fmaxf(from,out ? SWITCH_0 : 0); d < end; d += 4) {
+            const float e = fminf(d+4,end); float x0,z0,x1,z1,x2,z2,x3,z3;
+            rail_lane(s,k,d,out,&x1,&z1); rail_lane(s,k,e,out,&x2,&z2);
+            const float dx = x2-x1, dz = z2-z1, len = hypotf(dx,dz); if (len < .05f) continue;
+            rail_lane(s,k,fmaxf(d-4,0),out,&x0,&z0); rail_lane(s,k,e+4,out,&x3,&z3);
+            const float turn = atan2f(dz,dx), y0 = ground_at(s,x1,z1), y1 = ground_at(s,x2,z2);
+            const float before = d >= 4 ? remainderf(turn-atan2f(z1-z0,x1-x0),6.2831853f) : 0, after = remainderf(atan2f(z3-z2,x3-x2)-turn,6.2831853f);
+            const float curve = clampf((before+after)/2/len,-.12f,.12f), scale = len/4, sag = curve*len*len/8;
+            show(o,M_SECTION,(x1+x2)/2+sinf(turn)*sag,(y0+y1)/2+.06f+.012f*(float)out,(z1+z2)/2-cosf(turn)*sag,turn,scale,1,0,bent((y1-y0)/len,curve*scale));
         }
     }
     for (int k = 0; k < WORKS && net->count; k++) { // the last rails, through the gate into the factory
@@ -217,8 +234,9 @@ static void freight(const State *s, Out *o, float more) {
             float x1,z1,x2,z2;
             const int full = i && load > 0 && good >= 0;
             if (i) load -= WAGON;
-            rail_spot(s,k,d[i]-2,&x1,&z1);
-            if (!rail_spot(s,k,d[i]+2,&x2,&z2)) continue; // inside the factory
+            const int out = !s->world.railway.train[k].returning;
+            rail_lane(s,k,d[i]-2,out,&x1,&z1);
+            if (!rail_lane(s,k,d[i]+2,out,&x2,&z2)) continue; // inside the factory
             const float x = (x1+x2)/2, Z = (z1+z2)/2, y1 = ground_at(s,x1,z1), y2 = ground_at(s,x2,z2), y = (y1+y2)/2+.06f, turn = atan2f(z2-z1,x2-x1);
             show(o,i ? M_WAGON : M_ENGINE,x,y,Z,turn,1,1,PAINT[k%6],bent((y2-y1)/4,0));
             if (full) show(o,M_GOOD+good,x,y+1.8f,Z,turn,1,1,0,0);

@@ -13,7 +13,9 @@ typedef struct {
     float x[NODES], z[NODES], dist[NODES];
     int prev[NODES], gate[WORKS], trains;
     float run[WORKS], share[WORKS][WORKS]; // how far each train drives, and up to where its way is also the way of another one. Below zero: nowhere
-    uint8_t crossing[NODES];
+    float both[WORKS][WORKS], two[WORKS], fade[WORKS]; // up to where two trains drive on the very same rails, up to where that has a lane for each direction, and how long the lanes take to become one again
+    int8_t side[WORKS][WORKS];   // where its way leaves that of the other one: 1 to the right, -1 to the left, seen from the port
+    uint8_t crossing[NODES], twin[NODES];
 } RailMap;
 #define RAIL_NEAR 170.f        // metres from the station: every building this close is served by the train
 #define WAGONS 5
@@ -23,6 +25,13 @@ typedef struct {
 #define TRAIN_LONG 54.f        // metres, engine and all
 #define CARS (WAGONS + 1)       // on track you draw: the engine and its wagons
 #define TRAIN_APART 3.f        // metres past the join where a train is out of the way
+#define TRAIN_GAP 4.f          // metres between a train and the one behind it
+#define RAIL_LANE 2.5f              // metres from the middle of the bed to each of the two lanes
+#define SWITCH_0 56.f          // the quay has one platform: here trains that leave change to their own lane
+#define SWITCH_1 96.f
+#define JOIN_0 25.f            // metres before and after a join where the lanes of two ways cross
+#define JOIN_1 35.f
+#define PATIENCE 2400          // ticks a train waits at a join. Then it goes, whatever happens
 #define TRAIN_FAST 32.f        // metres in a second
 #define COST_STATION 6000000   // with the train
 #define COST_TRACK 12000       // for a metre

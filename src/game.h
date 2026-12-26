@@ -249,7 +249,8 @@ void rail_home(State *);
 double deals_fish(const State *); int deals_dear(const State *);
 int rail_cars(const State *, int k, float more, float d[CARS]); // how far along its way each car of a train is
 int rail_spot(const State *, int k, float d, float *x, float *z); // that place in the world. 0: inside the factory
-int rail_inside(const State *, int k, int other); // train k is on the track it shares with the other one
+void rail_apart(State *);
+int rail_lane(const State *, int k, float d, int out, float *x, float *z); // the same on the lane for trains that leave the port, or that come back
 int rail_customers(const State *, float x, float z);
 int lay_station(const State *, float x, float z, float *turn), lay_track(const State *, float x, float z, float turn, Rail *, float *metres), lay_stations(const State *, Pt *spot, float *metres, int most); int32_t play_keeps(const State *); void play_harvest(State *, int32_t kg), lay_rail(State *, int new_), rail_tick(State *), rail_point(const Track *, float at, float *x, float *y, float *z), rail_ends(const Rail *, float *x, float *z); int rail_serves(const State *, int k); int32_t rail_load(const Rail *, int raw); // rail.c and lay.c
 int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);

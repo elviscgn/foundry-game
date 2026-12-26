@@ -115,26 +115,94 @@ int rail_spot(const State *s, int k, float d, float *x, float *z) {
     *z = m->z[a]+(m->z[b]-m->z[a])*f;
     return 1;
 }
-int rail_inside(const State *s, int k, int other) { // also when it can't stop before it any more
-    const typeof(s->world.railway.train[0]) *f = &s->world.railway.train[k];
-    const float end = s->rails.share[k][other];
-    return end >= 0 && f->at-(f->returning ? f->speed*f->speed/12 : 0) < end+TRAIN_APART;
+static float ease(float t) { t = clampf(t,0,1); return t*t*(3-2*t); }
+int rail_lane(const State *s, int k, float d, int out, float *x, float *z) {
+    const RailMap *m = &s->rails;
+    const int seen = rail_spot(s,k,d,x,z);
+    const float wide = m->two[k] > 0 ? RAIL_LANE*ease((m->two[k]+m->fade[k]-d)/m->fade[k]) : 0;
+    if (wide <= 0) return seen;
+    float x0,z0,x1,z1;
+    rail_spot(s,k,fmaxf(d-4,0),&x0,&z0); rail_spot(s,k,d+4,&x1,&z1);
+    const float dx = x1-x0, dz = z1-z0, l = hypotf(dx,dz)+.001f;
+    const float side = wide*(out ? 2*ease((d-SWITCH_0)/(SWITCH_1-SWITCH_0))-1 : -1);
+    *x -= dz/l*side; *z += dx/l*side;
+    return seen;
+}
+static int same_rails(const RailMap *m, int k, int j) { return m->both[k][j] >= 0 && m->share[k][j]-m->both[k][j] < 60; }
+static int by_quay(const RailMap *m, int k, int j) { return m->share[k][j] < SWITCH_1+JOIN_0+TRAIN_LONG+4; } // no room for two between this join and the platform
+static int inside(const State *s, int k, int j) { return s->world.railway.train[k].at < s->rails.share[k][j]+TRAIN_APART; }
+
+// Trains flow. Shared track has a lane for each direction, so trains that meet pass side by
+// side, and one that goes the same way as another follows it with a gap. Only two things make
+// a train slow down: the platform at the quay, and a join where it has to cross the lane of
+// one that leaves. There it waits before the join, never on it, so nobody blocks anybody.
+static float way_back(const State *s, const int *on, int k) { // how near to the port it can go now
+    const Railway *net = &s->world.railway; const RailMap *m = &s->rails;
+    const typeof(net->train[0]) *f = &net->train[k];
+    float to = 0, lead = 0; // lead: only from the trains before it
+    for (int j = 0; j < WORKS; j++) {
+        if (!on[j] || j == k || m->share[k][j] < 0) continue;
+        const typeof(net->train[0]) *o = &net->train[j];
+        const float join = m->share[k][j]+TRAIN_APART+.5f;
+        if (!same_rails(m,k,j)) { if (inside(s,j,k) && !inside(s,k,j) && f->returning < PATIENCE) to = fmaxf(to,join); continue; }
+        const int quay = by_quay(m,k,j); // one at a time here: the other waits before the join
+        const float clear = quay ? fmaxf(SWITCH_1+2,m->share[k][j]+JOIN_1) : fminf(SWITCH_1+2,join);
+        if (o->returning && (o->at < f->at || (o->at == f->at && j < k))) lead = fmaxf(lead,fmaxf(fminf(o->at+TRAIN_LONG+TRAIN_GAP,join),clear));
+        const float gone = quay ? clear : SWITCH_1; // it rolls on when the one that leaves is out of its way in time
+        if (!o->returning && o->at < gone && o->at < m->run[j]-.1f && !(!quay && o->speed > 8 && (f->at-clear)/TRAIN_FAST > (gone-o->at)/o->speed+.3f)) lead = fmaxf(lead,clear);
+    }
+    to = fmaxf(to,lead);
+    for (int j = 0; j < WORKS; j++) {
+        if (!on[j] || j == k || !same_rails(m,k,j) || by_quay(m,k,j) || m->side[k][j] <= 0 || f->returning >= PATIENCE) continue;
+        const typeof(net->train[0]) *o = &net->train[j];
+        const float join = m->share[k][j], hold = fminf(join+JOIN_1,m->run[k]-1);
+        if (f->at < hold || f->at-f->speed*f->speed/12 < hold-.2f) { if (f->at < hold-.5f || f->speed > 1) continue; } // on its way over it already
+        const float until = (f->at+TRAIN_LONG-join+JOIN_0)/20+2, comes = (join-JOIN_0-o->at-TRAIN_LONG)/TRAIN_FAST;
+        const int meets = !o->returning && o->at < join+JOIN_1 && o->at < m->run[j]-.1f && comes < until;
+        if (meets || lead > fmaxf(join-JOIN_0-TRAIN_LONG,SWITCH_1+2)) to = fmaxf(to,hold);
+    }
+    return to;
+}
+static float way_out(const State *s, const int *on, int k) { // how far it can go now
+    const Railway *net = &s->world.railway; const RailMap *m = &s->rails;
+    const float at = net->train[k].at;
+    float to = m->run[k];
+    for (int j = 0; j < WORKS; j++) {
+        if (!on[j] || j == k || !same_rails(m,k,j)) continue;
+        const typeof(net->train[0]) *o = &net->train[j];
+        const float join = m->share[k][j], stop = join-JOIN_0-TRAIN_LONG-1;
+        if (!o->returning && inside(s,j,k) && (o->at > at || (o->at == at && j < k))) to = fminf(to,o->at-TRAIN_LONG-TRAIN_GAP);
+        if (o->returning && !by_quay(m,k,j) && m->side[k][j] < 0 && o->at < m->share[j][k]+JOIN_1-1 && o->at > join-JOIN_0-TRAIN_LONG && at < stop+.5f) to = fminf(to,stop);
+    }
+    return fmaxf(to,at);
+}
+static int joins_behind(const State *s, const int *on, int k) { // one comes past its gate that could not brake for it
+    const Railway *net = &s->world.railway;
+    for (int j = 0; j < WORKS; j++) if (on[j] && j != k && same_rails(&s->rails,k,j)) {
+        const typeof(net->train[0]) *o = &net->train[j];
+        if (o->returning > 240 && o->speed < 1 && net->train[k].returning == 0 && by_quay(&s->rails,k,j)) return 1; // it has waited long enough
+        if (o->returning && o->speed > 1 && o->at >= net->train[k].at-2 && o->at < net->train[k].at+90) return 1;
+    }
+    return 0;
+}
+// New track, or an older save: of two trains in the same place one starts at its factory.
+void rail_apart(State *s) {
+    Railway *net = &s->world.railway;
+    for (int k = 0; k < WORKS; k++) for (int j = 0; j < k; j++) {
+        if (!rail_serves(s,k) || !rail_serves(s,j) || !same_rails(&s->rails,k,j) || !inside(s,k,j) || !inside(s,j,k)) continue;
+        typeof(net->train[0]) *a = &net->train[k], *b = &net->train[j];
+        if (fabsf(a->at-b->at) > TRAIN_LONG-2 || (!a->returning != !b->returning && a->at > SWITCH_1 && b->at > SWITCH_1)) continue;
+        a->at = s->rails.run[k]; a->speed = 0; a->returning = 0;
+    }
 }
 
-// A train stands at its factory until there is something to fetch or bring. Track that
-// two trains share is for one of them at a time: the other waits before the join, and who
-// waits longest goes first. Ways only join towards the port and a train always has a free
-// way back, so they can't block each other.
+// A train stands at its factory until there is something to fetch or bring.
 static void shuttles(State *s) {
     Railway *net = &s->world.railway;
     Rail *r = &s->world.trade.rail;
     Play *p = &s->world.play;
     int on[WORKS];
     for (int k = 0; k < WORKS; k++) on[k] = rail_serves(s,k);
-    for (int k = 0; k < WORKS; k++) if (on[k]) for (int j = 0; j < k; j++) // new track, or an older save: one of them starts at its factory
-        if (on[j] && rail_inside(s,k,j) && rail_inside(s,j,k)) {
-            net->train[k].at = s->rails.run[k]; net->train[k].speed = 0; net->train[k].returning = 0;
-        }
     for (int k = 0; k < WORKS; k++) {
         if (!on[k]) continue;
         typeof(net->train[0]) *f = &net->train[k];
@@ -149,6 +217,8 @@ static void shuttles(State *s) {
             wanted(s,give);
             const int32_t load_ = give[k]+w->cans+r->cans[k];
             if (!load_ || (load_ < TRAIN_WORTH && (!give[k] || w->raw) && p->tick % DAY >= 61)) { f->wait = 60; continue; }
+            if (joins_behind(s,on,k) || way_back(s,on,k) > end-20) { // nobody waits for one that can't leave yet
+                f->wait = 30; continue; }
             collect(r,p,k,WAGONS*WAGON-r->cans[k]);
             f->returning = 1;
         }
@@ -169,18 +239,12 @@ static void shuttles(State *s) {
             wanted(s,give);
             load(s,k,give[k]);
         }
-        float left = f->returning ? f->at : end-f->at;
-        int held = 0;
-        if (f->returning) for (int j = 0; j < WORKS; j++) {
-            if (!on[j] || j == k || s->rails.share[k][j] < 0 || rail_inside(s,k,j)) continue;
-            const int first = net->train[j].returning > f->returning && !net->train[j].speed && !net->train[j].wait;
-            if (!rail_inside(s,j,k) && !first) continue;
-            const float to = f->at-s->rails.share[k][j]-TRAIN_APART-.5f;
-            if (to < left) left = fmaxf(to,0), held = 1;
-        }
+        const float left = fmaxf(f->returning ? f->at-way_back(s,on,k) : way_out(s,on,k)-f->at,0);
+        const float soft = f->speed-12.f/TICK_HZ; // it never stops dead, also when something new is in its way
         f->speed = fminf(fminf(TRAIN_FAST,f->speed+5.f/TICK_HZ),sqrtf(12*left));
-        if (held && left < .05f) { f->speed = 0; if (f->returning < 1000000) f->returning++; continue; }
-        const float travel = fminf(left,f->speed/TICK_HZ);
+        float travel = fminf(left,f->speed/TICK_HZ);
+        if (f->speed < soft) f->speed = soft, travel = fminf(soft/TICK_HZ,f->returning ? f->at : end-f->at);
+        else if (left < .005f) { f->speed = 0; if (f->returning && f->returning < 1000000) f->returning++; continue; }
         f->at += f->returning ? -travel : travel;
     }
 }

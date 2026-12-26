@@ -334,7 +334,7 @@ static void harbour(Pen *p) { // the port you clicked: what it can move, what ho
     card_to(p, at, y + 38 * k); p->a = was;
 }
 static const char *mill_waits(const State *s, int k, char out[96]) { // why a mill has nothing to melt, or when it will
-    if (rail_serves(s, k)) { if (s->world.trade.rail.raw[k]) return "Ore is on the train"; if (s->world.railway.count && s->world.railway.train[k].returning > 1) return "Its train waits for a free track"; if (s->world.trade.stock[G_ORE] >= ITEM && s->world.trade.stock[G_FUEL] >= ITEM) return "Ore waits at the port for the next train"; }
+    if (rail_serves(s, k)) { if (s->world.trade.rail.raw[k]) return "Ore is on the train"; if (s->world.railway.count && s->world.railway.train[k].returning > 240) return "Its train waits for a free track"; if (s->world.trade.stock[G_ORE] >= ITEM && s->world.trade.stock[G_FUEL] >= ITEM) return "Ore waits at the port for the next train"; }
     const Trade *t = &s->world.trade; const float d = home_in(s, k); int sea = 0; for (int i = 0; i < CARGOES; i++) sea |= t->cargo[i].on && t->cargo[i].good == G_ORE; if (d >= 0) { snprintf(out, 96, "Ore is on the road, here in %.1f days", (double)fmaxf(d, .1f)); return out; }
     return t->stock[G_ORE] >= ITEM && t->stock[G_FUEL] < ITEM ? "The ore is here, but there is no fuel" : t->stock[G_ORE] >= ITEM ? "Ore waits at the port for your trucks" : sea ? (snprintf(out, 96, "Iron ore is still at sea"), out) : deals_dear(s) ? "Ore costs more than the steel brings now" : "Waits for iron ore and fuel";
 }

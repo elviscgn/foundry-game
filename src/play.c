@@ -177,7 +177,7 @@ static int trains_near(const State *s, float at[][2], int most) { // where train
         const typeof(s->world.railway.train[0]) *f = &s->world.railway.train[k];
         if ((f->speed < .1f && f->at > .1f) || !rail_cars(s,k,0,d)) continue; // one that stands at a factory or waits its turn keeps nobody waiting
         const float ahead = f->speed*2, lo = f->at-(f->returning ? ahead : 0), hi = f->at+53+(f->returning ? 0 : ahead);
-        for (float q = fmaxf(lo,0); q < hi && n < most; q += 6) if (rail_spot(s,k,q,&at[n][0],&at[n][1])) n++;
+        for (float q = fmaxf(lo,0); q < hi && n < most; q += 6) if (rail_lane(s,k,q,!f->returning,&at[n][0],&at[n][1])) n++;
     }
     return n;
 }

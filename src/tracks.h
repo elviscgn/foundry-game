@@ -41,7 +41,7 @@ int track_grab(const State *s, float x, float z, float *px, float *pz, int *who)
 }
 
 // The ground under track you drew, like under a road: smooth, bare, and no steeper than a train can climb.
-#define RAIL_CLEAR 3.4f // from the side of the bed to the nearest trunk, and more for a big tree
+#define RAIL_CLEAR 5.6f // from the side of the bed to the nearest trunk, and more for a big tree
 void lay_bed(State *s, int j) {
     const Road *r = &s->world.railway.line[j];
     static Way a; memset(&a,0,sizeof a);
@@ -136,7 +136,7 @@ void track_routes(State *s) {
             next[a] = head[cell]; head[cell] = a;
             const int road = near_road(s,x,z,0).way >= 0;
             map->crossing[a] = road && !crossing; crossing = road;
-            map->prev[a] = -1; map->dist[a] = 1e9f;
+            map->twin[a] = 0; map->prev[a] = -1; map->dist[a] = 1e9f;
             if ((!i && r->works == QUAY_END) || (i == r->n-1 && r->joined == QUAY_END)) {
                 map->dist[a] = 0; push(heap,&n,(Step){0,a});
             }
@@ -171,25 +171,35 @@ void track_routes(State *s) {
         map->trains++;
         s->world.play.works[k].linked = 1;
     }
-    // Where two ways are the same track. Trains that share it take turns.
+    // Where two ways are the same track, or come so near that trains could touch.
     static int way[WORKS][NODES/4]; int many[WORKS] = {0};
     for (int k = 0; k < WORKS; k++) if (map->gate[k] >= 0)
         for (int a = map->gate[k]; a >= 0 && many[k] < NODES/4; a = map->prev[a]) way[k][many[k]++] = a;
     for (int k = 0; k < WORKS; k++) {
-        float most = -1;
+        float most = -1; map->two[k] = -1; map->fade[k] = 30;
         for (int j = 0; j < WORKS; j++) {
-            map->share[k][j] = -1;
+            map->share[k][j] = map->both[k][j] = -1; map->side[k][j] = 0;
             if (j == k || !many[j]) continue;
             for (int i = 0; i < many[k] && map->share[k][j] < 0; i++) for (int q = 0; q < many[j]; q++) {
                 const int a = way[k][i], b = way[j][q];
                 const float dx = map->x[a]-map->x[b], dz = map->z[a]-map->z[b];
-                if (dx*dx+dz*dz < 4.6f*4.6f) { map->share[k][j] = map->dist[a]; break; }
+                if (dx*dx+dz*dz < 7.5f*7.5f) { map->share[k][j] = map->dist[a]; break; }
             }
             most = fmaxf(most,map->share[k][j]);
+            for (int i = 1; i <= many[k] && i <= many[j] && way[k][many[k]-i] == way[j][many[j]-i]; i++) map->both[k][j] = map->dist[way[k][many[k]-i]];
+            map->two[k] = fmaxf(map->two[k],map->both[k][j]);
+            if (map->both[k][j] >= 0) { // which of the two goes to the right, a bit past the join
+                float x,z,x1,z1,x2,z2; const float d = map->both[k][j];
+                rail_spot(s,k,d+16,&x,&z); rail_spot(s,j,d+16,&x2,&z2); rail_spot(s,j,fmaxf(d-8,0),&x1,&z1);
+                map->side[k][j] = (x2-x1)*(z-z1)-(z2-z1)*(x-x1) > 0 ? 1 : -1;
+            }
         }
         if (!many[k]) continue;
         // At the factory it stands clear of the shared track, if need be with its engine inside the factory.
-        map->run[k] = fmaxf(fmaxf(map->dist[map->gate[k]]-TRAIN_LONG-3,8),most+TRAIN_APART+2);
+        map->fade[k] = clampf(map->dist[map->gate[k]]-TRAIN_LONG-6-most,6,30);
+        map->run[k] = fmaxf(fmaxf(map->dist[map->gate[k]]-TRAIN_LONG-3,8),most > 0 ? most+fmaxf(map->fade[k],TRAIN_APART)+2 : 8);
+        for (int i = 0; i < many[k]; i++) if (map->two[k] > 0 && map->dist[way[k][i]] <= map->two[k]+map->fade[k]) map->twin[way[k][i]] = 1;
         net->train[k].at = fminf(net->train[k].at,map->run[k]);
     }
+    rail_apart(s);
 }
