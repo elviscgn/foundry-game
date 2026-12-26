@@ -41,6 +41,7 @@ enum {
     M_KILN = 124,      // the cement works
     M_SCHOOL, M_FORGE, M_YARD_GATE, // and the machine works
     M_GOOD = 128,      // 15: one for every good. Cars are M_CAR, so that number has crates: a bit of everything
-    M_SECTION = M_GOOD + 17, M_END // the last two: a piece of road and an industrial zone, for their buttons
+    M_SECTION = M_GOOD + 17, M_END, // the last two: a piece of road and an industrial zone, for their buttons
+    M_WARSHIP = 148, M_LANDER, M_SQUAD, M_GUN, M_BAGS, M_FLASH // the war: a troop ship, a boat for the beach, six soldiers, a field gun, sandbags, and fire
 };
 static inline int is_plant(int m) { return m <= M_PLANTS || (m >= M_CLOVE && m < M_TRAWLER); }

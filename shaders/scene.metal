@@ -8,6 +8,7 @@ struct Frame {
     float4x4 vp, shadow[2], inv; // shadow: 0 near, 1 the whole world
     float4 eye, sun, fog;        // eye.w time; fog: x shadow softness, y eye height above the ground, z 1 when on foot, w density
     float4 scan, mark;           // scan: where a survey began, how far it has spread, how strong. mark: a ring on the ground, its middle, radius and strength
+    float4 war[3];               // who holds the land: the beach and the way out to sea, then the front line, the edge of the area, its side and how strong, then the port and what stage it is
     float4x4 hand;               // pickaxe to world
     float4 pal[PALETTE];
 };
@@ -37,18 +38,27 @@ static float3 tone(float3 c) {
 // A survey turns the world into a chart, starting where you were and spreading out.
 constant bool CHART [[function_constant(0)]]; // every program exists twice, so that this costs nothing while there is no survey and no ring on the ground
 constant float3 INK = float3(0.0075, 0.0260, 0.0600);
-static float charted(float2 p, constant Frame &f) { return !CHART ? 0 : f.scan.w * max(smoothstep(0.0, 20 + 0.05 * f.scan.z, f.scan.z - distance(p, f.scan.xy)), smoothstep(1800.0, 3600.0, f.scan.z)); } // in the end out to the horizon
+static float charted(float2 p, constant Frame &f) { return !CHART || f.scan.w <= 0 ? 0 : f.scan.w * max(smoothstep(0.0, 20 + 0.05 * f.scan.z, f.scan.z - distance(p, f.scan.xy)), smoothstep(1800.0, 3600.0, f.scan.z)); } // in the end out to the horizon
 static float3 blueprint(float3 c, float2 p, constant Frame &f) { // what things are drawn like on it
-    if (!CHART) return c;
+    if (!CHART || f.scan.w <= 0) return c;
     return mix(c, INK * 1.5 + float3(0.20, 0.44, 0.62) * dot(c, float3(0.30, 0.55, 0.15)), charted(p, f));
 }
 static float every(float x, float step, float thick) { // a line at every step, this many pixels thick, gone where they would run together
     float q = x / step, w = fwidth(q); return saturate(thick * 0.5 + 0.5 - abs(fract(q + 0.5) - 0.5) / max(w, 1e-6)) * (1 - smoothstep(0.18, 0.40, w)) * smoothstep(2e-6, 2e-5, w); // flat ground is not a line
 }
+static float3 held(float3 c, float3 w, constant Frame &f) { if (!CHART || f.war[1].w <= 0) return c; // only the land and what grows on it, so that buildings, ships and soldiers stand out; the war map: your land green, theirs red, a white line where the armies meet
+    if (w.y < 0.10) return c;
+    float2 A = float2(f.sun.w, f.fog.y), O = f.war[0].zw, p = w.xz; float land = smoothstep(0.10, 0.45, w.y), l = dot(c, float3(0.30, 0.55, 0.15)), px = 0.0022 * distance(w, f.eye.xyz) + 0.05;
+    float area = f.war[1].z * (dot(p - f.war[2].xy, A) - f.war[1].y), side = max(abs(dot(p - f.war[0].xy, A)) - 100, 0.0), depth = dot(p - f.war[0].xy, O) - f.war[1].x - side * side * 0.012; // over zero: their side
+    float u = dot(p, A), jag = 9 * (abs(fract(u / 37) - 0.5) * 4 - 1) + 5 * (abs(fract(u / 13.7 + 0.3) - 0.5) * 4 - 1); depth += jag; area += jag; // a front is never a straight line
+    float stage = f.war[2].z, line = stage < 0.5 ? 1e6 : stage < 1.5 ? min(depth, area) : area, theirs = smoothstep(-px, px, line) * step(0.5, stage);
+    float3 q = mix(float3(0.040, 0.400, 0.110), float3(0.640, 0.060, 0.030), theirs) * (0.45 + 2.6 * l); q *= 1 + 0.22 * theirs * (smoothstep(0.42, 0.5, abs(fract((p.x + p.y) / 16) - 0.5) * 2 * 0.5) * 2 - 1);
+    c = mix(c, q, 0.74 * land * f.war[1].w); c = mix(c, float3(1.0), land * f.war[1].w * (1 - smoothstep(px, px * 2, abs(line)))); return mix(c, float3(1.0), 0.5 * land * f.war[1].w * (1 - smoothstep(px * 0.5, px, abs(area))));
+}
 static float3 haze(float3 c, float3 w, constant Frame &f, float k) {
     float3 d = w - f.eye.xyz; float l = length(d); d /= max(l, 1e-3);
     float3 air = f.pal[P_HORIZON].rgb * 0.96 + float3(1.0, 0.8, 0.5) * 0.10 * pow(saturate(dot(d, f.sun.xyz)), 6.0);
-    if (CHART) { float gone = f.scan.z - distance(w.xz, f.scan.xy); air = mix(air, INK * 1.3, charted(w.xz, f)); if (gone > 0) c += float3(0.22, 0.75, 0.95) * f.scan.w * exp(-gone / (4 + 0.05 * f.scan.z)) * smoothstep(2600.0, 700.0, f.scan.z); }
+    if (CHART && f.scan.w > 0) { float gone = f.scan.z - distance(w.xz, f.scan.xy); air = mix(air, INK * 1.3, charted(w.xz, f)); if (gone > 0) c += float3(0.22, 0.75, 0.95) * f.scan.w * exp(-gone / (4 + 0.05 * f.scan.z)) * smoothstep(2600.0, 700.0, f.scan.z); }
     c = mix(c, air, 1 - exp(-max(l - 60, 0.0) * f.fog.w * k));
     if (CHART && f.mark.w > 0) { float r = distance(w.xz, f.mark.xy), t = 0.0024 * l + 0.03; c = mix(c, float3(1), f.mark.w * max(0.95 * (1 - smoothstep(t * 0.5, t, abs(r - f.mark.z))), 0.14 * (1 - smoothstep(f.mark.z - t, f.mark.z, r)))); }
     return c;
@@ -203,7 +213,7 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
     if (i.mat == MAT_LEAF || i.mat == MAT_CROWN) { // light wraps around leaves and glows through them
         float l = saturate(d * 0.72 + 0.28), through = pow(saturate(dot(-e, f.sun.xyz)), 3.0) * 0.36 + 0.09;
         c *= SUN * s * (l + through * float3(0.98, 1.05, 0.45)) + ambient(n, f) * (1.40 + 0.75 * f.fog.z);
-        return float4(tone(thing(c, i.w, f, 1)), 1);
+        return float4(tone(thing(held(c, i.w, f), i.w, f, 1)), 1);
     }
     if (i.mat == MAT_SLAB) { float2 p = i.w.xz; c = slabs(p, max(length(fwidth(p)) * 0.6, 1e-3), f, noise.sample(rep, float2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) / 73).b - 0.5, noise.sample(rep, p / 17).b - 0.5, noise.sample(rep, p / 3.1).b - 0.5); }
     if (i.mat == MAT_ROCK) { float3 an = abs(n); float2 q = an.y > max(an.x, an.z) ? i.w.xz : an.x > an.z ? i.w.zy : i.w.xy; const float a = noise.sample(rep, q / 11).b, b = noise.sample(rep, q / 2.7).g, bed = noise.sample(rep, float2(q.x / 47, i.w.y / 2.6 + q.x * 0.03)).b, near_ = saturate(1.5 - length(fwidth(q)) * 9); c *= (0.84 + 0.32 * detail.sample(rep, q / 9).g) * mix(1.0, 0.72 + 0.56 * b, 0.4 + 0.6 * near_) * (0.80 + 0.40 * smoothstep(0.30, 0.70, bed)); d = saturate(d * (0.80 + 0.40 * b)); c = mix(c, c * float3(0.70, 0.80, 0.54), 0.6 * smoothstep(0.5, 0.9, n.y) * smoothstep(0.42, 0.66, a)); }
@@ -222,7 +232,7 @@ fragment float4 scene_f(V i [[stage_in]], bool front [[front_facing]], constant 
     float3 r = c * (SUN * saturate(d) * s + ambient(n, f) * float(i.ao));
     if (glass > 0) { float fr = (0.13 + 0.75 * pow(1 - saturate(dot(e, n)), 4.0)) * glass; float3 b = reflect(-e, n); float down = saturate(-b.y * 1.6); b.y = abs(b.y); r = mix(r, mix(sky(b, f) * 0.85, float3(0.10, 0.19, 0.20), down), fr); r += SUN * s * pow(saturate(dot(b, f.sun.xyz)), 120.0) * 1.4 * glass * (1 - down); }
     if (i.mat == MAT_GLOW) r = c * 1.5;
-    return float4(tone(thing(r, i.w, f, 1)), 1);
+    if (i.mat == MAT_SLAB || i.mat == MAT_BARK || i.mat == MAT_ROCK) r = held(r, i.w, f); return float4(tone(thing(r, i.w, f, 1)), 1);
 }
 
 // ---- the land, coloured per pixel so no edge has to follow a triangle ----
@@ -294,8 +304,8 @@ fragment float4 land_f(L i [[stage_in]], constant Frame &f [[buffer(1)]], depth2
     float d = dot(n, f.sun.xyz), chart = charted(p, f), s = d > 0 && chart < 0.998 ? lit(i.w, fn, f, near, far) * drift(p, f, noise) : 0; float open = a.z * a.z * mix(1.0, 0.62, wild * (1 - rock));
     float3 amb = ambient(n, f) * mix(0.50, 1.12, open) * mix(1.0, 0.16, saturate(dug * 0.35 + deep * 1.3)); float3 to = f.eye.xyz - i.w; float r2 = dot(to, to); // your lamp, only underground
     amb += float3(1.0, 0.74, 0.46) * dug * (0.25 + deep) * (0.35 + 0.65 * saturate(dot(n, to / sqrt(r2 + 0.01)))) * 0.85 / (1.6 + r2 * 0.05);
-    float3 r = c * (SUN * saturate(d) * s * mix(0.80, 1.0, open) + amb); if (CHART) r = mix(r, chart_land(c, i.w, sn, ore.sample(flat_smp, (p + WORLD / 2) / WORLD), f), chart);
-    return float4(tone(haze(r, i.w, f, 1)), 1);
+    float3 r = c * (SUN * saturate(d) * s * mix(0.80, 1.0, open) + amb); if (CHART && f.scan.w > 0) r = mix(r, chart_land(c, i.w, sn, ore.sample(flat_smp, (p + WORLD / 2) / WORLD), f), chart);
+    return float4(tone(haze(held(r, i.w, f), i.w, f, 1)), 1);
 }
 
 // ---- grass: made here, only around the camera ----
@@ -314,7 +324,7 @@ vertex G grass_v(uint id [[vertex_id]], uint n [[instance_id]], constant Frame &
     o.col = half3(mix(meadow(saturate(b.z + 0.55 * mid.g + 0.35 * big.g), small.b, mid.b, f), f.pal[P_FLOOR].rgb, 0.7 * smoothstep(0.3, 0.6, a.w)) * (0.72 + 0.62 * up) * (0.82 + 0.36 * h1(u, 23 + blade)) * float3(1.0, 1.0, 0.85)); o.up = half(up); return o;
 }
 fragment float4 grass_f(G i [[stage_in]], constant Frame &f [[buffer(1)]], depth2d<float> near [[texture(0)]], depth2d<float> far [[texture(1)]], texture2d<float> noise [[texture(5)]]) {
-    float s = lit(i.w, float3(0, 1, 0), f, near, far) * drift(i.w.xz, f, noise); return float4(tone(thing(float3(i.col) * (SUN * saturate(f.sun.y) * s + ambient(float3(0, 1, 0), f)), i.w, f, 1)), 1);
+    float s = lit(i.w, float3(0, 1, 0), f, near, far) * drift(i.w.xz, f, noise); return float4(tone(thing(held(float3(i.col) * (SUN * saturate(f.sun.y) * s + ambient(float3(0, 1, 0), f)), i.w, f), i.w, f, 1)), 1);
 }
 
 // ---- the sea ----
@@ -331,7 +341,7 @@ fragment float4 water_f(W i [[stage_in]], constant Frame &f [[buffer(1)]], depth
     float3 half_ = normalize(e + f.sun.xyz); float2 gs = (a.rb - 0.5) * 0.9 + (b.br - 0.5) * 0.9; c += SUN * s * pow(saturate(dot(normalize(float3(gs.x, 2.2, gs.y)), half_)), 420.0) * 2.2; // glitter
     float wave = sin(t * 0.55 + (p.x + p.y) * 0.045 + 5 * (a.r - 0.5)) * 0.5 + 0.5, lap = 0.10 + 0.24 * wave, broken = b.g * 0.7 + a.b * 0.5;
     float foam = smoothstep(lap + 0.12, lap - 0.05, depth) + 0.40 * smoothstep(0.13, 0.02, abs(depth - lap - 0.34 - 0.25 * wave)) * smoothstep(0.50, 0.72, broken) * saturate(1.2 - l / 900); c = mix(c, float3(0.94, 0.98, 0.97) * (0.45 + 0.70 * s), saturate(foam) * 0.90);
-    if (CHART) { float3 q = mix(INK * 1.1, float3(0.014, 0.085, 0.140), exp(-max(depth, 0.0) / 7)); q = mix(q, float3(0.22, 0.55, 0.72), max(every(depth + 1.4, 5, 1.0) * 0.30, every(depth + 1.4, 20, 1.4) * 0.40) * saturate(1.2 - depth / 60)); c = mix(c, q, charted(p, f)); }
+    if (CHART && f.scan.w > 0) { float3 q = mix(INK * 1.1, float3(0.014, 0.085, 0.140), exp(-max(depth, 0.0) / 7)); q = mix(q, float3(0.22, 0.55, 0.72), max(every(depth + 1.4, 5, 1.0) * 0.30, every(depth + 1.4, 20, 1.4) * 0.40) * saturate(1.2 - depth / 60)); c = mix(c, q, charted(p, f)); }
     return float4(tone(haze(c, i.w, f, 0.55)), 1);
 }
 

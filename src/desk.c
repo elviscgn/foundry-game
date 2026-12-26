@@ -121,6 +121,14 @@ static int said(const State *st, char s[120]) { // the last thing that happened,
     case NEWS_FOE: snprintf(s, 120, "You picked a side: %s hunts your ships now", COUNTRY[n_ % NATIONS].name); return 1;
     case NEWS_THANKS: snprintf(s, 120, "%s won the war and thanks you with %s", COUNTRY[n_ % NATIONS].name, dollars(m, how - n_)); return 0;
     case NEWS_PEACE: if (c->news_what / 4096) snprintf(s, 120, "%s won the war. Your ships are safe again", COUNTRY[c->news_what / 4096 % NATIONS].name); else snprintf(s, 120, "%s and %s made peace. Your ships are safe again", COUNTRY[c->news_what % 64 % NATIONS].name, COUNTRY[c->news_what / 64 % 64 % NATIONS].name); return 0;
+    case NEWS_FLEET: snprintf(s, 120, "%s sends its fleet to your island. It is here in %d days", COUNTRY[n_ % NATIONS].name, WAR_SAIL_DAYS); return 1;
+    case NEWS_ANCHOR: snprintf(s, 120, "The fleet of %s lies off your beach. It lands in %d days", COUNTRY[n_ % NATIONS].name, WAR_WAIT_DAYS); return 1;
+    case NEWS_LANDS: if (c->news_what / 64) snprintf(s, 120, "Your army attacks. Take the land back!"); else snprintf(s, 120, "%s lands! The fight for your beach has begun", COUNTRY[n_ % NATIONS].name); return 1;
+    case NEWS_WAR_WON: snprintf(s, 120, "You won! %s goes home and pays you %s", COUNTRY[c->news_what % 64 % NATIONS].name, dollars(m, (double)(c->news_what / 64) * 100)); return 0;
+    case NEWS_FALLEN: snprintf(s, 120, "%s took the land, and almost a third of your treasury", COUNTRY[n_ % NATIONS].name); return 1;
+    case NEWS_THEY_LEFT: snprintf(s, 120, "%s has gone home. Your land is free again", COUNTRY[n_ % NATIONS].name); return 0;
+    case NEWS_BOUGHT_OFF: snprintf(s, 120, "%s took your money and goes home", COUNTRY[n_ % NATIONS].name); return 0;
+    case NEWS_DARED: snprintf(s, 120, "%s looked at your army and left you alone", COUNTRY[n_ % NATIONS].name); return 0;
     case NEWS_DONE: snprintf(s, 120, "Delivered! %s paid you %s in all", COUNTRY[t->last.who].name, dollars(m, how)); return 0;
     case NEWS_LATE: snprintf(s, 120, "Too late. %s buys from %s now, and you lost %s", COUNTRY[t->last.who].name, COUNTRY[n_ % NATIONS].name, dollars(m, how - n_)); return 1;
     case NEWS_MORE: snprintf(s, 120, "They said yes: %s", dollars(m, (double)t->offer[n_ % OFFERS].pay)); return 0;
@@ -158,7 +166,7 @@ static const char *no_way(const State *s, int k, char out[96]) { // why nothing 
 static float home_in(const State *s, int e); static const char *mill_waits(const State *s, int k, char out[96]);
 static void doing(const State *s, const Supply *g, int k, char out[96]) { // what a building is up to, in a few words
     const Works *w = &s->world.play.works[k]; const int32_t wheat = s->world.trade.stock[G_WHEAT]; const float has = g->share[k]; char a[24], b[24];
-    if (w->rise) snprintf(out, 96, "Being built"); else if (!w->linked) no_way(s, k, out); else if (w->short_of == 2) snprintf(out, 96, "On strike"); else if (w->short_of == 3) snprintf(out, 96, "Half speed: no money for wages");
+    if (w->short_of == 7) { snprintf(out, 96, "Taken by %s", COUNTRY[s->world.siege.who].name); return; } if (w->rise) snprintf(out, 96, "Being built"); else if (!w->linked) no_way(s, k, out); else if (w->short_of == 2) snprintf(out, 96, "On strike"); else if (w->short_of == 3) snprintf(out, 96, "Half speed: no money for wages");
     else if (w->short_of == 6 && has > 0) snprintf(out, 96, "Slow: not enough workers. The town must grow");
     else if (w->size == SCHOOL) { const int n = play_has(&s->world.play, SCHOOL), full = play_seats(s, 0) >= 1; snprintf(out, 96, full ? "%.0f%% have been to school · there is room for all" : n > 1 ? "%.0f%% have been to school · your schools fit %.0f%%" : "%.0f%% have been to school · it fits %.0f%%", (double)s->world.food.skill * 100, (double)play_seats(s, 0) * 100); }
     else if (w->size == FORGE) { if (has <= 0) snprintf(out, 96, "Stands still: no power"); else if (w->short_of == 4) snprintf(out, 96, "Full: ships must take some first"); else if (!w->raw && !w->cans) snprintf(out, 96, s->world.trade.stock[G_COPPER] >= 1000 ? "Waiting for steel" : "Steel and copper are on their way"); else if (!rate(s, k, out)) snprintf(out, 96, "%s steel and copper · %s machines", weight(a, w->raw), weight(b, w->cans)); }
@@ -314,6 +322,7 @@ static void change(Pen *p, float x, float y, int art, const char *name, const ch
 int desk_road_look(int road) { return 100 + road; } // and when it is a road you built
 uint32_t desk_boat_look(void) { return 60; } // what Ui.look is when it is your fishing boats
 uint32_t desk_port_look(void) { return WORKS + PLANTS + 1; } // what Ui.look is when it is the port
+const char *desk_kind(int size) { return KIND[size].name; }
 static void harbour(Pen *p) { // the port you clicked: what it can move, what holds it back, and what would fix that
     Ui *u = p->u; const State *s = p->s; const Play *c = &s->world.play; const Rail *r = &s->world.trade.rail; const float k = p->k, was = p->a, x = p->f->w - 334 * k; float y = 130 * k, usd[BOOK_GOODS], kg[BOOK_GOODS]; char a[48], b[48], m[96];
     p->a *= ease(&u->warm[W_PANEL], 1, 10, p->f->dt); const int at = card(p, x - 20 * k, 92 * k, p->f->w - 20 * k, 420 * k, 18); say(p, F_BIG, 24, x, y, LEFT, TEXT, 1, "Port");
@@ -340,7 +349,7 @@ static const char *mill_waits(const State *s, int k, char out[96]) { // why a mi
 }
 static int boats_of(const Play *p) { int n = 0; for (int i = 0; i < BOATS; i++) n += p->boat[i].on; return n; }
 static int slow_by(const State *s, const Supply *g, int k, char out[96], int lately) { // what keeps it from making more. 0: nothing. lately: over the last days, whatever lies in the yard this minute
-    const Works *w = &s->world.play.works[k]; const float has = g->share[k]; const int z = w->size; const char *t = NULL; if (w->rise) t = "Being built"; else if (!w->linked) { no_way(s, k, out); return 1; } else if (w->short_of == 2) t = "Your workers are on strike"; else if (z == MILL && has > 0 && !w->raw) t = mill_waits(s, k, out); else if (w->short_of == 3) t = "Half speed: no money for wages"; else if (w->short_of == 6 && has > 0) t = "Not enough workers. The town must grow";
+    const Works *w = &s->world.play.works[k]; const float has = g->share[k]; const int z = w->size; const char *t = NULL; if (w->rise) t = "Being built"; else if (w->short_of == 7) t = "The enemy holds this land"; else if (!w->linked) { no_way(s, k, out); return 1; } else if (w->short_of == 2) t = "Your workers are on strike"; else if (z == MILL && has > 0 && !w->raw) t = mill_waits(s, k, out); else if (w->short_of == 3) t = "Half speed: no money for wages"; else if (w->short_of == 6 && has > 0) t = "Not enough workers. The town must grow";
     else if (has <= 0) t = z == FARM ? "Works by hand. Power makes it three times as fast" : "Stands still: no power"; else if (has < .99f && has < flow_day(s, k) / fmaxf(flow_full(s, k), 1) + .2f) /* or something else holds it back much more */ { snprintf(out, 96, "Only %.0f%% of the power it needs", (double)has * 100); return 1; } else if (w->short_of == 4) t = z == FARM ? "The port is full of wheat" : rail_serves(s, k) ? "Full · waiting for rail pickup" : "Full: trucks and ships must take some";
     else if (!lately && z <= BIG && w->raw > 0) {
         if (has >= .99f) return 0;
@@ -401,7 +410,7 @@ static float raises(Pen *p, int e, int n, int can, float x, float y) { // paying
     return y;
 }
 static void panel(Pen *p) { // the building you clicked, or your boats: what it does, and what the next levels would bring
-    Ui *u = p->u; const State *s = p->s; const Play *c = &s->world.play; if (u->look == desk_port_look() && u->tool == TOOL_NONE) { harbour(p); return; } if (roadside(p)) return; const int fleet = u->look == desk_boat_look(), e = fleet ? FLEET : (int)u->look - 1; const float k = p->k, was = p->a; const int here = e >= 0 && u->tool == TOOL_NONE && (fleet ? play_boats(c) > 0 : e < WORKS + PLANTS && (e < WORKS ? c->works[e].on : s->world.trade.power.plant[e - WORKS].on)); if (!here) { u->look = 0; ease(&u->warm[W_PANEL], 0, 12, p->f->dt); return; }
+    Ui *u = p->u; const State *s = p->s; const Play *c = &s->world.play; if (army_box(p)) return; if (u->look == desk_port_look() && u->tool == TOOL_NONE) { harbour(p); return; } if (roadside(p)) return; const int fleet = u->look == desk_boat_look(), e = fleet ? FLEET : (int)u->look - 1; const float k = p->k, was = p->a; const int here = e >= 0 && u->tool == TOOL_NONE && (fleet ? play_boats(c) > 0 : e < WORKS + PLANTS && (e < WORKS ? c->works[e].on : s->world.trade.power.plant[e - WORKS].on)); if (!here) { u->look = 0; ease(&u->warm[W_PANEL], 0, 12, p->f->dt); return; }
     if (u->steps_for != u->look) u->steps_for = u->look, u->steps = 1;
     p->a *= ease(&u->warm[W_PANEL], 1, 10, p->f->dt); const int work = e < WORKS, sun = !work && !fleet && s->world.trade.power.plant[e - WORKS].kind == SOLAR, size = work ? c->works[e].size : 0, level = play_level(s, e), first = size == SMALL, why = first ? c->works[e].rise ? LEVEL_GONE : c->cash < COST_BIGGER ? LEVEL_MONEY : LEVEL_OK : play_level_why(s, e), lift = play_lift(s, e), booked = play_booked(s, e);
     const int can = first ? 1 : play_levels_can(s, e, LEVELS_MOST), n = can < 1 || u->steps < 1 ? 1 : (int)u->steps < can ? (int)u->steps : can, more = why != LEVEL_TOP && why != LEVEL_GONE; const float t0 = play_times(s, e), t1 = 1 + LEVEL_MORE * (float)(more ? booked + n - 1 : booked - 1), x = p->f->w - 334 * k; const int then_ = t1 > t0 + .01f; float y = 130 * k; char a[48], b[48], m[96]; Supply g; power_supply(s, &g);
@@ -425,5 +434,5 @@ void desk(void *pen, int part, float y) { // part 0: what the world shows, 1: th
     else { float at = goal(p, 92 * k, &aim, &deal) + 10 * k; chain(p, 0, 0, aim, deal, &now); if (u->tool != TOOL_NONE) u->list = 0; char s[48]; if (now.bad) snprintf(s, sizeof s, "%d more thing%s to do", now.bad, now.bad == 1 ? "" : "s"); else snprintf(s, sizeof s, "How you make money"); // everything else is one click away
         const float x1 = p->f->w - 20 * k, x0 = x1 - (now.bad ? 64 : 46) * k - wide(p, F_BOLD, 15, s); card(p, x0, at, x1, at + 38 * k, 12); const int in = over(p, x0, at, x1, at + 38 * k); const float g = warm(p, D_SHIP + 3 - 9, in); if (g > .01f) round_box(p, x0, at, x1, at + 38 * k, 12 * k, 1.8f * k, PICK, g); if (now.bad) disc(p, x0 + 18 * k, at + 19 * k, 4.5f * k, 0, LOSS, 1); say(p, F_BOLD, 15, x1 - 32 * k, at + 24.5f * k, RIGHT, TEXT, 1, "%s", s); { const float cx = x1 - 18 * k, cy = at + 19 * k, d = 4 * k, up = u->list ? -1 : 1; line(p, cx - d, cy - up * d / 2, cx, cy + up * d / 2, 2 * k, FAINT, 1); line(p, cx, cy + up * d / 2, cx + d, cy - up * d / 2, 2 * k, FAINT, 1); }
         if (in && p->f->click) u->list = !u->list; ease(&u->listed, u->list != 0, 12, p->f->dt); if (u->listed > .02f) { const float a = p->a; p->a *= u->listed; chain(p, 96 * k - (1 - u->listed) * 10 * k, 1, aim, deal, &now); p->a = a; } }
-    warning(p); news(p, p->f->w / 2); tray(p, y - 12 * k, &now); p->plain = plain;
+    if (!army_card(p) && !u->front) warning(p); news(p, p->f->w / 2); tray(p, y - 12 * k, &now); p->plain = plain;
 }

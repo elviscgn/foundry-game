@@ -146,6 +146,7 @@ void deals_keep(State *s) { // what you used or sold is not kept any longer. Can
     Trade *t = &s->world.trade; s->world.play.cans += t->stock[G_CAN]; t->stock[G_CAN] = 0; for (int g = 0; g < GOODS; g++) { const int64_t most = deals_lies(s, g) + coming(t, g) + on_rope(s, g); if (t->kept[g] > most) t->kept[g] = (int32_t)most; }
 }
 static int32_t loose_of(const State *s, int g) { int64_t n = deals_lies(s, g); for (int i = 0; i < DEALS; i++) { const Deal *d = &s->world.trade.deal[i]; if (d->on && d->good == g) n -= d->kg - d->sent; } return n > 0 ? (int32_t)n : 0; }
+int32_t deals_free(const State *s, int g) { return loose_of(s, g); } // at the harbour, and no order asks for it
 static int32_t cement_over(const State *s) { if (play_kiln(&s->world.play) < 0) return 0; const int32_t n = loose_of(s, G_CEMENT) - (grow_taller(s) ? 2 * BLOCK_TAKES : 0); return n > 0 ? n : 0; } // your town builds first, ships buy the rest
 static int forges(const State *s) { const Play *p = &s->world.play; int n = 0; for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; n += w->on && w->size == FORGE && w->linked && !w->rise; } return n; }
 static int32_t forge_hours(const State *s) { // how long the steel and copper for your machine works must last: until the next ship is here, and for the trucks on the road, 15 metres an hour

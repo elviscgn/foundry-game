@@ -61,7 +61,7 @@ static void graph(Pen *p, float x0, float y0, float x1, float y1) { // your days
 }
 void books(void *pen, float in) {
     Pen *p = pen; const State *s = p->s; Ui *u = p->u; const Face *f = p->f; const float k = p->k, was = p->a; if (in < .01f || !s->world.play.made) { u->warm[B_GROW] = 0; return; } const int live = u->tool == TOOL_TRADE, c = (int)(u->trade % NATIONS), plain = p->plain; p->plain = 1; p->a = in; if (live) p->d->hot |= HOT_COVER;
-    float x, y, x1; int shut; const float y1 = fminf(94 * k + 582 * k, f->h - 118 * k); const int hit = sheet(p, in, &x, &y, &x1, y1, W_TABS, WORLD_TABS, 3, 1, live, &shut); if (live && (shut || f->key == KEY_ESC || f->key == KEY_TRADE)) u->tool = TOOL_NONE; if (hit == 0) u->tool = TOOL_RANK; if (hit == 2) p->d->globe = !p->v->globe, u->tool = TOOL_NONE;
+    float x, y, x1; int shut; const float y1 = fminf(94 * k + 582 * k, f->h - 118 * k); const int hit = sheet(p, in, &x, &y, &x1, y1, W_TABS, WORLD_TABS, 4, 1, live, &shut); if (live && (shut || f->key == KEY_ESC || f->key == KEY_TRADE)) u->tool = TOOL_NONE; if (hit == 0) u->tool = TOOL_RANK; if (hit == 2) u->tool = TOOL_WAR; if (hit == 3) p->d->globe = !p->v->globe, u->tool = TOOL_NONE;
     const float grow = ease(&u->warm[B_GROW], live, 4.5f, f->dt), lx = x + 32 * k, rx = x1 - 32 * k, foot = y1 - 86 * k; float usd[BOOK_GOODS], kg[BOOK_GOODS], sells[NATIONS]; int by[NATIONS], place = 0; char m[32], o[16]; // who sells the most to the world?
     for (int i = 0; i < NATIONS; i++) { sells[i] = books_a_day(s, i, EXPORTS, usd, kg); int j = i; for (; j > 0 && sells[by[j - 1]] < sells[i]; j--) by[j] = by[j - 1]; by[j] = i; } while (by[place] != c) place++;
     // By goods, or its other half: day by day for you, who it trades with for the others.

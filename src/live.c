@@ -27,7 +27,7 @@ static void ship_at(const State *s, float left, int out, float *x, float *z, flo
     for (int i = 0; i < 2; i++) { const float t = clampf(f + i * .004f, 0, 1.01f), u = 1 - t; px[i] = u * u * ax + 2 * u * t * bx + t * t * lane.x; pz[i] = u * u * az + 2 * u * t * bz + t * t * lane.z; }
     *x = px[0]; *z = pz[0]; *turn = atan2f((pz[0] - pz[1]) * sign, (px[0] - px[1]) * sign); *turn = near_turn(atan2f(-y->az, -y->ax), *turn, ease(left / .3f));
 }
-void live_ready(State *s) { // the deepest way out to sea on either side of the harbour
+void live_ready(State *s) { war_ready(s); // the deepest way out to sea on either side of the harbour
     for (int e = 0; e < 2; e++) { float best = -1e9f, bx, bz; quay_at(s, 2.3f + (e ? -150 : 150), -47, &bx, &bz); quay_at(s, 0, -900, &s->lane[e].x, &s->lane[e].z);
         for (int k = -14; k <= 14; k++) { const float t = k * .1f + (e ? -.5f : .5f); float x, z, worst = -99; quay_at(s, sinf(t) * 1000, -cosf(t) * 1000, &x, &z); for (int i = 0; i <= 60; i++) { const float px = mixf(bx, x, i / 60.f), pz = mixf(bz, z, i / 60.f); if (fabsf(px) < WORLD / 2 - 20 && fabsf(pz) < WORLD / 2 - 20) worst = fmaxf(worst, ground_at(s, px, pz)); }
             const float v = fminf(-worst, 5) * 4 - fabsf(t - (e ? -.7f : .7f)); if (v > best) { best = v; s->lane[e] = (Pt){x, z}; } } }
@@ -244,6 +244,41 @@ static void freight(const State *s, Out *o, float more) {
     }
 }
 
+// The war on your beach: the fleet, both armies, their guns, and the fire and smoke between them. // war_units says where everyone stands, for the picture and for your clicks.
+int war_units(const State *s, float more, Unit out[UNITS]) {
+    const Siege *w = &s->world.siege; const Yard *y = &s->town.port; int n = 0; if (!w->stage && w->men[OURS] < 1) return 0;
+    const Pt B = s->beach[w->area == AREA_SOUTH]; const float ox = y->ox, oz = y->oz, ax = y->ax, az = y->az, in = atan2f(-oz, -ox), t = ((float)(s->world.play.tick % (DAY * 40)) + more) / 120;
+    if (w->stage) { // two days under way, then at anchor. They leave the way they came
+        const float way = w->stage == WAR_SAILS ? clampf(((float)(s->world.play.tick - w->since) + more) / (float)(w->until - w->since), 0, 1) : 1, far = 1500 * (1 - way) * (1 - way * .35f); static const float AT[4][2] = {{235, 0}, {290, -95}, {305, 88}, {380, 15}};
+        for (int i = 0; i < 4; i++) { const float x = B.x + ox * (AT[i][0] + far) + ax * AT[i][1] * (1 + far / 1500), z = B.z + oz * (AT[i][0] + far) + az * AT[i][1] * (1 + far / 1500); if (fabsf(x) > WORLD / 2 || fabsf(z) > WORLD / 2) continue; out[n++] = (Unit){x, 0, z, way < 1 ? in : in + .9f + .12f * (float)i, UNIT_SHIP, THEIRS, i, way < .97f, 0}; }
+    }
+    const int fights = w->stage == WAR_FIGHT, held = w->stage == WAR_HELD; const float line = war_line(s), outw = atan2f(oz, ox);
+    for (int e = 0; e < 2; e++) {
+        if (e == THEIRS && !fights && !held) continue; const int squads = (int)fminf(ceilf(w->men[e] / 90), 44), guns = (int)fminf(ceilf(w->guns[e]), 24); const float face = e ? in : outw, sign = e ? 1 : -1;
+        for (int i = 0; i < squads + guns; i++) {
+            const int gun = i >= squads, k = gun ? i - squads : i, row = gun ? 0 : k / 15, m = gun ? guns : squads - row * 15 < 15 ? squads - row * 15 : 15, id = k + 100 * gun + 500 * e; const float side = (m > 1 ? ((float)(gun ? k : k % 15) / (float)(m - 1) - .5f) * (gun ? 185 : 210) : 0) + 5 * rnd(id, 2, 5);
+            const float deep = (gun ? 40 : 11 + 9.f * (float)row) + 5 * rnd(id, 1, 5) + (fights ? 2.2f * sinf(t * .45f + rnd(id, 3, 5) * 6.28f) : 0), x = B.x + ox * (line + sign * deep) + ax * side, z = B.z + oz * (line + sign * deep) + az * side, g = ground_at(s, x, z); if (g < .15f && (e == OURS || g < -.7f)) continue;
+            int free = 1; for (int j = 0; j < WORKS && free; j++) { const Works *q = &s->world.play.works[j]; if (q->on) { const float dx = x - q->x, dz = z - q->z; free = dx * dx + dz * dz > 27 * 27; } } for (int j = 0; j < PLANTS && free; j++) { const Plant *q = &s->world.trade.power.plant[j]; if (q->on) { const float dx = x - q->x, dz = z - q->z; free = dx * dx + dz * dz > 19 * 19; } }
+            if (free) out[n++] = (Unit){x, g, z, face + .25f * (rnd(id, 4, 5) - .5f), gun ? UNIT_GUN : UNIT_SQUAD, (uint32_t)e, id, !gun && !row && k % 3 == 0, deep};
+        }
+    }
+    return n;
+}
+static void battle(const State *s, Out *o, float more) {
+    const Siege *w = &s->world.siege; const Yard *y = &s->town.port; const uint32_t C[2] = {0x2fa84f, 0xb8402c}; Unit u[UNITS]; const int n = war_units(s, more, u), fights = w->stage == WAR_FIGHT; if (!n) return;
+    const Pt B = s->beach[w->area == AREA_SOUTH]; const float ox = y->ox, oz = y->oz, in = atan2f(-oz, -ox), out = atan2f(oz, ox), now = ((float)(s->world.play.tick - w->since) + more) / 120, t = ((float)(s->world.play.tick % (DAY * 40)) + more) / 120;
+    if (fights) for (int i = 0; i < 7; i++) { const float q = now / 9 + (float)i * .37f, v = q - floorf(q), back = v > .5f, d = fmaxf(200 * (back ? (v - .5f) * 2 : 1 - v * 2) - 4, 3), x = B.x + ox * d + y->ax * ((float)i - 3) * 23, z = B.z + oz * d + y->az * ((float)i - 3) * 23, turn = back ? out : in; show(o, M_LANDER, x, 0, z, turn, 1, 1, C[1], 0); if (d > 14) show(o, M_WAKE, x - cosf(turn) * 7, .12f, z - sinf(turn) * 7, turn, 12, 1, 0, 0); }
+    for (int i = 0; i < n; i++) {
+        const Unit *q = &u[i]; const float x = q->x, z = q->z, g = q->y, turn = q->turn; const int e = (int)q->side, id = q->id, gun = q->kind == UNIT_GUN; const uint32_t c = C[e];
+        if (q->kind == UNIT_SHIP) { const float big = id != 1 && id != 2 ? 1 : .8f; show(o, M_WARSHIP, x, 0, z, turn, big, big, c, c); if (q->front) show(o, M_WAKE, x - cosf(turn) * 40, .12f, z - sinf(turn) * 40, turn, 46, 1, 0, 0); continue; }
+        const float big = gun ? 1.9f : 1.7f; show(o, gun ? M_GUN : M_SQUAD, x, g, z, turn, big, big, c, c); if ((gun || q->front) && e == OURS) show(o, M_BAGS, x + cosf(turn) * (gun ? 5 : 6), g, z + sinf(turn) * (gun ? 5 : 6), turn, 1.3f, 1.3f, 0, 0);
+        if (!fights) continue; const float every = gun ? 3.2f + 1.5f * rnd(id, 6, 5) : 1.3f + 1.2f * rnd(id, 6, 5), r = t / every + rnd(id, 7, 5), a = (r - floorf(r)) * every; if (w->ammo[e] <= 0 && rnd(id, (int)r, 9) > .2f) continue; // without ammunition it goes quiet
+        const float mx = x + cosf(turn) * (gun ? 7.4f : 5.8f), mz = z + sinf(turn) * (gun ? 7.4f : 5.8f), my = g + (gun ? 4.4f : 2.1f); if (a < .11f) show(o, M_FLASH, mx, my, mz, turn, gun ? 2 : .55f, gun ? 2 : .55f, 0, 0); if (!gun) continue;
+        if (a < 2) { const float v = a / 2, p = (.8f + 2.2f * v) * (1 - v * v); show(o, M_PUFF, mx, my + 4 * v, mz, r, p, p, 0, 0); }
+        const float land = a - .8f; if (land > 0 && land < 1.7f) { const float hit = q->deep + 24 + 30 * rnd(id, (int)r, 11), face = e ? in : out, X = x + cosf(face) * hit, Z = z + sinf(face) * hit, h = fmaxf(ground_at(s, X, Z), 0), v = land / 1.7f, p = land < .14f ? 3 : (1.2f + 3.6f * v) * (1 - v * v); show(o, land < .14f ? M_FLASH : M_PUFF, X, h + 1 + 6 * v, Z, r, p, p, 0, 0); } // where it comes down
+    }
+}
+
 void live(State *s, Mesh *m, int slot, float ahead) {
     Out o = {s, MOVER_0(slot), MOVER_0(slot) + MOVERS}; m->mover_0 = o.at; m->movers = 0; Play *p = &s->world.play; if (!p->made) { s->nbuilt = 0; return; }
     const Yard *y = &s->town.port; const float more = ahead * (float)p->speed / 120, t = ((float)(p->tick % (DAY * 40)) + ahead * (float)p->speed) / 120, along = atan2f(y->az, y->ax); float x, z, turn, h;
@@ -272,7 +307,7 @@ void live(State *s, Mesh *m, int slot, float ahead) {
         if (sh->crane <= 1) show(&o, M_ROPE, x, low, z, along, sh->crane ? 2 : 1, top - low, 0, 0); if (sh->crane == 1) show(&o, M_BOX, x, low, z, along, .42f, .12f, 0xf0a030, 0);
         if (!sh->crane) { float fx, fz; quay_at(s, FOOT_A, FOOT_B, &fx, &fz); show(&o, M_DERRICK, fx, y->y, fz, atan2f(z - fz, x - fx), 1, 1, 0, 0); }
         else { quay_at(s, y->half * -.22f, 11, &x, &z); show(&o, M_CRANE, x, y->y + .1f, z, atan2f(-y->ox, y->oz), 1, .03f + .97f * ease(1 - ((float)(sh->crane - 1) - (sh->crane > 1 ? (float)(p->tick % 120) / 120 : 0)) / 8), 0xe24a30, 0xf4efe2); } }
-    train(s, &o, more, t); freight(s,&o,more);
+    train(s, &o, more, t); freight(s,&o,more); battle(s, &o, more);
     // What lies on the quay is what is really there: a box for every two tonnes of cans, a crate for every half tonne of fish, a stack of sacks for every tonne of wheat.
     for (int i = 0, n = (p->cans + 1999) / 2000; i < n && i < 18; i++) { quay_at(s, 16 + 12.8f * (float)(i % 3), 22.5f + 2.9f * (float)(i / 3 % 3), &x, &z); show(&o, M_BOX, x, y->y + 2.6f * (float)(i / 9), z, along, 1, 1, BOXES[(i * 5 + i / 3) % 6], 0); }
     for (int i = 0, n = (p->raw + 499) / 500; i < n && i < 60; i++) { quay_at(s, 21 + 2.5f * (float)(i % 12), 6.5f + 1.5f * (float)(i / 12 % 3), &x, &z); show(&o, M_BOX, x, y->y + .5f * (float)(i / 36), z, along, .19f, .19f, i % 3 ? 0x3f97c4 : 0xf0b04a, 0); }

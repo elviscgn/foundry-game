@@ -75,8 +75,8 @@ __attribute__((unused)) static void card_to(Pen *p, int at, float y1) { // once 
 __attribute__((unused)) static int wrapped(Pen *p, int font, float size, float x, float y, float room, float step, uint32_t rgb, const char *what) { // on as many lines as it takes. Returns how many
     char l[160]; int n = 0; while (*what) { int end = 0, best = 0; for (int i = 0; i < 159; i++) { if (what[i] && what[i] != ' ') continue; memcpy(l, what, (size_t)i); l[i] = 0; end = i; if (!best || wide(p, font, size, l) <= room) best = i; else break; if (!what[i]) break; } (void)end; if (!best) break; memcpy(l, what, (size_t)best); l[best] = 0; say(p, font, size, x, y + (float)n * step * p->k, LEFT, rgb, 1, "%s", l); n++; what += best; while (*what == ' ') what++; } return n;
 }
-enum { W_TABS = 832, W_ROAD = 840 }; // which numbers in Ui.warm: five for the tabs of the world pages
-__attribute__((unused)) static const char *const WORLD_TABS[] = {"Ranking", "Trade", "The Earth"};
+enum { W_TABS = 832, W_ROAD = 840, W_ARMY = 860 }; // which numbers in Ui.warm: five for the tabs of the world pages
+__attribute__((unused)) static const char *const WORLD_TABS[] = {"Ranking", "Trade", "War", "The Earth"};
 __attribute__((unused)) static const char *const OWN_TABS[] = {"Inventory", "Treasury"};
 enum { W_PURSE = 844, W_STUCK = 853 }; // the purse has 844 to 852
 __attribute__((unused)) static void pill(Pen *p, float x0, float y0, float x1, float y1, float r) { // a small card that is only read: the mouse goes through it

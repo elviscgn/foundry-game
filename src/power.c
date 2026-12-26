@@ -12,7 +12,7 @@ int power_end(const State *s, int e, float *x, float *z) { // where an end stand
     const Plant *p = &s->world.trade.power.plant[e - WORKS]; *x = p->x; *z = p->z; return p->on;
 }
 float power_kw(const State *s, int i) { return PLANT_KW * play_times(s, WORKS + i); } // what a plant can give
-static float gives(const State *s, int i) { const Plant *q = &s->world.trade.power.plant[i]; return !q->on || q->rise ? 0 : q->kind == SOLAR && s->world.play.storm < 0 ? power_kw(s, i) * CLOUDY : power_kw(s, i); } // kilowatts, right now
+static float gives(const State *s, int i) { const Plant *q = &s->world.trade.power.plant[i]; return !q->on || q->rise || war_taken(s, q->x, q->z) ? 0 : q->kind == SOLAR && s->world.play.storm < 0 ? power_kw(s, i) * CLOUDY : power_kw(s, i); } // kilowatts, right now
 float power_town(const State *s) { return (float)s->town.homes * HOME_KW; } // kilowatts for light in every house
 static void join(uint8_t *g, int a, int b) { const uint8_t x = g[a], y = g[b]; if (x != y) for (int k = 0; k < ENDS; k++) if (g[k] == y) g[k] = x; }
 void power_supply(const State *s, Supply *o) {

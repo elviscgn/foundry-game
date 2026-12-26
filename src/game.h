@@ -6,6 +6,7 @@
 #include "play.h"
 #include "nations.h"
 #include "deals.h"
+#include "war.h"
 
 // ---- input ----
 enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096, K_GLOBE = 8192, K_SLIDE = 1 << 14, K_NORTH = 1 << 15, K_SHOW = 1 << 16 }; // K_GRAB: pressed and held, on the land. K_SLIDE: and it should come along instead of turning
@@ -64,7 +65,7 @@ typedef struct {
     uint32_t kind, seed;                       // which world this is: everything else grows from these two
     Cam cam;
     uint32_t bag[8]; uint64_t dug[8];          // carried now, dug ever
-    Ledger ledger; Flow flow; uint8_t spare[4096 - sizeof(Cam) - sizeof(Ledger) - sizeof(Flow)];         // take new saved fields from here, so old saves still load
+    Ledger ledger; Flow flow; Siege siege; uint8_t spare[4096 - sizeof(Cam) - sizeof(Ledger) - sizeof(Flow) - sizeof(Siege)];         // take new saved fields from here, so old saves still load
     uint32_t nbricks, where[BRICKS];           // the place of each brick you touched
     Play play; // where saved games of version 6 end
     Abroad earth; // where version 7 ends: the other countries
@@ -84,7 +85,7 @@ typedef struct { uint32_t first, count; } Span;
 #define MLOD 5
 typedef struct { Span lod[MLOD]; float far[MLOD], r, top; int cast; } Model; // cast: the level that throws shadows far away; near you it is at least two better. far: where each level of detail ends, in metres
 
-#define MODELS 148
+#define MODELS 154
 #define MAX_INST 170000u
 #define BUILT 21000u  // of those, for what you built
 #define MOVERS 1024u // and for what moves, once for each of the three pictures in the works
@@ -157,13 +158,13 @@ typedef struct { float box[4], tex[4]; uint32_t col, kind; float p, q; } Quad; /
 typedef struct { float w, h, x, y, dt; int click, key, away, held, drop; /* held, drop: while something is painted on the land, the button is down, and it was let go after a drag */ const char *debug; int front, logo, icons; float since, fade; } Face; // front: the start screen shows. since: for how many seconds. fade: how much of it is left after it was closed, below 0 when it is all gone. logo: which one. the window, the mouse, seconds since the last frame, what was pressed. away: the mouse is not held for looking around
 enum { KEY_NONE, KEY_SURVEY, KEY_WALK, KEY_WORLDS, KEY_ESC, KEY_ENTER, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_HIDE, KEY_BUILD, KEY_PAUSE, KEY_FASTER, KEY_GLOBE, KEY_4, KEY_5, KEY_RANK, KEY_ORDERS, KEY_OTHER, KEY_TRADE, KEY_GOODS };
 enum { HOT_HAND = 1, HOT_COVER = 2, HOT_AIM = 4, HOT_STILL = 8, HOT_POINT = 16, HOT_SIGN = 32, HOT_PAINT = 64, HOT_GRIP = 128 /* a press on the land paints instead of moving it */ }; // the mouse is on something to click, a page covers the world, you are pointing at the ground, the world behind the page can stand still, and what you can click is a sign on the land: a press there can still become a drag
-typedef struct { Order order; uint32_t n; int hot, drop, globe, north, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
-enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_RANK, TOOL_ORDERS, TOOL_TRADE, TOOL_GOODS, TOOL_PURSE, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
+typedef struct { Order order; uint32_t n; int hot, drop, globe, north, start, map, show, go_on, fresh, full, quit; uint32_t kind, seed; float go[3], scan[4], mark[4], war[3][4]; } Did; // drop: land where it points. show: 1 + a view of the Earth, or VIEWS + 1 to unroll it. start: go to another world. map: the small map changed. scan: middle, radius and strength of the survey. mark: a ring on the ground
+enum { TOOL_NONE, TOOL_SURVEY, TOOL_WALK, TOOL_WORLDS, TOOL_BUILD, TOOL_RANK, TOOL_ORDERS, TOOL_TRADE, TOOL_GOODS, TOOL_PURSE, TOOL_WAR, TOOL_MENU, TOOL_SURE }; // menu: the Esc menu, and its question before a new game. The game stands still
 enum { PLAN_NONE, PLAN_CANNERY, PLAN_ROAD, PLAN_BIGGER, PLAN_STORE, PLAN_MILL, PLAN_FARM, PLAN_GENERATOR, PLAN_SOLAR, PLAN_LINE, PLAN_ZONE, PLAN_RAIL, PLAN_KILN, PLAN_SCHOOL, PLAN_FORGE };
 enum { INDUSTRY, ENERGY, LOGISTICS, YOUR_TOWN, DRAWERS }; // the parts of the Build menu // what you are about to put down, once the building tool is open. ghost: where, and which way it looks
 enum { LET_GO, PRESSED, TURNING, GLIDING, NORTHWARD }; // what a press on the land has become
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
-typedef struct { float lid[2][20][4]; int lids[2]; uint32_t list; float listed; /* lid: where the cards lay in the last picture, and in this one. list: is the whole list of things to do open */ float open, calm, survey, worlds, reach, from[2], leave, map, warm[860], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS], clock; uint32_t deal, fresh, skip, skip_n, tool, kind, seed, drawn, hidden, plan, works, nation, last_nation, trade; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t drawer, tray, tied; float asked[2], asked_m; int asked_n; // the last place you pointed at for a building, and metres of road or power line from there. asked_m under 0: nothing gets out
+typedef struct { float lid[2][20][4]; int lids[2]; uint32_t list; float listed; /* lid: where the cards lay in the last picture, and in this one. list: is the whole list of things to do open */ float open, calm, survey, worlds, reach, from[2], leave, map, fronted, warm[900], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS], clock; uint32_t deal, fresh, skip, skip_n, tool, kind, seed, drawn, hidden, plan, works, nation, last_nation, trade; uint32_t front; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t drawer, tray, tied; float asked[2], asked_m; int asked_n; // the last place you pointed at for a building, and metres of road or power line from there. asked_m under 0: nothing gets out
     int tie[2]; float cards; float start[4]; uint32_t start_for, start_size, spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; uint32_t rank, look, page, goods, buying; float lot, bid; float press[4], spin; uint32_t drag; Zone paint; uint32_t own, chips, all, side; Road hand; uint8_t bad[ROADP], ends[2], span; uint32_t drew, sending, stuck, rail_send, remove_track, steps, steps_for; } Ui; // steps: how many levels at once you are about to buy, steps_for: for which building. hand: the line you are drawing for a road, a point every 8 m. bad: where the road along it can't be built, and why. drew: you are at it. sending: 1 + the road it becomes, while the line goes over to the world. // pick: the countries you keep in the graph of the ranking; pick[0]: it shows the others too, not only you. all: the ranking shows every country. side: the trade page shows its other half. own: you set your own price. chips: the first of your orders that shows.  // rank: what the ranking goes by. look: the building whose panel is open, plus 1. page: 1 for the market, 0 for the big orders. goods, buying, lot, bid: the order you are putting together there, kilos and cents, bid 0: the best price of the moment. paint: the industrial zone you are drawing.
     // drag: PRESSED and so on. press: where that began, and where it was a moment ago. spin: how fast it turns.  drawer: the open part of the Build menu. cards: 0 to 1 while its cards come in. tied: 1 + where a new power line starts. tie: the two ends of the line you could build. shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road, 3 those of a power line. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
@@ -188,7 +189,7 @@ typedef struct {
     uint8_t dirty[BX][BX];                     // 8 m columns to redraw
     Chip chips[48]; uint32_t nextchip, note, note_at;
     RailMap rails;
-    Track track; Loop loop[WORKS]; Field field[PLOTS]; Cable cable[WIRES]; Lamp lamp[LAMPS]; int nlamp, rising; uint32_t follow; /* the boat the camera goes along with, from 1. 0: none */ Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
+    Track track; Loop loop[WORKS]; Field field[PLOTS]; Cable cable[WIRES]; Lamp lamp[LAMPS]; int nlamp, rising; uint32_t follow; /* the boat the camera goes along with, from 1. 0: none */ Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2], beach[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
 } State;
 #define SAVED offsetof(State, world.dig) // plus the bricks in use
 
@@ -264,6 +265,7 @@ void power_supply(const State *, Supply *), power_hour(State *, const Supply *),
 float power_town(const State *), power_used(const State *, const Supply *, int net), power_light(const State *, const Supply *, int *from), power_wants(int size), power_need(const State *, int k), power_link(const State *, const Supply *, int k, int *a, int *b); double power_bill(const State *, const Supply *);
 int play_has(const Play *, int size), play_first(const Play *, int size), play_loose(const Play *, int size), lay_schools(const State *, Pt spot[8], float road[8]); float play_skill_for(int size), play_seats(const State *, int ready), play_faster(const State *); int32_t deals_parts(const State *), deals_fit(State *, int32_t kg); void deals_forge(State *, Works *, float share), deals_machines(State *, int32_t kg);
 int play_kiln(const Play *), deals_use(State *, int good, int32_t kg), grow_taller(const State *); void deals_cement(State *, int32_t kg);
+int army_card(void *pen), army_box(void *pen), war_units(const State *, float more, Unit out[UNITS]); void army_map(void *pen); float war_line(const State *); const char *desk_kind(int size); int war_land(const State *, float x, float z), war_taken(const State *, float x, float z), war_men_most(const State *), war_obey(State *, const Order *); void war_ready(State *), war_hour(State *); Pt war_beach(const State *); float war_shoots(float men, float guns), war_eats(float men), war_strength(const Siege *, int side), war_carries(const State *); int64_t war_peace(const State *), war_gun_cost(const State *, int n), play_wages(Play *, int64_t); int32_t deals_free(const State *, int g); // war.c
 int deals_foe(const State *, int who), deals_hunts(const State *, int who); int64_t deals_thanks(const State *, int who); void deals_war(State *, const War was[WARS]); // wars that reach you
 int deals_order(State *, const Order *), deals_most(const Trade *), deals_train(const State *), deals_running(const Trade *), deals_sellers(const State *, int good, int32_t kg, Seller out[3]), deals_due(const State *, uint32_t in), deals_wait(const State *), deals_lift(State *), deals_step(const State *, int deal), deals_aim(const State *, int *deal), play_mill(const Play *);
 int32_t play_cans(const State *), deals_missing(const State *, int good), deals_cans(const State *, const Deal *offer), deals_mix(const State *), deals_load(State *, int32_t kg); int64_t deals_land(State *); uint32_t deals_sea(int who); void deals_tick(State *), deals_steel(State *, int32_t kg), deals_smelt(State *, Works *, float share);
@@ -271,7 +273,7 @@ enum { AT_THE_PORT, AT_HOME, ON_BOATS, IN_YARDS, ON_TRUCKS, AT_SEA, PLACES }; //
 double goods_have(const State *, int good, double at[PLACES]);
 #define MARKET_MANY 11
 void tally(State *, int what, int64_t cents), tally_as(State *, int was, int is, int64_t cents), tally_hour(State *); double tally_of(const State *, int what, int days); // the treasury's book. days 0: since it began
-void purse_page(void *pen, float in); float flow_day(const State *, int works), flow_full(const State *, int works); int flow_makes(int size), flow_uses(int size, int good[2], float each[2]); double flow_worth(const State *, int good, double kg); int market_war(const State *, int who); // is it at war
+void army(void *pen, float in), purse_page(void *pen, float in); float flow_day(const State *, int works), flow_full(const State *, int works); int flow_makes(int size), flow_uses(int size, int good[2], float each[2]); double flow_worth(const State *, int good, double kg); int market_war(const State *, int who); // is it at war
 int32_t *deals_pile(State *, int good); // where that good lies at the harbour
 void deals_keep(State *);
 int32_t deals_lies(const State *, int good), deals_kept(const State *, int good); // how much of it. kept: of that, what you bought yourself and no ship may take unasked
