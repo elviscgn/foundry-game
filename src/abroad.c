@@ -40,13 +40,13 @@ static void remember(State *s, float day) { // the line in the graph. When it is
 }
 static float today(const State *s) { return (float)s->world.play.tick / DAY; }
 static void rescale(Abroad *e) { // the graph of an older game, in the new dollars
-    if (e->scale) return; for (int i = 1; i < NATIONS; i++) for (uint32_t k = 0; k < e->past.n; k++) e->past.of[i][k] = 25500 * powf(e->past.of[i][k] / 11425, 2 / 1.53f);
-    e->scale = 1;
+    if (e->scale == 1) { nations_cans(&e->n); e->scale = 2; } if (e->scale) return; for (int i = 1; i < NATIONS; i++) for (uint32_t k = 0; k < e->past.n; k++) e->past.of[i][k] = 25500 * powf(e->past.of[i][k] / 11425, 2 / 1.53f);
+    nations_cans(&e->n); e->scale = 2;
 }
 void abroad_wake(State *s) {
     Abroad *e = &s->world.earth; if (!s->world.play.made) return;
     if (e->n.made) rescale(e);
-    if (e->n.made) { recall(s); return; } memset(&s->world.kept, 0, sizeof s->world.kept); memset(e, 0, sizeof *e); e->n = world_start.n; e->scale = 1; Past *q = &e->past; q->every = 1; q->n = BEFORE; const float now = today(s);
+    if (e->n.made) { recall(s); return; } memset(&s->world.kept, 0, sizeof s->world.kept); memset(e, 0, sizeof *e); e->n = world_start.n; e->scale = 2; Past *q = &e->past; q->every = 1; q->n = BEFORE; const float now = today(s);
     for (int k = 0; k < BEFORE; k++) { q->day[k] = now + (float)(k - BEFORE); q->of[0][k] = q->day[k] < 0 ? play_gdp_first(s) : 0; for (int i = 1; i < NATIONS; i++) q->of[i][k] = world_start.was[i][k]; } // 0: nobody wrote it down
     recall(s); look(s); remember(s, now);
 }

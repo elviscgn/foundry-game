@@ -18,6 +18,11 @@ static void drawing(Pen *p, int ok, const float hit[3], float y) { // press, dra
     if (there) { const double cost = (double)u->way_long * COST_ROAD; const int64_t had = c->cash; snprintf(t, sizeof t, "Draw it for me · %s", dollars(m, cost)); const float w = wide(p, F_BIG, 16, t) + 36 * k, x = f->w / 2 - w / 2; const int plain = p->plain; p->plain = 0; const int deep = p->deep; p->deep = 0; if (over(p, x, y - 108 * k, x + w, y - 70 * k)) ok = 0; if (button(p, W_ROAD, x, y - 108 * k, x + w, y - 70 * k, cost > had ? B_OFF : B_QUIET, 16, t)) { p->d->order = to_port(s, who); p->deep = deep; p->plain = plain; return; } p->deep = deep; p->plain = plain; }
     if (u->works < WORKS) { snprintf(t, sizeof t, "Press at the %s’s gate and drag to the port", KIND[c->works[who].size].low); what = t; }
     if (u->sending) { asks(p, y, "Building it"); return; }
+    if (track && u->remove_track) { // drag, or click something else, and the question goes away
+        const float mid = f->w/2;
+        const int deep = p->deep; p->deep = 0; const int on = over(p,mid-190*k,y-82*k,mid+190*k,y+20*k); p->deep = deep;
+        if (ok && !on && (f->held || (f->click && track_which(s,hit[0],hit[2])+1 != (int)u->remove_track))) u->remove_track = 0;
+    }
     if (track && u->remove_track) {
         const uint32_t j = u->remove_track-1;
         if (j < net->count + !!s->world.trade.rail.on) {

@@ -161,7 +161,6 @@ static void owed_up(State *s) { // steel you promised: its ore and fuel are orde
     if (cost > p->cash - ZONE_KEEPS / 4) return; // too poor for both: then the order page asks you
     for (int g = 0; g < 2; g++) { if (!kg[g]) continue; int k = 0; while (k < CARGOES && t->cargo[k].on) k++; if (k == CARGOES) return; const int good = g ? G_FUEL : G_ORE; book(s, IMPORTS, good, kg[g], (double)play_spend(p, from[g].cost)); t->cargo[k] = (Cargo){.on = 1, .from = from[g].who, .good = (uint8_t)good, .kg = kg[g], .cost = from[g].cost, .since = p->tick, .at = p->tick + from[g].ticks, .sunk = raided(s)}; t->bought[good] += kg[g]; tell(s, NEWS_BOUGHT, k); }
 }
-#define CAN_FROM .6 // kilos in the can from one kilo of fish
 static int fish_from(const State *s, Seller *from) { // the cheapest who sells fish and isn't at war
     Seller q[3]; int best = -1; const int n = deals_sellers(s, G_FISH, 10000, q);
     for (int i = 0; i < n; i++) if (!q[i].risk && (best < 0 || q[i].cost < q[best].cost)) best = i;
@@ -171,13 +170,13 @@ static int fish_from(const State *s, Seller *from) { // the cheapest who sells f
 double deals_fish(const State *s) { Seller q; return fish_from(s, &q) ? (double)q.cost / 10000 : 0; } // cents for a kilo from abroad
 static void fish_up(State *s) { // what your fisheries need and your boats don't bring, a big fishery buys abroad, as long as there is something to earn
     Trade *t = &s->world.trade; Play *p = &s->world.play;
-    double day = 0; int big = 0; int32_t have = p->raw - play_keeps(s);
+    double day = 0; int big = 0; int32_t have = p->raw;
     for (int k = 0; k < WORKS; k++) {
         const Works *w = &p->works[k];
         if (w->on && w->linked && !w->rise && w->size <= BIG) day += (double)flow_full(s, k) / CAN_FROM, have += w->raw + w->coming, big |= w->size == BIG;
     }
     if (!big || p->strike) return;
-    double boats = -FISH_A_DAY(s->town.homes);
+    double boats = 0;
     for (int i = 0; i < BOATS; i++) if (p->boat[i].on) boats += BOAT_A_DAY;
     for (int i = 0; i < CARGOES; i++) if (t->cargo[i].on && t->cargo[i].good == G_FISH) have += t->cargo[i].kg;
     for (int i = 0; i < DEALS; i++) if (t->deal[i].on && t->deal[i].good == G_FISH) have -= t->deal[i].kg - t->deal[i].sent;

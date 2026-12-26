@@ -13,14 +13,14 @@ static int32_t lot(const State *s, int g, int who, int buy, double size) { // wh
     for (int i = 0; i < EATEN; i++) if (m->eaten[i].kg && m->eaten[i].day == day && m->eaten[i].good == g && m->eaten[i].who == who && m->eaten[i].buy == buy) kg -= m->eaten[i].kg; return kg < 100 ? 0 : (int32_t)kg;
 }
 int market_rows(const State *s, int g, int buy, Row *out, int most) { // buy: who sells it to you, the cheapest first. Otherwise who buys it from you, the one who pays most first
-    const Nations *n = &s->world.earth.n; const uint32_t day = s->world.play.tick / DAY; double K = 0, usual = 0, ask[NATIONS], pay[NATIONS], low = 1e18, top = 0; if (!n->made) return 0;
-    for (int i = 1; i < NATIONS; i++) K = fmax(K, n->of[i].K[g]), usual += nations_pays(n, i, g) / (NATIONS - 1); const double base = plain(s, g, usual), push = 1 + s->world.trade.market.push[g];
+    const Nations *n = &s->world.earth.n; const uint32_t day = s->world.play.tick / DAY; double K = 0, cans = 1e-9, /* raw fish is only for who has fisheries */ usual = 0, ask[NATIONS], pay[NATIONS], low = 1e18, top = 0; if (!n->made) return 0;
+    for (int i = 1; i < NATIONS; i++) K = fmax(K, n->of[i].K[g]), cans = fmax(cans, n->of[i].K[G_CAN]), usual += nations_pays(n, i, g) / (NATIONS - 1); const double base = plain(s, g, usual), push = 1 + s->world.trade.market.push[g];
     for (int i = 1; i < NATIONS; i++) { const Nation *c = &n->of[i]; const double stir = 1 + .03 * ((mix((uint32_t)i, day / 2, (uint32_t)g + 32) % 200) / 100. - 1); const int out_ = c->K[g] < K * .03 || fights(n, i);
         ask[i] = out_ ? 0 : nations_asks(n, i, g) * 100 * (1 + .5 * (1 - sqrt(c->K[g] / K))) * stir * push; pay[i] = base * (.85 + .3 * fmin(fmax(nations_pays(n, i, g) / usual, .5), 1.6)) * stir * push; if (g == G_CAN && fights(n, i)) pay[i] *= ARMY_PAYS; if (ask[i] > 0) low = fmin(low, ask[i]); top = fmax(top, pay[i]); }
     if (g == G_CAN && low < top * 1.06) { const double up = top * 1.06 / low; for (int i = 1; i < NATIONS; i++) ask[i] *= up; } else if (top > low * .97) { const double down = low * .97 / top; for (int i = 1; i < NATIONS; i++) pay[i] *= down; } // nobody pays more than it costs elsewhere
     if (g != G_CAN && nations_eats_war(g)) for (int i = 1; i < NATIONS; i++) if (fights(n, i)) pay[i] = fmax(pay[i], fmin(pay[i] * ARMY_PAYS, low * .97)); // an army can't wait
     for (int i = 1; i < NATIONS; i++) if (deals_hunts(s, i)) pay[i] = ask[i] = 0; // you help the other side: they don't trade with you
-    int m = 0; for (int i = 1; i < NATIONS; i++) { const double v = buy ? ask[i] : pay[i]; if (v <= 0) continue; const int32_t kg = lot(s, g, i, buy, buy ? sqrt(n->of[i].K[g] / K) : sqrt(n->of[i].people / 3500) * (nations_eats_war(g) && fights(n, i) ? 3 : 1)); if (!kg) continue;
+    int m = 0; for (int i = 1; i < NATIONS; i++) { const double v = buy ? ask[i] : pay[i]; if (v <= 0) continue; const int32_t kg = lot(s, g, i, buy, buy ? sqrt(n->of[i].K[g] / K) : sqrt(n->of[i].people / 3500) * (g == G_FISH ? .2 + 2 * n->of[i].K[G_CAN] / cans : nations_eats_war(g) && fights(n, i) ? 3 : 1)); if (!kg) continue;
         const Row r = {.who = (uint8_t)i, .kg = kg, .price = (float)v}; int at = m; while (at > 0 && (buy ? out[at - 1].price > r.price : out[at - 1].price < r.price)) at--; if (at >= most) continue; if (m < most) m++; memmove(out + at + 1, out + at, sizeof(Row) * (size_t)(m - 1 - at)); out[at] = r; }
     return m;
 }

@@ -130,7 +130,9 @@ static inline int only_sends(int size) { return size == FARM || size == KILN || 
 #define LOAD 8000 // what a lorry carries: one boat full
 #define CLOVES 16500 // an hour: what cloves and visitors bring the people
 #define PEOPLE_EAT 0.42f // kilograms a day
-#define FISH_A_DAY(people) ((people) * PEOPLE_EAT * .667f * .6f) // what they want to buy from the harbour: their own small boats catch a third of all they eat, and bread is the rest
+#define FISH_A_DAY(people) ((people) * PEOPLE_EAT * .667f * .6f) // the fish in what they buy from you, and they buy it canned: their own small boats catch a third of all they eat, and bread is the rest
+#define CANS_A_DAY(people) (FISH_A_DAY(people) * CAN_FROM) // the same in cans
 #define BOAT_VIEW 110 // how near the camera comes to a boat you pick
-#define KEEP_DAYS 3.4f // so much fish stays at the harbour for the people before trucks take any: a boat is away for two days, and a storm can hold it up for one more
-#define BREAD_MOST .7f // bread alone fills nobody: without fish at the harbour people go hungry
+#define CAN_FROM .6f // kilos of cans out of a kilo of fish
+#define KEEP_DAYS 3.4f // so many days of cans stay at the port for the people before a ship takes any by itself
+#define BREAD_MOST .9f // bread alone nearly fills them: a country without a fishery gets by, but nobody lives well on it

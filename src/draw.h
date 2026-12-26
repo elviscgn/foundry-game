@@ -35,12 +35,7 @@ static int trace_hand(const State *s, const Road *hand, Road *out, float *metres
         for (int k = 0; !no && !over && k < WORKS; k++) if (p->works[k].on && !(by0 && k == who[0]) && !(by1 && k == who[1])) { const Lot l = works_lot(&p->works[k]); if (off_lot(&l, x[i], z[i]) < HW) no = SITE_TAKEN; }
         if (!no && !over && !by0 && !by1 && off_built(s, x[i], z[i]) < HW) no = SITE_TAKEN; if (!no && !track && line->on && off_lot(&rail, x[i], z[i]) < HW) no = SITE_TAKEN;
         for (int k = 0; !no && !over && !by0 && !by1 && k < s->nblocks; k++) if (within(&s->blocks[k], x[i], z[i], HW + .4f)) no = SITE_TAKEN; sure[i] = (uint8_t)no; if (no && !why) why = no; }
-    if (track) {
-        for (int i = 1; i < c; i++) {
-            const float rise = fabsf(high(s,x[i],z[i]) - high(s,x[i-1],z[i-1]));
-            if (rise > 1.4f) { bad[i-1] = SITE_STEEP; if (!why) why = SITE_STEEP; }
-        }
-    } else if (ends[1] == END_OPEN) for (int i = 4; i < c - 2; i++) if (near_road(s, x[i], z[i], 0).way >= 0) ends[1] = END_OVER; // it crosses one on its way
+    if (!track && ends[1] == END_OPEN) for (int i = 4; i < c - 2; i++) if (near_road(s, x[i], z[i], 0).way >= 0) ends[1] = END_OVER; // it crosses one on its way
     for (int i = 0; i < c; i++) for (int q = i - 1; q <= i + 1; q++) if (q >= 0 && q < c && sure[q]) bad[i] = sure[q]; return why;
     #undef HAND
 }

@@ -188,6 +188,7 @@ static float off_built(const State *s, float x, float z) { // metres to the near
 int lay_free(const State *s, int home) { // could this house be built now? Nothing of yours is in its way, nor on the piece of street it needs
     const Town *t = &s->town; const Home *h = &t->home[home]; if (s->nblocks > MAX_BLOCKS - 120 || off_built(s, h->x, h->z) < 13) return 0;
     for (int k = t->nbare; k < t->nway; k++) if (off_road(&t->way[k], h->x, h->z) < 8.5f) return 0;
+    for (uint32_t j = 0; j < s->world.railway.count; j++) { const Road *r = &s->world.railway.line[j]; for (int i = 0; i < r->n; i++) if (hyp(r->x[i] - h->x, r->z[i] - h->z) < 9) return 0; } // nor on the rails
     const Block me = {h->x, h->z, 6.2f, 5.4f, cosf(h->turn), sinf(h->turn), 0}; for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; if (hyp(b->x - h->x, b->z - h->z) < 9 + hyp(b->hw, b->hd) && meets(&me, b)) return 0; }
     for (int i = 0; i < WIRES; i++) { const Cable *c = &s->cable[i]; if (s->world.trade.power.wire[i].on) for (int e = 0; e + 1 < c->n; e++) { const float dx = c->x[e + 1] - c->x[e], dz = c->z[e + 1] - c->z[e], f = clampf(((h->x - c->x[e]) * dx + (h->z - c->z[e]) * dz) / fmaxf(dx * dx + dz * dz, .01f), 0, 1); if (hyp(c->x[e] + dx * f - h->x, c->z[e] + dz * f - h->z) < 9.5f) return 0; } } // not under a power line
     Reach r[3]; town_path(t, h, r); for (int k = 0; k < 3; k++) { if (r[k].street < 0) continue; const Street *a = &t->street[r[k].street]; for (int i = r[k].a < r[k].b ? r[k].a : r[k].b, e = r[k].a < r[k].b ? r[k].b : r[k].a; i <= e; i++) if ((i < a->lo || i > a->hi) && off_built(s, a->all.x[i], a->all.z[i]) < a->all.hw + 2) return 0; }
@@ -378,7 +379,7 @@ void lay_wake(State *s) { // after loading: everything again, in the order it wa
     #define RAILS() do { if (!railed && done == line->after) { railed = 1; lay_rail(s, 0); grow_again(s, ++done); } } while (0) // in its turn as well
     RAILS(); for (uint32_t i = 0; i <= p->nlaid; i++) { for (int k = 0; k < PLANTS; k++) if (w->plant[k].on && (w->plant[k].after == i || (i == p->nlaid && w->plant[k].after > i))) { lay_plant(s, k, 0); grow_again(s, ++done); RAILS(); } if (i == p->nlaid) break;
         if (p->laid[i] == CRANE_LAID) { lay_crane(s); craned = 1; } else if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100), lay_zone(s, p->laid[i] - 100); grow_again(s, ++done); RAILS(); } if (!railed) lay_rail(s, 0); grow_again(s, 1 << 20);
-    if (p->ship.crane && !craned) lay_crane(s); /* saved before cranes were in the list */ lay_loops(s); lay_cables(s);
+    if (p->ship.crane && !craned) lay_crane(s); /* saved before cranes were in the list */ for (uint32_t j = 0; j < s->world.railway.count; j++) lay_bed(s, (int)j); lay_loops(s); lay_cables(s);
 }
 
 int lay_spots(const State *s, Pt spot[8], float road[8]) { // the places nearest to the harbour where a fish factory fits and a road reaches it, best first

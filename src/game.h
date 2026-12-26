@@ -240,7 +240,7 @@ int lay_reach(const State *, float x, float z, float turn, float *metres);
 int lay_plot(const State *, int kind, float x, float z, float *turn); void lay_plant(State *, int plant, int new_), lay_cables(State *), lay_lamps(State *);
 int track_grab(const State *, float, float, float *, float *, int *);
 int track_which(const State *, float, float);
-int track_draw(const State *, const Road *, Road *, float *, uint8_t *, uint8_t *);
+void lay_bed(State *, int j); int track_draw(const State *, const Road *, Road *, float *, uint8_t *, uint8_t *);
 void track_routes(State *);
 void track_import(State *);
 void lay_branch(State *, int k);

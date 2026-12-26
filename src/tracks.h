@@ -23,7 +23,7 @@ int track_which(const State *s, float x, float z) {
 }
 int track_grab(const State *s, float x, float z, float *px, float *pz, int *who) {
     *who = -1; *px = x; *pz = z;
-    float best = 14;
+    float best = 17;
     for (int k = 0; k < WORKS; k++) {
         const Works *w = &s->world.play.works[k];
         if (!w->on || w->size == SCHOOL) continue;
@@ -38,6 +38,38 @@ int track_grab(const State *s, float x, float z, float *px, float *pz, int *who)
     if (quay_out(s,x,z) < 4 || hyp(*px-x,*pz-z) < 14) return END_PORT;
     *px = x; *pz = z;
     return END_OPEN;
+}
+
+// The ground under track you drew, like under a road: smooth, bare, and no steeper than a train can climb.
+#define RAIL_CLEAR 3.4f // from the side of the bed to the nearest trunk, and more for a big tree
+void lay_bed(State *s, int j) {
+    const Road *r = &s->world.railway.line[j];
+    static Way a; memset(&a,0,sizeof a);
+    uint8_t pin[WAYP] = {0};
+    a.hw = 1.9f; a.n = r->n < WAYP ? r->n : WAYP;
+    if (a.n < 2) return;
+    for (int i = 0; i < a.n; i++) {
+        a.x[i] = r->x[i]; a.z[i] = r->z[i]; a.y[i] = fmaxf(high(s,a.x[i],a.z[i]),1.5f);
+        if (quay_out(s,a.x[i],a.z[i]) < 1) { a.y[i] = s->town.port.y; pin[i] = 2; continue; }
+        const Near q = near_road(s,a.x[i],a.z[i],1);
+        if (q.way >= 0) a.y[i] = q.y, pin[i] = 1;
+    }
+    for (int e = 0; e < 2; e++) {
+        const int k = e ? r->joined : r->works, i = e ? a.n-1 : 0;
+        if (k < WORKS && s->world.play.works[k].on) a.y[i] = s->world.play.works[k].y, pin[i] = 2;
+        else if (k == FREE_END) pin[i] = 2; // it goes on from other track, as high as that lies
+    }
+    for (int q = 0; q < 3; q++) {
+        #define CLIMB(i,j) do { const float most = .1f*hyp(a.x[i]-a.x[j],a.z[i]-a.z[j]); a.y[i] = clampf(a.y[i],a.y[j]-most,a.y[j]+most); } while (0)
+        for (int i = 1; i < a.n; i++) if (pin[i] != 2) CLIMB(i,i-1);
+        for (int i = a.n-2; i >= 0; i--) if (pin[i] != 2) CLIMB(i,i+1);
+        #undef CLIMB
+    }
+    level(s,&a,pin,60,1);
+    // A train is tall: no crown may hang over the rails, not only no trunk stand on them.
+    float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f;
+    for (int i = 0; i < a.n; i++) x0 = fminf(x0,a.x[i]), x1 = fmaxf(x1,a.x[i]), z0 = fminf(z0,a.z[i]), z1 = fmaxf(z1,a.z[i]);
+    clear_plants(s,x0-14,z0-14,x1+14,z1+14,off_road,&a,RAIL_CLEAR);
 }
 
 // Convert the original port line and its sidings only when the player edits it.
