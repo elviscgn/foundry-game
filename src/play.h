@@ -20,7 +20,7 @@ enum { GROW_YES, GROW_NO_WORK, GROW_HUNGRY, GROW_FULL };
 #define LOOPP 3600   // points along the round trip of a lorry, 2 m apart
 
 // What you can tell your country to do. The buttons send these, recordings keep them, and nothing else changes the country.
-enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT, DO_STORE, DO_TAKE, DO_BUY, DO_MILL, DO_MORE, DO_FARM, DO_SEEN, DO_GENERATOR, DO_SOLAR, DO_LINE, DO_ZONE, DO_LOOKED, DO_RAIL, DO_KILN, DO_SCHOOL, DO_FORGE, DO_LEVEL, DO_BID, DO_UNBID, DO_DRAW, DO_UNROAD };
+enum { DO_NOTHING, DO_SPEED, DO_CRANE, DO_BOAT, DO_CANNERY, DO_ROAD, DO_BIGGER, DO_SEND, DO_SHORT, DO_STORE, DO_TAKE, DO_BUY, DO_MILL, DO_MORE, DO_FARM, DO_SEEN, DO_GENERATOR, DO_SOLAR, DO_LINE, DO_ZONE, DO_LOOKED, DO_RAIL, DO_KILN, DO_SCHOOL, DO_FORGE, DO_LEVEL, DO_BID, DO_UNBID, DO_DRAW, DO_UNROAD, DO_RAIL_LINK, DO_TRACK, DO_UNTRACK };
 enum { T_FISHERY, T_BIGGER, T_FARM, T_MILL, T_ZONE, T_BOAT, T_GENERATOR, T_SOLAR, T_LINE, T_ROAD, T_CRANE, T_RAIL, T_KILN, T_SCHOOL, T_FORGE, TRAY }; // the cards of the Build menu, and their bits in Play.open
 typedef struct { uint32_t what, who; float x, z, u, v; } Order;
 

@@ -56,6 +56,86 @@ int live_plan(const State *s, float half[2]) { // what you are about to put down
     if (u->plan == PLAN_RAIL) { half[0] = STATION_X + 1; half[1] = STATION_Z + 1; return 3; } if (u->plan == PLAN_SOLAR) { half[0] = SOLAR_X + 1.5f; half[1] = SOLAR_Z + 1.5f; return 2; } if (u->plan == PLAN_GENERATOR) { half[0] = ENGINE_X + 1.5f; half[1] = ENGINE_Z + 1.5f; return 2; } return 0;
 }
 static void round_point(const Track *t, float a, float p[3]) { float b[3]; rail_point(t, fmaxf(a - 1, 0), &p[0], &p[1], &p[2]); rail_point(t, fminf(a + 1, t->len), &b[0], &b[1], &b[2]); if (a < 1 || a > t->len - 1) { rail_point(t, a, &p[0], &p[1], &p[2]); return; } for (int i = 0; i < 3; i++) p[i] = (p[i] + b[i]) / 2; }
+// Turn off the main line tangentially and straighten out at the loading yard.
+// Preview and built pieces follow the same curve, including links in older saves.
+static void sidings(const State *s, Out *o) {
+    const Track *t = &s->track;
+    const int planning = 0;
+    for (int k = 0; k < WORKS; k++) {
+        const Works *w = &s->world.play.works[k];
+        if (!w->on || w->size == SCHOOL) continue;
+        const int linked = s->world.trade.rail_link[k];
+        const int i = linked ? linked - 1 : planning && !rail_serves(s, k) ? rail_nearest(s, k) : -1;
+        const int valid = i >= 0 && i < t->n && t->n >= 2;
+        const float c = cosf(w->turn), sn = sinf(w->turn);
+        const float dx = valid ? t->x[i] - w->x : 0, dz = valid ? t->z[i] - w->z : 0;
+        const float x = dx*c + dz*sn, z = dz*c - dx*sn;
+        const int side = fabsf(x) >= fabsf(z) ? (x > 0 ? 1 : -1) : 0;
+        if (w->size <= BIG || w->size == MILL || w->size == STORE) {
+            for (int e = -1; e <= 1; e += 2) if (!linked || e != side)
+                show(o, M_YARD_GATE, w->x + e*21.8f*c - 6*sn, w->y, w->z + e*21.8f*sn + 6*c, w->turn, 1, 1, 0, 0);
+        }
+        if (!valid) continue;
+        const float ex = side ? 11.f*side : (x < 0 ? -9.f : 9.f), ez = side ? 6 : z < 0 ? -18 : 12;
+        const float endx = w->x + ex*c - ez*sn, endz = w->z + ex*sn + ez*c;
+        const float nx = side ? side*c : z < 0 ? sn : -sn, nz = side ? side*sn : z < 0 ? -c : c;
+        float start[3], next[3];
+        round_point(t, 2.f*i, start);
+        round_point(t, 2.f*(i+1 < t->n ? i+1 : i-1), next);
+        const float tx = next[0]-start[0], tz = next[2]-start[2];
+        const float d = hypotf(endx-start[0], endz-start[2]);
+        const float reach = fminf(28, d*.44f);
+        const float dir = tx*(endx-start[0]) + tz*(endz-start[2]) < 0 ? -1 : 1;
+        const float along = dir*reach/fmaxf(.01f, hypotf(tx,tz));
+        const float ax = start[0]+along*tx, az = start[2]+along*tz;
+        const float bx = endx+reach*nx, bz = endz+reach*nz;
+        float px = start[0], py = start[1], pz = start[2];
+        float prev = 0;
+        const Road *path = &t->branch[k];
+        const int routed = linked && path->n > 2;
+        const int steps = routed ? path->n + 4 : 8 + (int)(d*3);
+        const float run = routed ? 4.f*steps : d;
+        const float duration = clampf(run/18, 2.5f, 14);
+        for (int j = 1; j <= steps; j++) {
+            const float u = (float)j/steps, v = 1-u;
+            float X = v*v*v*start[0]+3*v*v*u*ax+3*v*u*u*bx+u*u*u*endx;
+            float Z = v*v*v*start[2]+3*v*v*u*az+3*v*u*u*bz+u*u*u*endz;
+            if (routed) {
+                const int last = path->n - 1;
+                const float frac = (float)(j-last)/5;
+                X = j <= last ? path->x[j] : mixf(path->x[last],endx,frac);
+                Z = j <= last ? path->z[j] : mixf(path->z[last],endz,frac);
+            }
+            const float len = hypotf(X-px,Z-pz);
+            if (!routed && len < (linked ? 1.3f : 3.7f) && j < steps) continue;
+            const float y = mixf(mixf(start[1], ground_at(s,X,Z), ease(u*run/5)), w->y+.06f, ease(1-v*run/16));
+            const float turn = atan2f(Z-pz,X-px);
+            if (!linked) show(o, M_MARK, X, y+.55f, Z, turn, 1, 1, 0xffcf42, 0xffcf42);
+            else {
+                const int pieces = routed ? (int)ceilf(len/2.1f) : 1;
+                for (int q = 0; len > .03f && q < pieces; q++) {
+                    const float f = (q+.5f)/pieces;
+                    show(o, M_BEND, mixf(px,X,f), mixf(py,y,f)+.025f, mixf(pz,Z,f), turn, len/(pieces*1.5f), 1, 0, 0);
+                }
+                // Only show loaded wagons for cargo actually exchanged on this pass.
+                for (int out = 0; out < 2; out++) {
+                    const uint32_t stamp = out ? t->collected[k] : t->delivered[k];
+                    const float age = (float)(s->world.play.tick - stamp)/TICK_HZ;
+                    if (!stamp || age >= duration) continue;
+                    const float pos = mixf(.09f,.91f,ease(out ? 1-age/duration : age/duration));
+                    if (pos > u || pos <= prev) continue;
+                    const float f = (pos-prev)/(u-prev);
+                    const float wx = mixf(px,X,f), wy = mixf(py,y,f), wz = mixf(pz,Z,f);
+                    const int good = out ? flow_makes(w->size) : w->size == MILL ? G_ORE : w->size == FORGE ? G_STEEL : G_FISH;
+                    show(o, M_WAGON, wx, wy, wz, turn, .83f, .8f, out ? 0xbb492d : 0x28628e, 0);
+                    if (good >= 0) show(o, M_GOOD+good, wx, wy+1.45f, wz, turn, 1, 1, 0, 0);
+                }
+                if (j == steps) show(o, M_BUFFER, X, y, Z, atan2f(nz,nx), 1, 1, 0, 0);
+            }
+            prev = u; px = X; py = y; pz = Z;
+        }
+    }
+}
 static void bed(const State *s, Out *o) { // the rails, the crossings and the station. They stand still. While it is being built they come nearer from the port
     const Rail *r = &s->world.trade.rail; const Track *t = &s->track; if (!r->on || !t->n) return; const float done = 1 - (float)r->rise / RAIL_RISE, reach = ease(done * 1.15f) * t->len + 1; float x, y, z, x2, y2, z2;
     for (float a = 0; a + 1 < t->len && a < reach; a += 6) { // long pieces where it is straight, short ones around a curve, so no corners show
@@ -73,12 +153,77 @@ static void train(const State *s, Out *o, float more, float t) { // engine in fr
         show(o, i < WAGONS ? M_WAGON : i == WAGONS ? M_TENDER : M_ENGINE, x, y, z, turn, 1, 1, SIDE_OF[i % 3], 0); if (i >= WAGONS) continue; int g = 0; while (g < 6 && left[g] <= 0) g++; if (g == 6) continue; const float full = clampf((float)left[g] / WAGON, .25f, 1); left[g] -= WAGON; show(o, M_HEAP, x, y + .7f + .35f * full, z, turn, 1, .8f + .5f * full, C[g], 0); }
     const int busy = r->speed > .1f; for (int i = 0; i < (busy ? 20 : 4); i++) { const float life = busy ? 3.4f : 4.4f, q = t / life + (float)i / (float)(busy ? 20 : 4), age = (q - floorf(q)) * life, u = age / life, back = clampf(at + MID[WAGONS + 1] + 2.95f - way * r->speed * age, 0, k->len), side = sinf((float)i * 2.4f + floorf(q) * 1.7f); rail_point(k, back, &x, &y, &z); show(o, M_PUFF, x + (.9f + side * .35f) * age, y + 4.6f + (busy ? 3.1f : 1.7f) * age - .28f * age * age, z + side * .4f * age, side * 3, (busy ? .45f + 1.5f * u : .3f + .9f * u) * ease((1 - u) * 3), (busy ? .45f + 1.5f * u : .3f + .9f * u) * ease((1 - u) * 3), 0, 0); } // steam
 }
+static void drawn_track(const State *s, Out *o) {
+    const Railway *net = &s->world.railway;
+    const int edit = s->ui.tool == TOOL_BUILD && s->ui.plan == PLAN_RAIL;
+    for (uint32_t j = 0; j < net->count; j++) {
+        const Road *line = &net->line[j];
+        const int marked = edit && s->ui.remove_track == j+1;
+        for (int i = 1; i < line->n; i++) {
+            const float x = line->x[i-1], z = line->z[i-1];
+            const float dx = line->x[i]-x, dz = line->z[i]-z, len = hypotf(dx,dz);
+            if (len < .05f) continue;
+            const float turn = atan2f(dz,dx), mx = x+.5f*dx, mz = z+.5f*dz;
+            const float y = ground_at(s,mx,mz)+.06f;
+            show(o,M_SECTION,mx,y,mz,turn,len/4,1,0,0);
+            if (s->rails.crossing[j*ROADP+i]) show(o,M_CROSSING,mx,y,mz,turn,1,1,0,0);
+            if (marked) show(o,M_MARK,mx,y+.6f,mz,turn,1.4f,1,0xe0452e,0);
+        }
+    }
+    for (int k = 0; k < WORKS && net->count; k++) { // the last rails, through the gate into the factory
+        if (!rail_serves(s,k)) continue;
+        const float gate = s->rails.dist[s->rails.gate[k]];
+        for (float d = gate; d < s->rails.run[k]+53; d += 4) {
+            float x1,z1,x2,z2;
+            rail_spot(s,k,d,&x1,&z1);
+            if (!rail_spot(s,k,d+4,&x2,&z2)) break;
+            show(o,M_SECTION,(x1+x2)/2,ground_at(s,(x1+x2)/2,(z1+z2)/2)+.06f,(z1+z2)/2,atan2f(z2-z1,x2-x1),1,1,0,0);
+        }
+    }
+    if (!edit) return;
+    for (int k = 0; k <= WORKS; k++) {
+        float x,z;
+        if (k == WORKS) quay_at(s,34,s->town.port.deep-6,&x,&z);
+        else {
+            const Works *w = &s->world.play.works[k];
+            if (!w->on || w->size == SCHOOL) continue;
+            lay_gate(w,0,&x,&z);
+        }
+        const uint32_t color = k == WORKS ? 0x55cdff : rail_serves(s,k) ? 0x35db91 : 0xffcf42;
+        for (int i = 0; i < 10; i++) {
+            const float a = i*.62831853f;
+            show(o,M_MARK,x+5*cosf(a),ground_at(s,x,z)+.6f,z+5*sinf(a),a+1.5708f,.8f,1,color,color);
+        }
+    }
+}
+
+// The cars follow the way of their train one by one, so it bends in curves and joins.
+static void freight(const State *s, Out *o, float more) {
+    const Rail *r = &s->world.trade.rail;
+    float d[CARS];
+    for (int k = 0; k < WORKS && s->world.railway.count; k++) {
+        const int n = rail_cars(s,k,more,d), z = s->world.play.works[k].size;
+        const int good = r->cans[k] ? flow_makes(z) : z == MILL ? G_ORE : z == FORGE ? G_STEEL : G_FISH;
+        int load = r->raw[k]+r->cans[k];
+        for (int i = 0; i < n; i++) {
+            float x1,z1,x2,z2;
+            const int full = i && load > 0 && good >= 0;
+            if (i) load -= WAGON;
+            rail_spot(s,k,d[i]-2,&x1,&z1);
+            if (!rail_spot(s,k,d[i]+2,&x2,&z2)) continue; // inside the factory
+            const float x = (x1+x2)/2, Z = (z1+z2)/2, y = ground_at(s,x,Z)+.06f, turn = atan2f(z2-z1,x2-x1);
+            show(o,i ? M_WAGON : M_ENGINE,x,y,Z,turn,1,1,PAINT[k%6],0);
+            if (full) show(o,M_GOOD+good,x,y+1.8f,Z,turn,1,1,0,0);
+        }
+    }
+}
+
 void live(State *s, Mesh *m, int slot, float ahead) {
     Out o = {s, MOVER_0(slot), MOVER_0(slot) + MOVERS}; m->mover_0 = o.at; m->movers = 0; Play *p = &s->world.play; if (!p->made) { s->nbuilt = 0; return; }
     const Yard *y = &s->town.port; const float more = ahead * (float)p->speed / 120, t = ((float)(p->tick % (DAY * 40)) + ahead * (float)p->speed) / 120, along = atan2f(y->az, y->ax); float x, z, turn, h;
 
     Out b = {s, BUILT_0, BUILT_0 + BUILT}; for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on) continue; const float up = ease(1 - (float)w->rise / 960); if (w->size == FARM) { show(&b, M_FARM, w->x, w->y, w->z, w->turn, 1, .04f + .96f * up, 0xb5402c, 0xb5402c); for (int e = 0; e < PLOTS; e++) if (s->field[e].on) show(&b, M_FIELD, s->field[e].x, s->field[e].y, s->field[e].z, w->turn, 1, .1f + .9f * up, 0xffffff, 0xffffff); continue; } if (w->size == SCHOOL) { show(&b, M_SCHOOL, w->x, w->y, w->z, w->turn, 1, .04f + .96f * up, 0xf6f1e4, 0x2f86b0); continue; } show(&b, w->size == FORGE ? M_FORGE : w->size == KILN ? M_KILN : w->size == MILL ? M_MILL : w->size == BIG ? M_BIGGER : M_CANNERY, w->x, w->y, w->z, w->turn, 1, w->size == BIG ? .62f + .38f * up : .04f + .96f * up, w->size == KILN ? 0x2f86b0 : w->size == MILL ? 0x77828d : PAINT[(k + 1) % BOATS], w->size == KILN ? 0x2f86b0 : w->size == MILL ? 0x77828d : PAINT[(k + 1) % BOATS]); } power(s, &b);
-    for (int i = 0; i < s->town.nhome; i++) { const Home *q = &s->town.home[i]; if (!q->is) continue; float tall; const int model = grow_model(q, &tall, p->tick); show(&b, model, q->x, q->y, q->z, q->turn, q->kind == 4 ? .66f : 1, tall, q->a, q->b); } bed(s, &b); s->nbuilt = b.at - BUILT_0;
+    for (int i = 0; i < s->town.nhome; i++) { const Home *q = &s->town.home[i]; if (!q->is) continue; float tall; const int model = grow_model(q, &tall, p->tick); show(&b, model, q->x, q->y, q->z, q->turn, q->kind == 4 ? .66f : 1, tall, q->a, q->b); } bed(s, &b); sidings(s, &b); drawn_track(s, &b); s->nbuilt = b.at - BUILT_0;
 
     for (int k = 0; k < BOATS; k++) { const Boat *q = &p->boat[k]; if (!q->on) continue; x = q->x + cosf(q->turn) * q->speed * more; z = q->z + sinf(q->turn) * q->speed * more; show(&o, M_TRAWLER, x, 0, z, q->turn, 1, 1, PAINT[k], PAINT[k]);
         if (q->speed > 3) show(&o, M_WAKE, x - cosf(q->turn) * 5, .12f, z - sinf(q->turn) * 5, q->turn, fminf(q->speed, 21) * .75f, 1, 0, 0); if (q->doing == UNLOADING || q->doing == FISHING) gulls(&o, x, z, 8, 13, 5, t, (uint32_t)k + 40); }
@@ -101,7 +246,7 @@ void live(State *s, Mesh *m, int slot, float ahead) {
         if (sh->crane <= 1) show(&o, M_ROPE, x, low, z, along, sh->crane ? 2 : 1, top - low, 0, 0); if (sh->crane == 1) show(&o, M_BOX, x, low, z, along, .42f, .12f, 0xf0a030, 0);
         if (!sh->crane) { float fx, fz; quay_at(s, FOOT_A, FOOT_B, &fx, &fz); show(&o, M_DERRICK, fx, y->y, fz, atan2f(z - fz, x - fx), 1, 1, 0, 0); }
         else { quay_at(s, y->half * -.22f, 11, &x, &z); show(&o, M_CRANE, x, y->y + .1f, z, atan2f(-y->ox, y->oz), 1, .03f + .97f * ease(1 - ((float)(sh->crane - 1) - (sh->crane > 1 ? (float)(p->tick % 120) / 120 : 0)) / 8), 0xe24a30, 0xf4efe2); } }
-    train(s, &o, more, t);
+    train(s, &o, more, t); freight(s,&o,more);
     // What lies on the quay is what is really there: a box for every two tonnes of cans, a crate for every half tonne of fish, a stack of sacks for every tonne of wheat.
     for (int i = 0, n = (p->cans + 1999) / 2000; i < n && i < 18; i++) { quay_at(s, 16 + 12.8f * (float)(i % 3), 22.5f + 2.9f * (float)(i / 3 % 3), &x, &z); show(&o, M_BOX, x, y->y + 2.6f * (float)(i / 9), z, along, 1, 1, BOXES[(i * 5 + i / 3) % 6], 0); }
     for (int i = 0, n = (p->raw + 499) / 500; i < n && i < 60; i++) { quay_at(s, 21 + 2.5f * (float)(i % 12), 6.5f + 1.5f * (float)(i / 12 % 3), &x, &z); show(&o, M_BOX, x, y->y + .5f * (float)(i / 36), z, along, .19f, .19f, i % 3 ? 0x3f97c4 : 0xf0b04a, 0); }
@@ -112,8 +257,8 @@ void live(State *s, Mesh *m, int slot, float ahead) {
     if (u->show == 3) planned(s, &o, u->tie[0], u->tie[1]);
     for (int k = 0; k <= ZONES; k++) { const Zone *z = k < ZONES ? &s->world.play.zone[k] : &u->paint; if (!z->on || u->tool != TOOL_BUILD) continue; for (int e = 0; e < 2 * z->rows; e++) { float x, y, t; if (!zone_plot(z, e, &x, &y, &t) || (k < ZONES && zone_taken(&s->world.play, x, y))) continue; const float c1 = cosf(t), s1 = sinf(t); // the plots that wait for a factory
         for (int i = 0; i < 40; i++) { const float q = (float)(i / 2 % 10) / 9 * 2 - 1, lx = i < 20 ? q * 21.5f : i & 1 ? 22 : -22, lz = i < 20 ? i & 1 ? 17 : -17 : q * 16.5f, px = x + lx * c1 - lz * s1, pz = y + lx * s1 + lz * c1; show(&o, M_MARK, px, fmaxf(ground_at(s, px, pz), .5f) + .2f, pz, t + (i < 20 ? 0 : 1.5708f), 1.3f, 1.6f, 0xffffff, 0xffffff); } } }
-    if ((u->tool == TOOL_BUILD && ((u->plan == PLAN_ROAD && (u->drew || u->sending)) || u->plan == PLAN_ZONE || u->plan == PLAN_RAIL)) || u->show == 2) for (int i = 0; i + 1 < u->way.n; i++) { const float *X = u->way.x, *Z = u->way.z; const uint32_t c = (u->plan == PLAN_ROAD && u->show != 2 ? u->bad[i] : u->way_why) ? 0xe0452e : 0xffffff; show(&o, M_MARK, (X[i] + X[i + 1]) / 2, fmaxf(ground_at(s, (X[i] + X[i + 1]) / 2, (Z[i] + Z[i + 1]) / 2), .5f) + .3f, (Z[i] + Z[i + 1]) / 2, atan2f(Z[i + 1] - Z[i], X[i + 1] - X[i]), 1, 1, c, c); }
-    { const int own = u->tool == TOOL_BUILD && u->plan == PLAN_ROAD && u->drew, r = (int)u->look - desk_road_look(0); const Road *q = own || (u->tool == TOOL_BUILD && u->plan == PLAN_ROAD && u->sending) ? &u->way : u->tool == TOOL_NONE && r >= 0 && r < (int)s->world.play.nroad ? &s->world.play.road[r] : NULL; // both edges of the road you are drawing, or have clicked
+    if ((u->tool == TOOL_BUILD && ((u->plan == PLAN_ROAD && (u->drew || u->sending)) || u->plan == PLAN_ZONE || u->plan == PLAN_RAIL)) || u->show == 2) for (int i = 0; i + 1 < u->way.n; i++) { const float *X = u->way.x, *Z = u->way.z; const uint32_t c = ((u->plan == PLAN_ROAD || u->plan == PLAN_RAIL) && u->show != 2 ? u->bad[i] : u->way_why) ? 0xe0452e : 0xffffff; show(&o, M_MARK, (X[i] + X[i + 1]) / 2, fmaxf(ground_at(s, (X[i] + X[i + 1]) / 2, (Z[i] + Z[i + 1]) / 2), .5f) + .3f, (Z[i] + Z[i + 1]) / 2, atan2f(Z[i + 1] - Z[i], X[i + 1] - X[i]), 1, 1, c, c); }
+    { const int own = u->tool == TOOL_BUILD && (u->plan == PLAN_ROAD || u->plan == PLAN_RAIL) && u->drew, r = (int)u->look - desk_road_look(0); const Road *q = own || (u->tool == TOOL_BUILD && u->plan == PLAN_ROAD && u->sending) ? &u->way : u->tool == TOOL_NONE && r >= 0 && r < (int)s->world.play.nroad ? &s->world.play.road[r] : NULL; // both edges of the road you are drawing, or have clicked
       for (int i = 0; q == &u->way && i + 1 < q->n; i++) for (int e = 0; e < 2; e++) { const float t = .25f + .5f * (float)e, x = mixf(q->x[i], q->x[i + 1], t), z = mixf(q->z[i], q->z[i + 1], t); const uint32_t c = u->bad[i] ? 0xb8321c : 0x41474f; show(&o, M_MARK, x, fmaxf(ground_at(s, x, z), .5f) + .1f, z, atan2f(q->z[i + 1] - q->z[i], q->x[i + 1] - q->x[i]) + 1.5708f, 2.65f, 1, c, c); } // the road itself
       for (int i = 0; q && i + 1 < q->n; i++) for (int e = -1; e < 2; e += 2) { const float dx = q->x[i + 1] - q->x[i], dz = q->z[i + 1] - q->z[i], l = hypotf(dx, dz) + 1e-5f, x = (q->x[i] + q->x[i + 1]) / 2 - dz / l * 3.6f * (float)e, z = (q->z[i] + q->z[i + 1]) / 2 + dx / l * 3.6f * (float)e; const uint32_t c = q == &u->way && u->bad[i] ? 0xe0452e : 0xffffff; show(&o, M_MARK, x, fmaxf(ground_at(s, x, z), .5f) + .3f, z, atan2f(dz, dx), 1.55f, 1, c, c); } }
     m->movers = o.at - m->mover_0;

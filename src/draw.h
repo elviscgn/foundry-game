@@ -13,11 +13,15 @@ int lay_tail(const Play *p, int n) { // the older roads grew click by click: the
 int lay_which(const State *s, float x, float z) { // which of the roads you built lies here, -1: none
     const Play *p = &s->world.play; int at = -1; float best = HW + 2.5f, t; for (uint32_t i = 0; i < p->nroad; i++) for (int e = 0; e + 1 < p->road[i].n; e++) { const float d = to_piece(p->road[i].x, p->road[i].z, e, x, z, &t); if (d < best) best = d, at = (int)i; } return at;
 }
-int lay_draw(const State *s, const Road *hand, Road *out, float *metres, uint8_t bad[ROADP], uint8_t ends[2]) { // the road along the line your hand drew. No detours: where it can't be built, bad says why
+static int trace_hand(const State *s, const Road *hand, Road *out, float *metres, uint8_t bad[ROADP], uint8_t ends[2], int track) { // the road along the line your hand drew. No detours: where it can't be built, bad says why
     static float px[ROADP + 8], pz[ROADP + 8]; const Play *p = &s->world.play; const int n = hand->n; float at[2][2]; int who[2]; memset(out, 0, sizeof *out); memset(bad, 0, ROADP); out->works = WORKS; *metres = 0; ends[0] = ends[1] = END_OPEN; if (n < 2 || n > ROADP) return SITE_ROAD;
-    for (int e = 0; e < 2; e++) ends[e] = (uint8_t)lay_grab(s, hand->x[e ? n - 1 : 0], hand->z[e ? n - 1 : 0], &at[e][0], &at[e][1], &who[e]);
+    for (int e = 0; e < 2; e++) ends[e] = (uint8_t)(track ? track_grab : lay_grab)(s, hand->x[e ? n - 1 : 0], hand->z[e ? n - 1 : 0], &at[e][0], &at[e][1], &who[e]);
     if (ends[1] == END_GATE && ends[0] == END_GATE && who[0] == who[1]) return SITE_ROAD; const int turn = ends[1] == END_GATE && ends[0] != END_GATE; // a road begins at a gate, if there is one
     if (turn) { const uint8_t k = ends[0]; ends[0] = ends[1]; ends[1] = k; const int w = who[0]; who[0] = who[1]; who[1] = w; for (int i = 0; i < 2; i++) { const float q = at[0][i]; at[0][i] = at[1][i]; at[1][i] = q; } }
+    if (track) {
+        out->works = ends[0] == END_GATE ? who[0] : ends[0] == END_PORT ? QUAY_END : FREE_END;
+        out->joined = ends[1] == END_GATE ? who[1] : ends[1] == END_PORT ? QUAY_END : FREE_END;
+    }
     #define HAND(i) (turn ? n - 1 - (i) : (i))
     int a = 0, b = n - 1; for (int e = 0; e < 2; e++) { const Lot l = ends[e] == END_GATE ? works_lot(&p->works[who[e]]) : (Lot){0}; const float keep = ends[e] == END_GATE ? 15 : ends[e] ? 6 : 1; while (a <= b) { const int i = HAND(e ? b : a); if (hyp(hand->x[i] - at[e][0], hand->z[i] - at[e][1]) >= keep && (ends[e] != END_GATE || off_lot(&l, hand->x[i], hand->z[i]) > HW + 2) && (ends[e] != END_PORT || quay_out(s, hand->x[i], hand->z[i]) > HW + 3)) break; if (e) b--; else a++; } }
     int m = 0; px[m] = at[0][0]; pz[m++] = at[0][1]; if (ends[0] == END_GATE) lay_gate(&p->works[who[0]], 9, &px[m], &pz[m]), m++, out->works = (uint8_t)who[0];
@@ -26,14 +30,25 @@ int lay_draw(const State *s, const Road *hand, Road *out, float *metres, uint8_t
     for (int i = 0; i + 1 < m && !far; i++) { const float dx = px[i + 1] - px[i], dz = pz[i + 1] - pz[i], l = hyp(dx, dz); if (l < .01f) continue; float d = 4 - left; for (; d <= l; d += 4) { if (c >= ROADP - 1) { far = 1; break; } x[c] = px[i] + dx * d / l; z[c++] = pz[i] + dz * d / l; } left = l - (d - 4); }
     if (!far && (left > 1.5f || c < 2)) x[c] = px[m - 1], z[c++] = pz[m - 1]; const int h0 = ends[0] == END_GATE ? 3 : 1, h1 = ends[1] == END_GATE ? 3 : 1;
     for (int q = 0; q < 14; q++) { float ox = x[0], oz = z[0]; for (int i = 1; i < c - 1; i++) { const float tx = x[i], tz = z[i]; if (i >= h0 && i < c - h1) { x[i] = .4f * tx + .3f * (ox + x[i + 1]); z[i] = .4f * tz + .3f * (oz + z[i + 1]); } ox = tx; oz = tz; } }
-    out->n = (uint16_t)c; out->joined = ROAD_JOINED | ROAD_DRAWN; *metres = lay_long(out); int why = far ? SITE_FAR : *metres < 10 ? SITE_ROAD : SITE_OK;
+    out->n = (uint16_t)c; if (!track) out->joined = ROAD_JOINED | ROAD_DRAWN; *metres = lay_long(out); int why = far ? SITE_FAR : *metres < 10 ? SITE_ROAD : SITE_OK;
     const Rail *line = &s->world.trade.rail; const Lot rail = rail_lot(line); static uint8_t sure[ROADP]; for (int i = 0; i < c; i++) { int no = fabsf(x[i]) > WORLD / 2 - 40 || fabsf(z[i]) > WORLD / 2 - 40 ? SITE_FAR : high(s, x[i], z[i]) < .7f ? SITE_WET : quay_out(s, x[i], z[i]) < 0 && -((x[i] - s->town.port.x) * s->town.port.ox + (z[i] - s->town.port.z) * s->town.port.oz) < s->town.port.deep - 18 ? /* the back of the yard is for trucks, the quay is not */ SITE_TAKEN : 0; if (no != SITE_FAR && near_road(s, x[i], z[i], 0).way >= 0) no = 0; /* there is a road already: nothing can be in its way */ const int over = near_road(s, x[i], z[i], 0).way >= 0, by0 = ends[0] == END_GATE && i < 4, by1 = ends[1] == END_GATE && i > c - 5;
         for (int k = 0; !no && !over && k < WORKS; k++) if (p->works[k].on && !(by0 && k == who[0]) && !(by1 && k == who[1])) { const Lot l = works_lot(&p->works[k]); if (off_lot(&l, x[i], z[i]) < HW) no = SITE_TAKEN; }
-        if (!no && !over && !by0 && !by1 && off_built(s, x[i], z[i]) < HW) no = SITE_TAKEN; if (!no && line->on && off_lot(&rail, x[i], z[i]) < HW) no = SITE_TAKEN;
+        if (!no && !over && !by0 && !by1 && off_built(s, x[i], z[i]) < HW) no = SITE_TAKEN; if (!no && !track && line->on && off_lot(&rail, x[i], z[i]) < HW) no = SITE_TAKEN;
         for (int k = 0; !no && !over && !by0 && !by1 && k < s->nblocks; k++) if (within(&s->blocks[k], x[i], z[i], HW + .4f)) no = SITE_TAKEN; sure[i] = (uint8_t)no; if (no && !why) why = no; }
-    if (ends[1] == END_OPEN) for (int i = 4; i < c - 2; i++) if (near_road(s, x[i], z[i], 0).way >= 0) ends[1] = END_OVER; // it crosses one on its way
+    if (track) {
+        for (int i = 1; i < c; i++) {
+            const float rise = fabsf(high(s,x[i],z[i]) - high(s,x[i-1],z[i-1]));
+            if (rise > 1.4f) { bad[i-1] = SITE_STEEP; if (!why) why = SITE_STEEP; }
+        }
+    } else if (ends[1] == END_OPEN) for (int i = 4; i < c - 2; i++) if (near_road(s, x[i], z[i], 0).way >= 0) ends[1] = END_OVER; // it crosses one on its way
     for (int i = 0; i < c; i++) for (int q = i - 1; q <= i + 1; q++) if (q >= 0 && q < c && sure[q]) bad[i] = sure[q]; return why;
     #undef HAND
+}
+int lay_draw(const State *s, const Road *hand, Road *out, float *metres, uint8_t bad[ROADP], uint8_t ends[2]) {
+    return trace_hand(s, hand, out, metres, bad, ends, 0);
+}
+int track_draw(const State *s, const Road *hand, Road *out, float *metres, uint8_t *bad, uint8_t *ends) {
+    return trace_hand(s, hand, out, metres, bad, ends, 1);
 }
 static void junctions(State *s, int me) { // a road you drew may cross others on its way: trucks can turn there
     Town *t = &s->town; const Way *a = &t->way[me]; for (int k = 0; k < t->nway; k++) { const Way *b = &t->way[k]; if (k == me || b->n < 2) continue; float best = 1e9f; int at = -1;

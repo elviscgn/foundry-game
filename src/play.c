@@ -32,7 +32,7 @@ static int64_t per_head(const State *s, int64_t c) { return c * s->town.homes / 
 uint32_t play_opens(const State *s) { // the cards of the Build menu that make sense by now. A few at first, one more whenever you have a use for it
     const Play *p = &s->world.play; int linked = 0, big = 0, mill = 0, boats = 0, zones = 0, deal; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size != SCHOOL) linked += p->works[k].linked, big += p->works[k].size == BIG, mill += p->works[k].size == MILL; for (int k = 0; k < BOATS; k++) boats += p->boat[k].on; for (int k = 0; k < ZONES; k++) zones += p->zone[k].on;
     const int aim = deals_aim(s, &deal); const uint32_t done = s->world.trade.done; uint32_t o = 1u << T_FISHERY | 1u << T_FARM | 1u << T_GENERATOR | 1u << T_SOLAR | 1u << T_LINE | 1u << T_ROAD;
-    if (p->sold || boats > 1 || aim == AIM_BOAT) o |= 1u << T_BOAT; if (big || (p->sold && boats > 1) || aim == AIM_BIGGER) o |= 1u << T_BIGGER; if (p->ship.crane || big || mill || zones || done || aim == AIM_CRANE) o |= 1u << T_CRANE; if (mill || done || aim == AIM_MILL || play_has(p, SCHOOL)) o |= 1u << T_MILL; if (linked > 2 || s->world.trade.rail.on) o |= 1u << T_RAIL; if (play_kiln(p) >= 0 || (p->sold && linked > 1) || aim == AIM_KILN) o |= 1u << T_KILN; if (play_has(p, SCHOOL) || p->sold >= SCHOOL_AIM || aim == AIM_SCHOOL) o |= 1u << T_SCHOOL; if (play_has(p, FORGE) || s->world.food.skill >= MILL_SKILL) o |= 1u << T_FORGE; return o;
+    if (p->sold || boats > 1 || aim == AIM_BOAT) o |= 1u << T_BOAT; if (big || (p->sold && boats > 1) || aim == AIM_BIGGER) o |= 1u << T_BIGGER; if (p->ship.crane || big || mill || zones || done || aim == AIM_CRANE) o |= 1u << T_CRANE; if (mill || done || aim == AIM_MILL || play_has(p, SCHOOL)) o |= 1u << T_MILL; if (s->world.railway.count || p->nlaid || linked || s->world.trade.rail.on) o |= 1u << T_RAIL; if (play_kiln(p) >= 0 || (p->sold && linked > 1) || aim == AIM_KILN) o |= 1u << T_KILN; if (play_has(p, SCHOOL) || p->sold >= SCHOOL_AIM || aim == AIM_SCHOOL) o |= 1u << T_SCHOOL; if (play_has(p, FORGE) || s->world.food.skill >= MILL_SKILL) o |= 1u << T_FORGE; return o;
 }
 float play_gdp(const State *s) { // dollars a year for each person
     const Play *p = &s->world.play; const float people = (float)s->town.homes; if (people < 1) return 0;
@@ -61,7 +61,7 @@ int play_level_why(const State *s, int e) { // what keeps it from growing
     if (e < WORKS && p->works[e].size == SMALL) return LEVEL_GONE; /* it becomes a big one first */ if (t->lift[e]) return LEVEL_BUSY; const int next = play_level(s, e) + 1; return next > LEVELS_MOST ? LEVEL_TOP : s->world.food.skill < play_level_skill(next) ? LEVEL_SCHOOL : p->cash < play_level_cost(s, e) ? LEVEL_MONEY : LEVEL_OK;
 }
 static void levels(State *s) { Trade *t = &s->world.trade; for (int e = 0; e < WORKS + PLANTS; e++) if (t->lift[e] && !--t->lift[e]) t->extra[e]++, news(&s->world.play, NEWS_LEVEL, e); } // once an hour
-int play_room(const Play *p, int k) { const Works *w = &p->works[k]; return only_sends(w->size) ? 0 : (int)(w->size == MILL ? MILL_ROOM : w->size == FORGE ? FORGE_ROOM : w->size == BIG ? 40000 : 16000) * (1 + of((Play *)p)->world.trade.extra[k]) - w->raw - w->coming; } // how much more fish it can take in
+int play_room(const Play *p, int k) { const Works *w = &p->works[k]; return only_sends(w->size) ? 0 : (int)(w->size == MILL ? MILL_ROOM : w->size == FORGE ? FORGE_ROOM : w->size == BIG ? 40000 : 16000) * (1 + of((Play *)p)->world.trade.extra[k]) * (rail_serves(of((Play *)p), k) ? RAIL_ROOM : 1) - w->raw - w->coming; } // how much more fish it can take in
 static int hands(const Play *p, int k) { const Works *w = &p->works[k]; return (int)(play_times(of((Play *)p), k) * (float)(w->size == FARM ? FARM_HANDS : w->size == SCHOOL ? TEACHERS : w->size == FORGE ? MORE_HANDS : w->size == MILL || w->size == KILN ? MILL_HANDS : w->size == BIG ? MORE_HANDS : HANDS)); }
 int play_staff(const State *s, int k) { return hands(&s->world.play, k); }
 float play_wheat_days(const State *s) { return s->world.play.wheat * 1.3f / (s->town.homes * PEOPLE_EAT * .667f * .4f); }
@@ -156,14 +156,35 @@ static void harvest(State *s, int32_t kg) { // wheat from your farm: first what 
     t->stock[G_WHEAT] += out; f->quay += out; kg -= out; p->wheat += kg; f->own += kg; f->bread += kg; makes(p, (double)kg * WHEAT_COST);
 }
 void play_harvest(State *s, int32_t kg) { harvest(s, kg); }
+static int trains_near(const State *s, float at[][2], int most) { // where trains are, and where they will be in a moment
+    int n = 0; float d[CARS];
+    for (int k = 0; k < WORKS && s->world.railway.count; k++) {
+        const typeof(s->world.railway.train[0]) *f = &s->world.railway.train[k];
+        if ((f->speed < .1f && f->at > .1f) || !rail_cars(s,k,0,d)) continue; // one that stands at a factory or waits its turn keeps nobody waiting
+        const float ahead = f->speed*2, lo = f->at-(f->returning ? ahead : 0), hi = f->at+53+(f->returning ? 0 : ahead);
+        for (float q = fmaxf(lo,0); q < hi && n < most; q += 6) if (rail_spot(s,k,q,&at[n][0],&at[n][1])) n++;
+    }
+    return n;
+}
+static float train_gap(const Loop *o, float at, float train[][2], int n) { // metres a lorry can drive before a train is in its way
+    for (int a = 0; a <= 30 && n; a += 3) {
+        const float m = at+(float)a; const int i = (int)(m/2);
+        if (i >= o->n) break;
+        for (int q = 0; q < n; q++) if (hyp(o->x[i]-train[q][0],o->z[i]-train[q][1]) < 5.5f) return a < 6 ? 1e9f : fmaxf((float)a-9,0); // on the rails already: drive on
+    }
+    return 1e9f;
+}
 static void lorries(State *s) {
+    float train[256][2]; const int trains = trains_near(s,train,256);
     Play *p = &s->world.play; const int32_t keep = keeps(s); int32_t promised = 0;
     for (int i = 0; i < LORRIES; i++) if (p->works[p->lorry[i].works].size <= BIG) promised += p->lorry[i].space;
-    for (int i = 0; i < LORRIES; i++) { Lorry *l = &p->lorry[i]; if (!l->on) continue; Works *w = &p->works[l->works]; const Loop *o = &s->loop[l->works]; if (!w->linked || !o->n) continue;
+    for (int i = 0; i < LORRIES; i++) { Lorry *l = &p->lorry[i]; if (!l->on) continue; Works *w = &p->works[l->works]; const Loop *o = &s->loop[l->works]; if ((s->world.trade.rail_link[l->works] || (s->world.railway.count && s->rails.gate[l->works] >= 0)) && l->doing == AT_WORKS && !l->raw && !l->cans && !l->space) { l->on = 0; continue; }
+        if (!w->linked || !o->n) continue;
         // How far to the lorry in front, on the same round.
         float gap = 1e9f; for (int q = 0; q < LORRIES; q++) { const Lorry *f = &p->lorry[q]; if (q == i || !f->on || f->works != l->works || (f->doing == AT_WORKS && f->spare >= 200)) continue; float d = f->at - l->at; if (d <= 0) d += o->len; gap = fminf(gap, d); }
         if (l->doing == AT_WORKS) { if (l->wait > 0) { l->wait--; continue; } if (p->strike || w->rise) { if (l->spare < 240) l->spare++; continue; }
             if (l->raw) { w->raw += l->raw; w->coming -= l->raw; l->raw = 0; }
+            if ((s->world.trade.rail_link[l->works] || (s->world.railway.count && s->rails.gate[l->works] >= 0))) { l->on = 0; continue; }
             const int mill = w->size == MILL || w->size == FORGE; int32_t fish = only_sends(w->size) ? 0 : mill ? (w->size == MILL ? deals_mix(s) : deals_parts(s)) - w->coming : p->raw - keep - promised; const int32_t room = play_room(p, (int)(w - p->works)); if (fish > room) fish = room; if (fish > LOAD) fish = LOAD; if (fish < 0) fish = 0; const int32_t cans = w->cans > LOAD ? LOAD : w->cans;
             const int early = !p->sold && w->size <= BIG && w->raw > 0 && cans < 900; /* the first load ever is worth waiting for */ const int go = (!early && fish >= (mill ? 900 : 2500)) || cans >= (w->size == FARM ? 1500 : p->sold ? 2500 : 900) || (cans >= 200 && !w->raw && (!w->coming || !p->sold) && w->size != FARM); int busy = 0; for (int q = 0; q < LORRIES; q++) { const Lorry *f = &p->lorry[q]; busy |= q != i && f->on && f->works == l->works && ((f->doing == AT_WORKS && f->spare < 200) || (f->doing == TO_WORKS && f->at > o->len - 26) || (f->doing == TO_PORT && f->at < 9)); }
             if (l->spare && go && !busy) { l->spare = (uint8_t)(l->spare > 2 ? l->spare - 2 : 0); if (l->spare) continue; } // out of its parking place, to the door
@@ -177,6 +198,7 @@ static void lorries(State *s) {
         if (l->doing == AT_PORT) { p->cans += l->cans; l->cans = 0; int32_t kg = l->space < p->raw ? l->space : p->raw; p->raw -= kg; w->coming -= l->space - kg; promised -= l->space; l->raw = kg; l->space = 0; l->doing = TO_WORKS; continue; }
         const float stop = (l->doing == TO_PORT ? o->port : o->len) - l->at; const Rail *rail = &s->world.trade.rail; // it waits where the train comes past
         if (rail->speed > 0) for (int q = 0; q < s->track.ngate; q++) { const float to = s->track.gate[q].at - 8 - l->at, at = s->track.gate[q].s; if (s->track.gate[q].works == l->works && to > -1.5f && at > rail->at - (rail->doing == TO_QUAY ? 95 : 6) && at < rail->at + TRAIN_LONG + (rail->doing == TO_STATION ? 95 : 6)) gap = fminf(gap, to + 9.5f); }
+        if (trains) gap = fminf(gap, train_gap(o, l->at, train, trains) + 9.5f);
         const float room = fminf(stop, gap - 9.5f), v = fminf(o->v[(int)clampf(l->at / 2, 0, (float)o->n - 1)], sqrtf(2 * 4 * fmaxf(room, 0))); l->speed += clampf(v - l->speed, -6.f / 120, 3.5f / 120); if (l->speed < 0) l->speed = 0; if (l->speed < .3f && room > .4f) l->speed = .3f; l->at += l->speed / 120;
         if (stop < .35f) { l->speed = 0; if (l->doing == TO_PORT) { l->doing = AT_PORT; l->wait = 300; } else { l->doing = AT_WORKS; l->at = 0; l->spare = 0; l->wait = l->raw ? 260 : 30; } } }
 }
@@ -191,7 +213,7 @@ static void ship(State *s) {
     if (h->wheat > 0) { const int32_t kg = h->wheat < 5000 ? h->wheat : 5000; h->wheat -= kg; h->box = -kg; h->hold = play_box_time(p); return; }
     if (deals_lift(s)) { h->hold = play_box_time(p); return; }
     int kept = 0; for (int i = 0; i < DEALS; i++) kept |= s->world.trade.deal[i].on && s->world.trade.deal[i].good == G_CAN; // cans you promised are not sold to anyone else
-    const int32_t gone = market_sold(s, G_CAN), over = p->cans - market_rests(s, G_CAN) - deals_kept(s, G_CAN), free = over > gone ? over : gone < p->cans ? gone : p->cans; /* what is sold always goes, what waits for your price stays */ if (kept) ; else if (free >= 400 || (free > 0 && h->t > 1200)) { const int32_t kg = free < BOX ? free : BOX; p->cans -= kg; h->box = kg; h->hold = play_box_time(p); return; }
+    const int32_t gone = market_sold(s, G_CAN), over = p->cans - market_rests(s, G_CAN) - deals_kept(s, G_CAN), free = over > gone ? over : gone < p->cans ? gone : p->cans; /* what is sold always goes, what waits for your price stays */ if (kept) ; else if (free >= 400 || (free > 0 && h->t > 1200)) { const int32_t box = h->crane == 1 ? BOX_BIG : BOX, kg = free < box ? free : box; /* a crane lifts whole containers */ p->cans -= kg; h->box = kg; h->hold = play_box_time(p); return; }
     if (deals_sell(s, h->t > 1200 ? 1 : 400)) { h->hold = play_box_time(p); return; }
     if (h->t > 600 && deals_wait(s)) return;
     if (h->t > 1000 && p->sold) { h->doing = DEPARTING; h->t = 0; if (h->paid) news(p, NEWS_PAID, h->paid); } // the first one stays until you have something for it
@@ -221,7 +243,11 @@ static void hour(State *s) {
     { const uint32_t now = p->open | play_opens(s), more = now & ~p->open; if (more && p->open) { p->fresh |= more; for (int i = 0; i < TRAY; i++) if (more >> i & 1) { news(p, NEWS_OPEN, i); break; } } p->open = now; }
     for (int k = 0; k < WORKS; k++) { Works *w = &p->works[k]; if (!w->on || w->rise) continue; w->short_of = 0; const float has = power.share[k]; const int64_t pay = (int64_t)(hands(p, k) * WAGE / 24 * ((w->raw > 0 || w->size == SCHOOL) && !p->strike && has > 0 ? 1 : WAGE_IDLE)); const int64_t got = p->strike ? 0 : spend(p, &p->pocket, pay); if (p->strike) { w->short_of = 2; continue; } const float paid = got < pay ? .5f : 1, will = paid * staff * play_faster(s) * play_times(s, k); const int full = 30000 * play_level(s, k); if (staff < .98f) w->short_of = 6; if (paid < 1) { w->short_of = 3; if (p->news != NEWS_BROKE && p->tick / HOUR % 24 == 0) news(p, NEWS_BROKE, 0); } // unpaid, they go on at half speed: that is how the money comes back
         if (w->size == SCHOOL) continue; if (has <= 0) w->short_of = 5; if (w->size == FARM) { const int32_t grows = (int32_t)(FARM_DAY / 24 * (BY_HAND + (1 - BY_HAND) * has) * will); if (w->cans >= LOAD || (s->world.trade.stock[G_WHEAT] >= FARM_FULL && play_wheat_days(s) >= 9)) w->short_of = 4; else w->cans += grows, w->made += grows; continue; } if (has <= 0) continue; if (w->size == KILN) { const int32_t kg = (int32_t)(KILN_DAY / 24 * has * will); if (w->cans > full || s->world.trade.stock[G_CEMENT] >= KILN_FULL) { w->short_of = 4; continue; } fuel(s, (int64_t)(kg * KILN_FUEL * (s->world.trade.power.fuel > 1 ? s->world.trade.power.fuel : 145))); w->cans += kg; w->made += kg; continue; } if (w->size == MILL) { if (w->raw < MIX) w->short_of = 1; else deals_smelt(s, w, has * will); continue; } if (w->size == FORGE) { if (w->cans > full) w->short_of = 4; else if (w->raw < FORGE_MIX) w->short_of = 1; else deals_forge(s, w, has * will); continue; } int32_t kg = (int32_t)((w->size == BIG ? 24000 : 9000) / 24 * has * will); if (kg > w->raw) kg = w->raw; if (!kg) { w->short_of = 1; continue; } if (w->cans > full) { w->short_of = 4; continue; } book(s, IMPORTS, G_MACH, 0, (double)spend(p, &p->abroad, kg * 9)); /* tins and spare parts */ w->raw -= kg; const int32_t cans = kg * 6 / 10; w->cans += cans; w->made += cans; p->canned += kg; p->tinned += cans; makes(p, cans * p->can_price - kg * (p->fish_price + 9)); }
-    levels(s); market_hour(s); learn(s); int64_t pay = 0; for (int k = 0; k < BOATS; k++) pay += p->boat[k].on && p->boat[k].doing ? (int64_t)(CREW * WAGE / 24) : 0; for (int k = 0; k < LORRIES; k++) pay += p->lorry[k].on ? (int64_t)(WAGE / 24) : 0; spend(p, &p->pocket, pay); for (int k = 0; k < LORRIES; k++) if (p->lorry[k].on && p->lorry[k].speed > 0) fuel(s, 90); if (s->world.trade.rail.on && !s->world.trade.rail.rise) { spend(p, &p->pocket, CREW * WAGE / 24); if (s->world.trade.rail.speed > 0) fuel(s, 700); } power_hour(s, &power); // wages first, then fuel, then everything else
+    levels(s); market_hour(s); learn(s); int64_t pay = 0; for (int k = 0; k < BOATS; k++) pay += p->boat[k].on && p->boat[k].doing ? (int64_t)(CREW * WAGE / 24) : 0; for (int k = 0; k < LORRIES; k++) pay += p->lorry[k].on ? (int64_t)(WAGE / 24) : 0; spend(p, &p->pocket, pay); for (int k = 0; k < LORRIES; k++) if (p->lorry[k].on && p->lorry[k].speed > 0) fuel(s, 90); if (s->world.trade.rail.on && !s->world.trade.rail.rise) { spend(p, &p->pocket, CREW * WAGE / 24); if (s->world.trade.rail.speed > 0) fuel(s, 700); } for (int k = 0; k < WORKS && s->world.railway.count; k++) if (rail_serves(s,k)) {
+        spend(p, &p->pocket, CREW * WAGE / 24);
+        if (s->world.railway.train[k].speed > 0) fuel(s,700);
+    }
+    power_hour(s, &power); // wages first, then fuel, then everything else
     // Cloves and visitors bring people a little money of their own. They spend it in shops: part goes abroad for what the shops sell, part comes to you as tax.
     int64_t c = (int64_t)((float)per_head(s, CLOVES) * (1 + BRIGHT * s->world.trade.power.lit)); if (c > p->abroad) c = p->abroad; p->abroad -= c; p->pocket += c; book(s, EXPORTS, BOOK_GOODS - 1, 0, (double)c); c = p->pocket * 72 / 100000; p->pocket -= c; p->abroad += c; book(s, IMPORTS, BOOK_GOODS - 1, 0, (double)c); earn(p, &p->pocket, (int64_t)((double)p->pocket * .00056 * (1 - p->hunger))); // the hungry work less
     tally_as(s, L_WAGES, L_COUNTRY, spend(p, &p->pocket, per_head(s, COST_COUNTRY) / 24)); tally_hour(s); grow_hour(s);
@@ -258,7 +284,7 @@ static int64_t dropped(State *s, uint32_t n) { // a road goes: all the money com
 }
 void play_unroad(State *s, uint32_t n) { // with all that goes on from it
     Play *p = &s->world.play;    float port[WORKS], len[WORKS]; uint8_t had[WORKS]; for (int k = 0; k < WORKS; k++) port[k] = s->loop[k].port, len[k] = s->loop[k].len, had[k] = p->works[k].linked; int64_t c = 0, one; while (n < p->nroad) { const int tail = lay_tail(p, (int)n); if ((one = dropped(s, n)) < 0) break; c += one; if (tail < 0) break; n = (uint32_t)(tail > (int)n ? tail - 1 : tail); } if (!c) return; game_wake(s); grow_follow(s, port, len);
-    for (int i = 0; i < LORRIES; i++) { Lorry *l = &p->lorry[i]; Works *v = &p->works[l->works]; if (!l->on || !had[l->works] || v->linked) continue; v->cans += l->cans; v->raw += l->raw; v->coming -= l->raw + l->space; if (v->coming < 0) v->coming = 0; l->cans = l->raw = l->space = 0; l->doing = AT_WORKS; l->at = l->speed = 0; l->wait = 0; l->spare = 240; } // no way left: the trucks are home, with what they had on board
+    for (int i = 0; i < LORRIES; i++) { Lorry *l = &p->lorry[i]; Works *v = &p->works[l->works]; if (!l->on || !had[l->works] || s->loop[l->works].n) continue; v->cans += l->cans; v->raw += l->raw; v->coming -= l->raw + l->space; if (v->coming < 0) v->coming = 0; l->cans = l->raw = l->space = 0; l->doing = AT_WORKS; l->at = l->speed = 0; l->wait = 0; l->spare = 240; } // no way left: the trucks are home, with what they had on board
     news(p, NEWS_UNROAD, c);
 }
 static void obey(State *s, const Order *o) {
@@ -270,7 +296,16 @@ static void obey(State *s, const Order *o) {
     case DO_LOOKED: p->fresh &= ~o->who; break; // you have seen these new cards
     case DO_ZONE: { int k = 0; while (k < ZONES && p->zone[k].on) k++; if (k == ZONES || p->nroad >= ROADS || s->town.nway >= WAYS) return; Zone z; Road *r = &p->road[p->nroad]; if (lay_street_of(s, o, &z, r, &m) != SITE_OK) { r->n = 0; return; } const int64_t c = (int64_t)(m * COST_STREET); if (!afford(p, c)) { r->n = 0; return; } pay_road(p, c);
         z.road = (uint8_t)p->nroad; p->zone[k] = z; p->laid[p->nlaid++] = (uint8_t)(100 + p->nroad); lay_road(s, (int)p->nroad++); lay_zone(s, z.road); lay_loops(s); lay_cables(s); news(p, NEWS_ZONE, zone_free(p, k, NULL)); break; }
-    case DO_RAIL: { static Rail r; float turn; if (lay_station(s, o->x, o->z, &turn) != SITE_OK || lay_track(s, o->x, o->z, turn, &r, &m) != SITE_OK) return; const int64_t c = COST_STATION + (int64_t)(m * COST_TRACK); if (!afford(p, c)) return; pay_road(p, c); r.on = 1; r.rise = RAIL_RISE; r.after = (uint8_t)(p->nlaid + (uint32_t)power_plants(s)); s->world.trade.rail = r; lay_rail(s, 1); lay_loops(s); lay_cables(s); s->world.trade.rail.at = fmaxf(s->track.len - TRAIN_LONG - 2, 2); break; }
+    case DO_RAIL_LINK: {
+        if (o->who >= WORKS) return;
+        const int k = (int)o->who, i = rail_nearest(s, k);
+        if (i < 0 || s->world.trade.rail_link[k] || rail_serves(s, k)) return;
+        s->world.trade.rail_link[k] = (uint16_t)(i + 1);
+        p->works[k].linked = 1;
+        lay_branch(s, k);
+        break;
+    }
+    case DO_RAIL: { if (s->world.railway.count) return; static Rail r; float turn; if (lay_station(s, o->x, o->z, &turn) != SITE_OK || lay_track(s, o->x, o->z, turn, &r, &m) != SITE_OK) return; const int64_t c = COST_STATION + (int64_t)(m * COST_TRACK); if (!afford(p, c)) return; pay_road(p, c); r.on = 1; r.rise = RAIL_RISE; r.after = (uint8_t)(p->nlaid + (uint32_t)power_plants(s)); s->world.trade.rail = r; lay_rail(s, 1); lay_loops(s); lay_cables(s); s->world.trade.rail.at = fmaxf(s->track.len - TRAIN_LONG - 2, 2); break; }
     case DO_SHORT: afford(p, o->who); break; // you clicked something you can't pay: say how much is missing
     case DO_CRANE: if (p->ship.crane || !afford(p, COST_CRANE)) return; ship_in(p, COST_CRANE); p->ship.crane = 9; if (p->nlaid < sizeof p->laid) p->laid[p->nlaid++] = CRANE_LAID; lay_crane(s); break;
     case DO_BOAT: for (int k = 0; k < BOATS; k++) if (!p->boat[k].on) { if (!afford(p, COST_BOAT)) return; ship_in(p, COST_BOAT); Boat *b = &p->boat[k]; *b = (Boat){.on = 1, .doing = HOMEWARD, .fresh = 1}; news(p, NEWS_BOAT, k + 1); quay_at(s, BERTH[k] * 1.6f, -420, &b->x, &b->z); b->turn = atan2f(-s->town.port.oz, -s->town.port.ox); b->speed = 14; return; } news(p, NEWS_FULL, 0); break; // it comes in from the sea
@@ -279,9 +314,47 @@ static void obey(State *s, const Order *o) {
         p->laid[p->nlaid++] = (uint8_t)k; lay_works(s, k); if (zone) lay_loops(s); lay_cables(s); if (school) p->works[k].linked = 1; else lorry(p, k); break; }
     case DO_ROAD: { if (p->nroad >= ROADS || s->town.nway >= WAYS) return; Road *r = &p->road[p->nroad]; if (lay_find(s, o, r, &m) != SITE_OK) { r->n = 0; return; } const int64_t c = (int64_t)(m * COST_ROAD); if (!afford(p, c)) { r->n = 0; return; } if (o->who < WORKS) for (uint32_t i = 0; i < p->nroad; i++) if (p->road[i].works == o->who) p->road[i].joined |= ROAD_JOINED; // a road that went on from here is no loose end any more
         opened(s, m, c); break; }
-    case DO_DRAW: { if (p->nroad >= ROADS || s->town.nway >= WAYS) return; Road *r = &p->road[p->nroad]; const uint32_t at = o->who & 0xffff, n = o->who >> 16 & 0xff; if (!at) r->n = 0; if (r->n != at || n > 4 || at + n > ROADP / 2) return; // the line you drew comes in pieces of four points
+    case DO_UNTRACK: {
+        Railway *net = &s->world.railway;
+        if (o->who >= net->count + !!s->world.trade.rail.on) return;
+        track_import(s);
+        if (o->who >= net->count) return;
+        const uint32_t j = o->who;
+        const int64_t refund = net->paid[j], local = p->pocket < refund/2 ? p->pocket : refund/2;
+        p->cash += refund; p->pocket -= local; p->abroad -= refund-local;
+        book(s, IMPORTS, G_MACH, 0, -(double)(refund-local)); tally(s,L_BACK,refund);
+        net->count--; net->revision++;
+        memmove(net->line+j,net->line+j+1,(net->count-j)*sizeof(Road));
+        memmove(net->paid+j,net->paid+j+1,(net->count-j)*sizeof(int64_t));
+        game_wake(s);
+        rail_home(s);
+        for (int k = 0; k < WORKS; k++) if (p->works[k].linked && s->rails.gate[k] < 0 && s->loop[k].n) {
+            int any = 0;
+            for (int i = 0; i < LORRIES; i++) any |= p->lorry[i].on && p->lorry[i].works == k;
+            if (!any) lorry(p,k);
+        }
+        break;
+    }
+    case DO_TRACK: case DO_DRAW: {
+        const int track = o->what == DO_TRACK;
+        Railway *net = &s->world.railway;
+        if (track ? net->count >= SECTIONS : p->nroad >= ROADS || s->town.nway >= WAYS) return;
+        Road *r = track ? &net->hand : &p->road[p->nroad]; const uint32_t at = o->who & 0xffff, n = o->who >> 16 & 0xff; if (!at) r->n = 0; if (r->n != at || n > 4 || at + n > ROADP / 2) return; // the line you drew comes in pieces of four points
         const float q[4] = {o->x, o->z, o->u, o->v}; for (uint32_t i = 0; i < n; i++) { const uint32_t v = q[i] >= 0 && q[i] < 16777216 ? (uint32_t)q[i] : 0; r->x[at + i] = (float)(v >> 12) - 2048; r->z[at + i] = (float)(v & 4095) - 2048; } r->n = (uint16_t)(at + n); if (!(o->who >> 31)) return;
-        static Road made; static uint8_t bad[ROADP]; uint8_t ends[2]; if (lay_draw(s, r, &made, &m, bad, ends) != SITE_OK) { r->n = 0; return; } const int64_t c = (int64_t)(m * COST_ROAD); if (!afford(p, c)) { r->n = 0; return; } *r = made; opened(s, m, c); break; }
+        static Road made; static uint8_t bad[ROADP]; uint8_t ends[2]; if (track) {
+            net->revision++;
+            const int why = track_draw(s,r,&made,&m,bad,ends);
+            r->n = 0;
+            if (why != SITE_OK || !afford(p,(int64_t)(m*COST_TRACK))) return;
+            const int fresh = s->world.trade.rail.on;
+            track_import(s);
+            net->paid[net->count] = (int64_t)(m*COST_TRACK);
+            pay_road(p,net->paid[net->count]);
+            net->line[net->count++] = made;
+            if (fresh) game_wake(s); else track_routes(s);
+            return;
+        }
+        if (lay_draw(s, r, &made, &m, bad, ends) != SITE_OK) { r->n = 0; return; } const int64_t c = (int64_t)(m * COST_ROAD); if (!afford(p, c)) { r->n = 0; return; } *r = made; opened(s, m, c); break; }
     case DO_LEVEL: if (play_level_why(s, (int)o->who) != LEVEL_OK) return; play_pay(p, play_level_cost(s, (int)o->who)); s->world.trade.lift[o->who] = (uint8_t)(LEVEL_HOURS * play_level(s, (int)o->who)); break;
     case DO_BIGGER: if (o->who < WORKS && p->works[o->who].on && p->works[o->who].size == SMALL && !p->works[o->who].rise && afford(p, COST_BIGGER)) { play_pay(p, COST_BIGGER); p->works[o->who].size = BIG; p->works[o->who].rise = 8 * 120; } break;
     }

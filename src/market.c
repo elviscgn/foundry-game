@@ -24,12 +24,12 @@ int market_rows(const State *s, int g, int buy, Row *out, int most) { // buy: wh
         const Row r = {.who = (uint8_t)i, .kg = kg, .price = (float)v}; int at = m; while (at > 0 && (buy ? out[at - 1].price > r.price : out[at - 1].price < r.price)) at--; if (at >= most) continue; if (m < most) m++; memmove(out + at + 1, out + at, sizeof(Row) * (size_t)(m - 1 - at)); out[at] = r; }
     return m;
 }
-int32_t market_rests(const State *s, int g) { int64_t n = 0; for (int i = 0; i < BIDS; i++) { const Bid *b = &s->world.trade.market.bid[i]; if (b->on && !b->buy && b->good == g) n += b->kg - b->done; } return (int32_t)n; } // yours, waiting for your price: the ship leaves it alone
-int32_t market_sold(const State *s, int g) { int64_t n = 0; for (int i = 0; i < BIDS; i++) { const Bid *b = &s->world.trade.market.bid[i]; if (b->on && !b->buy && b->good == g) n += b->done - b->sent; } return (int32_t)n; } // somebody took it, and it still has to go on the ship
+int32_t market_rests(const State *s, int g) { int64_t n = 0; for (int i = 0; i < s->world.nbid; i++) { const Bid *b = &s->world.bid[i]; if (b->on && !b->buy && b->good == g) n += b->kg - b->done; } return (int32_t)(n > INT32_MAX ? INT32_MAX : n); } // yours, waiting for your price: the ship leaves it alone
+int32_t market_sold(const State *s, int g) { int64_t n = 0; for (int i = 0; i < s->world.nbid; i++) { const Bid *b = &s->world.bid[i]; if (b->on && !b->buy && b->good == g) n += b->done - b->sent; } return (int32_t)(n > INT32_MAX ? INT32_MAX : n); } // somebody took it, and it still has to go on the ship
 int32_t market_free(const State *s, int g) { const int32_t n = deals_lies(s, g) - market_sold(s, g); return n > 0 ? n : 0; } // what you have that nobody has bought yet: you can only sell that
-static void close_(State *s, Bid *b) { if (b->kg > b->done || (!b->buy && b->sent < b->done)) return; const int i = (int)(b - s->world.trade.market.bid); play_news(&s->world.play, NEWS_FILLED, i); b->on = 0; }
+static void close_(State *s, Bid *b) { if (b->kg > b->done || (!b->buy && b->sent < b->done)) return; const int i = (int)(b - s->world.bid); play_news(&s->world.play, NEWS_FILLED, i); b->on = 0; }
 int64_t market_paid(State *s, int g, int32_t kg, double other) { // a box went into the ship: what it brings in, sold ones first
-    double c = 0; Market *m = &s->world.trade.market; for (;;) { Bid *b = NULL; for (int i = 0; i < BIDS; i++) { Bid *q = &m->bid[i]; if (q->on && !q->buy && q->good == g && q->done > q->sent && (!b || q->since < b->since)) b = q; } if (!b || kg <= 0) break; const int32_t n = kg < b->done - b->sent ? kg : b->done - b->sent; c += n * (double)b->mean; b->sent += n; kg -= n; close_(s, b); }
+    double c = 0; for (;;) { Bid *b = NULL; for (int i = 0; i < s->world.nbid; i++) { Bid *q = &s->world.bid[i]; if (q->on && !q->buy && q->good == g && q->done > q->sent && (!b || q->since < b->since)) b = q; } if (!b || kg <= 0) break; const int32_t n = kg < b->done - b->sent ? kg : b->done - b->sent; c += n * (double)b->mean; b->sent += n; kg -= n; close_(s, b); }
     return (int64_t)(c + kg * other);
 }
 static int32_t trade(State *s, Bid *b, const Row *r, float price) { // with one country. Returns the kilos
@@ -42,17 +42,17 @@ static int32_t trade(State *s, Bid *b, const Row *r, float price) { // with one 
 static void match(State *s, Bid *b, int hour) {
     for (int turn = 0; turn < 8 && b->on && b->done < b->kg; turn++) { Row r; if (!market_rows(s, b->good, b->buy, &r, 1)) return; const int fits = b->buy ? r.price <= b->price * 1.0005f : r.price >= b->price * .9995f; if (fits) { if (!trade(s, b, &r, r.price)) return; continue; }
         if (!hour) return; Row all[12]; const int n = market_rows(s, b->good, !b->buy, all, 12); int ahead = 0; for (int i = 0; i < n; i++) ahead += b->buy ? all[i].price > b->price : all[i].price < b->price; // others who offer a better price than you are served first
-        const float gap = fabsf(r.price / b->price - 1), luck = .4f * expf(-gap / .04f) / (1 + .4f * (float)ahead); if ((float)(mix(s->world.play.tick, (uint32_t)(b - s->world.trade.market.bid), s->world.seed) % 10000) / 10000 < luck) { if (r.kg > 4000) r.kg = 4000; trade(s, b, &r, b->price); } return; }
+        const float gap = fabsf(r.price / b->price - 1), luck = .4f * expf(-gap / .04f) / (1 + .4f * (float)ahead); if ((float)(mix(s->world.play.tick, (uint32_t)(b - s->world.bid), s->world.seed) % 10000) / 10000 < luck) { if (r.kg > 4000) r.kg = 4000; trade(s, b, &r, b->price); } return; }
 }
 static uint16_t squeeze(double cents) { return (uint16_t)(fmin(fmax(log(fmax(cents, 1)) / 14, 0), 1) * 65535); }
 float market_was(const State *s, int g, int ago) { const Prices *h = &s->world.earth.prices; return ago >= PRICE_DAYS || (uint32_t)ago >= h->n || !h->v[g][(h->n - 1 - (uint32_t)ago) % PRICE_DAYS] ? 0 : (float)exp(h->v[g][(h->n - 1 - (uint32_t)ago) % PRICE_DAYS] / 65535. * 14); } // cents a kilo that many days ago, 0: nobody wrote it down
 void market_hour(State *s) {
-    Market *m = &s->world.trade.market; if (!s->world.earth.n.made) return; for (int g = 0; g < GOODS; g++) m->push[g] *= 1 - .25f / 24; for (int i = 0; i < BIDS; i++) if (m->bid[i].on) match(s, &m->bid[i], 1);
+    Market *m = &s->world.trade.market; if (!s->world.earth.n.made) return; for (int g = 0; g < GOODS; g++) m->push[g] *= 1 - .25f / 24; for (int i = 0; i < s->world.nbid; i++) if (s->world.bid[i].on) match(s, &s->world.bid[i], 1);
     Prices *h = &s->world.earth.prices; if (!h->n || s->world.play.tick % DAY < HOUR) { for (int i = 0; i < MARKET_MANY; i++) { Row r; const int g = MARKET_GOODS[i]; h->v[g][h->n % PRICE_DAYS] = market_rows(s, g, 0, &r, 1) ? squeeze(r.price) : 0; } h->n++; }
 }
 int market_order(State *s, const Order *o) {
-    Market *m = &s->world.trade.market; if (o->what == DO_UNBID) { if (o->who < BIDS && m->bid[o->who].on) { Bid *b = &m->bid[o->who]; b->kg = b->done; if (b->buy || b->sent >= b->done) b->on = 0; } return 1; } if (o->what != DO_BID) return 0;
-    const int g = (int)(o->who & 15), buy = (int)(o->who >> 4 & 1); const int32_t kg = (int32_t)(o->x / 100 + .5f) * 100; int known = 0; for (int i = 0; i < MARKET_MANY; i++) known |= MARKET_GOODS[i] == g; if (!known || kg < 100 || kg > BID_MOST || !(o->z >= 1 && o->z < 1e6f)) return 1;
-    Bid *b = NULL; for (int i = 0; i < BIDS; i++) { Bid *q = &m->bid[i]; if (q->on && q->good == g && q->buy == buy && q->done < q->kg && q->kg - q->done + kg <= BID_MOST && fabsf(q->price - o->z) < .005f) { q->kg += kg; b = q; break; } } // the same again: one bigger order
-    if (!b) for (int i = 0; i < BIDS && !b; i++) if (!m->bid[i].on) { b = &m->bid[i]; *b = (Bid){.on = 1, .buy = (uint8_t)buy, .good = (uint8_t)g, .kg = kg, .price = o->z, .since = s->world.play.tick}; } if (b) match(s, b, 0); return 1;
+    if (o->what == DO_UNBID) { if (o->who < (uint32_t)s->world.nbid && s->world.bid[o->who].on) { Bid *b = &s->world.bid[o->who]; b->kg = b->done; if (b->buy || b->sent >= b->done) b->on = 0; } return 1; } if (o->what != DO_BID) return 0;
+    const int g = (int)(o->who & 15), buy = (int)(o->who >> 4 & 1); if (!(o->x >= 100 && o->x <= BID_MOST)) return 1; const int32_t kg = (int32_t)round((double)o->x / 100) * 100; int known = 0; for (int i = 0; i < MARKET_MANY; i++) known |= MARKET_GOODS[i] == g; if (!known || kg < 100 || kg > BID_MOST || !(o->z >= 1 && o->z < 1e6f)) return 1;
+    Bid *b = NULL; for (int i = 0; i < s->world.nbid; i++) { Bid *q = &s->world.bid[i]; if (q->on && q->good == g && q->buy == buy && q->done < q->kg && q->kg <= BID_MOST - kg && fabsf(q->price - o->z) < .005f) { q->kg += kg; b = q; break; } } // the same again: one bigger order
+    if (!b) for (int i = 0; i < BIDS && !b; i++) if (!s->world.bid[i].on) { if (i >= s->world.nbid) s->world.nbid = i + 1; b = &s->world.bid[i]; *b = (Bid){.on = 1, .buy = (uint8_t)buy, .good = (uint8_t)g, .kg = kg, .price = o->z, .since = s->world.play.tick}; } if (b) match(s, b, 0); return 1;
 }

@@ -39,8 +39,8 @@ enum {
     M_FARM = 108, M_FIELD,       // the wheat farm, and one of its fields
     M_TRACK = 114, M_CROSSING, M_STATION, M_ENGINE, M_TENDER, M_WAGON, M_HEAP, M_PUFF, M_BUFFER, M_BEND, // M_BEND: 1.5 m of track, for curves. the railway: 6 m of track, a road across it, and the train. A heap fills one wagon
     M_KILN = 124,      // the cement works
-    M_SCHOOL, M_FORGE, // and the machine works
+    M_SCHOOL, M_FORGE, M_YARD_GATE, // and the machine works
     M_GOOD = 128,      // 15: one for every good. Cars are M_CAR, so that number has crates: a bit of everything
-    M_END = M_GOOD + 17 // the last two: a piece of road and an industrial zone, for their buttons
+    M_SECTION = M_GOOD + 17, M_END // the last two: a piece of road and an industrial zone, for their buttons
 };
 static inline int is_plant(int m) { return m <= M_PLANTS || (m >= M_CLOVE && m < M_TRAWLER); }

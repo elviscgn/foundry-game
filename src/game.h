@@ -22,7 +22,7 @@ typedef struct { float pos[3], prev[3], vy, yaw, pitch, axe; uint32_t fly, groun
 } Player;
 
 #define TICK_HZ 120
-#define STATE_VERSION 12
+#define STATE_VERSION 14
 #define SWING_HIT 15u // ticks
 #define SWING_LEN 42u
 
@@ -71,6 +71,9 @@ typedef struct {
     Food food; // where version 8 ends: fish for the villages
     Trade trade; // where version 9 ends: orders from abroad
     Kept kept; // where version 11 ends: the past of all six rankings
+    Bid bid[BIDS]; // version 13. Keep the old save prefix intact.
+    int nbid; // slots used, including holes reused by the next order
+    Railway railway; // version 14
     int8_t dig[BRICKS][BRICK * BRICK * BRICK]; // distance to the dug surface, negative is air. Only the first nbricks are saved.
 } World;
 
@@ -83,7 +86,7 @@ typedef struct { Span lod[MLOD]; float far[MLOD], r, top; int cast; } Model; // 
 
 #define MODELS 148
 #define MAX_INST 170000u
-#define BUILT 1024u  // of those, for what you built
+#define BUILT 21000u  // of those, for what you built
 #define MOVERS 1024u // and for what moves, once for each of the three pictures in the works
 #define BUILT_0 (MAX_INST - BUILT - 3 * MOVERS)
 #define MOVER_0(slot) (MAX_INST - (3 - (uint32_t)(slot)) * MOVERS)
@@ -161,7 +164,7 @@ enum { INDUSTRY, ENERGY, LOGISTICS, YOUR_TOWN, DRAWERS }; // the parts of the Bu
 enum { LET_GO, PRESSED, TURNING, GLIDING, NORTHWARD }; // what a press on the land has become
 enum { KNOW_MOVE, KNOW_ZOOM, KNOW_TURN, KNOW_WALK, KNOW_LOOK, KNOW_DIG, KNOWS };
 typedef struct { float lid[2][20][4]; int lids[2]; uint32_t list; float listed; /* lid: where the cards lay in the last picture, and in this one. list: is the whole list of things to do open */ float open, calm, survey, worlds, reach, from[2], leave, map, warm[860], cash_age, shown_gdp; uint32_t gdp_day; float known[KNOWS], clock; uint32_t deal, fresh, skip, skip_n, tool, kind, seed, drawn, hidden, plan, works, nation, last_nation, trade; float nation_in, legend; float build, shown_cash, ghost[3]; int ghost_why, way_why; float way_long; Road way; float news_age, sought[2], rest; Pt spot[8]; float spot_road[8]; int spots; uint32_t drawer, tray, tied; float asked[2], asked_m; int asked_n; // the last place you pointed at for a building, and metres of road or power line from there. asked_m under 0: nothing gets out
-    int tie[2]; float cards; float start[4]; uint32_t start_for, start_size, spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; uint32_t rank, look, page, goods, buying; float lot, bid; float press[4], spin; uint32_t drag; Zone paint; uint32_t own, chips, all, side; Road hand; uint8_t bad[ROADP], ends[2], span; uint32_t drew, sending, stuck; } Ui; // hand: the line you are drawing for a road, a point every 8 m. bad: where the road along it can't be built, and why. drew: you are at it. sending: 1 + the road it becomes, while the line goes over to the world. // pick: the countries you keep in the graph of the ranking; pick[0]: it shows the others too, not only you. all: the ranking shows every country. side: the trade page shows its other half. own: you set your own price. chips: the first of your orders that shows.  // rank: what the ranking goes by. look: the building whose panel is open, plus 1. page: 1 for the market, 0 for the big orders. goods, buying, lot, bid: the order you are putting together there, kilos and cents, bid 0: the best price of the moment. paint: the industrial zone you are drawing.
+    int tie[2]; float cards; float start[4]; uint32_t start_for, start_size, spots_for, news_n, link, show; float most; uint8_t pick[NATIONS]; uint32_t rank, look, page, goods, buying; float lot, bid; float press[4], spin; uint32_t drag; Zone paint; uint32_t own, chips, all, side; Road hand; uint8_t bad[ROADP], ends[2], span; uint32_t drew, sending, stuck, rail_send, remove_track; } Ui; // hand: the line you are drawing for a road, a point every 8 m. bad: where the road along it can't be built, and why. drew: you are at it. sending: 1 + the road it becomes, while the line goes over to the world. // pick: the countries you keep in the graph of the ranking; pick[0]: it shows the others too, not only you. all: the ranking shows every country. side: the trade page shows its other half. own: you set your own price. chips: the first of your orders that shows.  // rank: what the ranking goes by. look: the building whose panel is open, plus 1. page: 1 for the market, 0 for the big orders. goods, buying, lot, bid: the order you are putting together there, kilos and cents, bid 0: the best price of the moment. paint: the industrial zone you are drawing.
     // drag: PRESSED and so on. press: where that began, and where it was a moment ago. spin: how fast it turns.  drawer: the open part of the Build menu. cards: 0 to 1 while its cards come in. tied: 1 + where a new power line starts. tie: the two ends of the line you could build. shown_cash, shown_gdp: the numbers along the top, which must not flicker. most: the top of the graph. pick: countries you keep in it. link: which fishery's road was looked up last. show: 1 the outline of a building, 2 the dashes of a road, 3 those of a power line. open: seconds since this island appeared. warm: eased from 0 to 1 for everything that lights up. known: how much you used a control, so its hint can go
 
 #define PLOTS 5
@@ -184,6 +187,7 @@ typedef struct {
     uint16_t brick[BY][BX][BX];                // 0: untouched
     uint8_t dirty[BX][BX];                     // 8 m columns to redraw
     Chip chips[48]; uint32_t nextchip, note, note_at;
+    RailMap rails;
     Track track; Loop loop[WORKS]; Field field[PLOTS]; Cable cable[WIRES]; Lamp lamp[LAMPS]; int nlamp, rising; uint32_t follow; /* the boat the camera goes along with, from 1. 0: none */ Pop pops[8]; uint32_t npop, nbuilt; float fresh[4]; Pt lane[2]; // the lorries' ways, money to show, things you built, the piece of land that changed since it was last drawn, and where the ship comes from and goes to
 } State;
 #define SAVED offsetof(State, world.dig) // plus the bricks in use
@@ -234,6 +238,19 @@ int lay_farmland(const State *, Pt spot[8], float road[8]);
 int lay_spots(const State *, Pt spot[8], float road[8]);
 int lay_reach(const State *, float x, float z, float turn, float *metres);
 int lay_plot(const State *, int kind, float x, float z, float *turn); void lay_plant(State *, int plant, int new_), lay_cables(State *), lay_lamps(State *);
+int track_grab(const State *, float, float, float *, float *, int *);
+int track_which(const State *, float, float);
+int track_draw(const State *, const Road *, Road *, float *, uint8_t *, uint8_t *);
+void track_routes(State *);
+void track_import(State *);
+void lay_branch(State *, int k);
+int rail_nearest(const State *, int k);
+void rail_home(State *);
+double deals_fish(const State *);
+int rail_cars(const State *, int k, float more, float d[CARS]); // how far along its way each car of a train is
+int rail_spot(const State *, int k, float d, float *x, float *z); // that place in the world. 0: inside the factory
+int rail_inside(const State *, int k, int other); // train k is on the track it shares with the other one
+int rail_customers(const State *, float x, float z);
 int lay_station(const State *, float x, float z, float *turn), lay_track(const State *, float x, float z, float turn, Rail *, float *metres), lay_stations(const State *, Pt *spot, float *metres, int most); int32_t play_keeps(const State *); void play_harvest(State *, int32_t kg), lay_rail(State *, int new_), rail_tick(State *), rail_point(const Track *, float at, float *x, float *y, float *z), rail_ends(const Rail *, float *x, float *z); int rail_serves(const State *, int k); int32_t rail_load(const Rail *, int raw); // rail.c and lay.c
 int lay_site(const State *, float x, float z, float *turn), lay_find(const State *, const Order *, Road *, float *metres);
 enum { END_OPEN, END_ROAD, END_PORT, END_GATE, END_OVER }; // what an end of a road holds on to

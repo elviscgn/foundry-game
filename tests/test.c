@@ -475,13 +475,60 @@ static void train(void) { // a railway: it costs what the tip says, carries ore 
         { Input in = {.order = best}; g->tick(s, &in); } for (int i = 0; i < 2 * p->zone[0].rows && placed < 4; i++) { float x, b, t; if (!zone_plot(&p->zone[0], i, &x, &b, &t)) continue; SEND(.what = DO_MILL, .x = x, .z = b); placed += p->works[placed + 1].on; } check(placed > 2, "world %d: only %d mills", sd, placed);
         if (!p->works[0].linked) SEND(.what = DO_ROAD, .x = y->x - y->ox * 53 - y->ax * 8, .z = y->z - y->oz * 53 - y->az * 8); for (int k = 0; k < placed; k++) powered(k); RUN(1500);
         const int n = lay_stations(s, at, far, 3); check(n > 0, "world %d: no place for a station", sd); if (!n) continue; static Rail way; float turn, m = 0; check(lay_station(s, at[0].x, at[0].z, &turn) == SITE_OK && lay_track(s, at[0].x, at[0].z, turn, &way, &m) == SITE_OK, "world %d: the best place is no good", sd);
-        if (sd == 1) { static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); Face f = {.w = 1280, .h = 800, .x = -99, .y = -99}; show(f, 80, .1f); s->ui.tool = TOOL_BUILD; s->ui.drawer = LOGISTICS; s->ui.plan = PLAN_RAIL; s->ui.works = WORKS; s->ui.spots = 0; s->ui.spots_for = 0; for (int i = 0; i < 30 && !(did.go[2] > 0); i++) show(f, 1, .1f); check(did.go[2] > 0 && hyp(did.go[0] - at[0].x, did.go[1] - at[0].z) < 1, "the view does not go to the best place");
-            if (did.go[2] > 0) { Cam *c = &s->world.cam; c->mode = CAM_ABOVE; c->goal.at[0] = did.go[0]; c->goal.at[2] = did.go[1]; c->goal.dist = did.go[2]; c->goal.tilt = .75f; c->now = c->prev = c->goal; } show(f, 80, .1f); check(said("Bestplace") != NULL, "no sign over the best place for a station"); s->ui.tool = TOOL_NONE; s->ui.plan = PLAN_NONE; }
+        if (sd == 1) { static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); }
         const int64_t had = p->cash; SEND(.what = DO_RAIL, .x = at[0].x, .z = at[0].z); check(r->on, "world %d: no railway", sd); check(llabs(had - p->cash - COST_STATION - (int64_t)(m * COST_TRACK)) < 200, "the price is not what the tip said"); const int64_t left = p->cash; SEND(.what = DO_RAIL, .x = at[0].x, .z = at[0].z); check(p->cash >= left - 2000, "you can pay for a second railway");
         for (int i = 1; i < s->track.n; i++) { const float d = hypotf(s->track.x[i] - s->track.x[i - 1], s->track.z[i] - s->track.z[i - 1]), up = fabsf(s->track.y[i] - s->track.y[i - 1]); check(d < 3 && up < .16f, "world %d: the track jumps %.1f m, climbs %.2f", sd, d, up); }
         int served = 0; for (int t = 0; t < DAY * 9; t++) { RUN(1); if (t % 60 == 0) { check(r->at >= 0 && r->at + TRAIN_LONG <= s->track.len + 1, "world %d: the train leaves its track at %.0f", sd, r->at); for (int k = 0; k < WORKS; k++) check(p->works[k].raw >= 0 && r->raw[k] >= 0 && r->cans[k] >= 0 && p->works[k].coming >= 0, "less than nothing"); check(rail_load(r, 0) <= WAGONS * WAGON && rail_load(r, 1) <= WAGONS * WAGON, "too much on the train"); } } for (int k = 0; k < WORKS; k++) served += rail_serves(s, k);
         check(r->trips > 1 && r->moved > 50000 && served > 0, "world %d: %d trips, %lld kg, %d buildings", sd, (int)r->trips, (long long)r->moved, served); check(s->world.trade.made > 0, "world %d: no steel", sd);
-        static Track was; was = s->track; const float at_ = r->at; g->wake(s); check(was.n == s->track.n && !memcmp(was.x, s->track.x, sizeof was.x) && !memcmp(was.z, s->track.z, sizeof was.z) && !memcmp(was.y, s->track.y, sizeof was.y) && was.ngate == s->track.ngate && r->at == at_, "world %d: another track after loading", sd); }
+        static Track was; was = s->track; const float at_ = r->at; g->wake(s); check(was.n == s->track.n && !memcmp(was.x, s->track.x, sizeof was.x) && !memcmp(was.z, s->track.z, sizeof was.z) && !memcmp(was.y, s->track.y, sizeof was.y) && was.ngate == s->track.ngate && r->at == at_, "world %d: another track after loading", sd);
+        if (sd != 1) continue;
+        // A roadless fishery alongside the line, far from the station.
+        const int k = WORKS - 1;
+        Works *w = &p->works[k];
+        *w = (Works){.on = 1, .linked = 1, .size = SCHOOL, .x = s->track.x[35], .z = s->track.z[35], .y = s->track.y[35]};
+        const int count = rail_customers(s, w->x, w->z);
+        SEND(.what = DO_RAIL_LINK, .who = k);
+        check(!s->world.trade.rail_link[k], "school accepted a rail link");
+        w->size = BIG;
+        check(rail_customers(s, w->x, w->z) == count + 1, "school counted as freight");
+        w->linked = 0;
+        Cam *cam = &s->world.cam;
+        cam->mode = CAM_ABOVE;
+        cam->goal.at[0] = w->x; cam->goal.at[2] = w->z;
+        cam->goal.dist = 200; cam->goal.tilt = .8f; cam->now = cam->prev = cam->goal;
+        Face f = {.w = 1280, .h = 800, .x = -1, .y = -1};
+        p->open |= 1u << T_RAIL;
+        s->ui.tool = TOOL_BUILD; s->ui.drawer = LOGISTICS; s->ui.plan = PLAN_NONE;
+        show(f, 80, .1f);
+        const Word *button = said("Track");
+        check(button != NULL, "missing rail connection tool");
+        if (button) click(f, (button->x0 + button->x1)/2, (button->y0 + button->y1)/2);
+        show(f, 80, .1f);
+        check(s->ui.plan == PLAN_RAIL && (did.hot & HOT_PAINT), "track tool does not accept drags");
+        s->ui.tool = TOOL_NONE; s->ui.plan = PLAN_NONE;
+        // Compatibility with saves and replays that used automatic sidings.
+        SEND(.what = DO_RAIL_LINK, .who = k);
+        check(rail_serves(s, k) && s->world.trade.rail_link[k] == 36, "no direct rail service");
+        r->doing = TO_STATION; r->at = 42.99f; r->speed = 10;
+        w->coming = r->raw[k] = 3000;
+        rail_tick(s);
+        check(w->raw == 3000 && !w->coming && !r->raw[k], "missed fish delivery");
+        r->doing = TO_QUAY; r->at = 43.01f; w->cans = 2000;
+        rail_tick(s);
+        check(!w->cans && r->cans[k] == 2000, "missed cans pickup");
+        check(s->track.delivered[k] == p->tick && s->track.collected[k] == p->tick, "cargo animation did not start");
+        p->tick += TICK_HZ;
+        static Mesh cargo_mesh; live(s, &cargo_mesh, 0, 0);
+        int fish = 0, cans = 0;
+        for (uint32_t j = BUILT_0; j < BUILT_0 + s->nbuilt; j++) {
+            fish += s->what[j] == M_GOOD + G_FISH;
+            cans += s->what[j] == M_GOOD + G_CAN;
+        }
+        check(fish && cans, "siding cargo not drawn");
+        track_import(s); g->wake(s);
+        check(s->world.railway.count > 1 && rail_serves(s,k), "legacy line lost its fishery");
+
+    }
 }
 static void school(void) { // teachers cost money and nothing else, people learn, factories speed up, and then come the machines: not a kilo lost and not a cent from nowhere
     for (int sd = 1; sd <= 3; sd++) { go(LAND_ZANZIBAR, (uint32_t)sd); Play *p = &s->world.play; Trade *t = &s->world.trade; Food *f = &s->world.food; Pt q[8]; float road[8]; p->cash = 90000000; const int n = lay_schools(s, q, road); check(n > 1, "world %d: %d places for a school", sd, n); if (n < 2) return;
@@ -498,15 +545,19 @@ static void school(void) { // teachers cost money and nothing else, people learn
 static void market(void) { // your own price: what agrees goes at once, the rest waits, nothing sells twice and every cent is somebody's
     go(LAND_ZANZIBAR, 1); Play *p = &s->world.play; Trade *t = &s->world.trade; Market *m = &t->market; Row row[8]; p->cash = 90000000; RUN(200); static const uint8_t sold[] = {G_FISH, G_CAN, G_WHEAT, G_BREAD, G_CEMENT, G_STEEL, G_MACH, G_FUEL, G_ORE, G_COPPER, G_COTTON};
     for (int i = 0; i < MARKET_MANY; i++) { Row in[8], out[8]; const int g_ = sold[i], a = market_rows(s, g_, 1, in, 8), b = market_rows(s, g_, 0, out, 8); check(a > 2 && b > 2, "%d sellers and %d buyers of good %d", a, b, g_); if (a && b) check(out[0].price < in[0].price, "free money: buy good %d at %.0f, sell at %.0f", g_, (double)in[0].price, (double)out[0].price); for (int k = 1; k < a; k++) check(in[k].price >= in[k - 1].price, "sellers out of order"); for (int k = 1; k < b; k++) check(out[k].price <= out[k - 1].price, "buyers out of order"); }
-    int n = market_rows(s, G_STEEL, 1, row, 8); const float ask = row[0].price; int64_t cash = p->cash; SEND(.what = DO_BID, .who = G_STEEL | 16, .x = 3000, .z = ask); int ships = 0; for (int i = 0; i < CARGOES; i++) ships += t->cargo[i].on && t->cargo[i].good == G_STEEL; check(ships == 1 && !m->bid[0].on, "buying at the asked price does nothing (%d ships)", ships); check(llabs(cash - p->cash - (int64_t)(3000 * (double)ask)) < 5, "paid %lld for %.0f", (long long)(cash - p->cash), 3000 * (double)ask); check(market_rows(s, G_STEEL, 1, row, 8) == n && row[0].price > ask, "buying moves no price");
-    cash = p->cash; for (int i = 0; i < 4; i++) SEND(.what = DO_BID, .who = G_STEEL | 16, .x = 2000, .z = ask * .5f); check(m->bid[0].on && m->bid[0].kg == 8000 && !m->bid[1].on && p->cash == cash, "four clicks are no stack: %d kg", m->bid[0].kg); SEND(.what = DO_UNBID, .who = 0); check(!m->bid[0].on, "can't take an order back");
-    SEND(.what = DO_BID, .who = G_CAN, .x = 5000, .z = 1); check(m->bid[0].on && !m->bid[0].done, "sold cans you don't have"); p->cans = 2000; RUN(HOUR); check(m->bid[0].done == 2000, "sold %d of 2,000", m->bid[0].done); check(m->push[G_CAN] < 0, "selling moves no price"); cash = p->cash; const int64_t before = p->sold;
-    for (int i = 0; i < 4 * (int)DAY && m->bid[0].sent < 2000; i++) RUN(1); check(m->bid[0].sent == 2000 && p->sold - before > 2000 * 100, "the ship brings in nothing: %d kg, %lld", m->bid[0].sent, (long long)(p->sold - before)); (void)cash; SEND(.what = DO_UNBID, .who = 0); check(!m->bid[0].on, "a sold order stays"); p->cans = 3000; SEND(.what = DO_BID, .who = G_CAN, .x = 3000, .z = 5000); RUN(DAY); check(p->cans >= 3000, "the ship took what waits for your price");
+    for (int i = 0; i < 30; i++) SEND(.what = DO_BID, .who = G_FISH | 16, .x = 240000, .z = 1.f + (float)i);
+    check(s->world.nbid == 30 && s->world.bid[29].kg == 240000, "large market orders were capped");
+    for (int i = 0; i < 30; i++) SEND(.what = DO_UNBID, .who = (uint32_t)i);
+    int n = market_rows(s, G_STEEL, 1, row, 8); const float ask = row[0].price; int64_t cash = p->cash; SEND(.what = DO_BID, .who = G_STEEL | 16, .x = 3000, .z = ask); int ships = 0; for (int i = 0; i < CARGOES; i++) ships += t->cargo[i].on && t->cargo[i].good == G_STEEL; check(ships == 1 && !s->world.bid[0].on, "buying at the asked price does nothing (%d ships)", ships); check(llabs(cash - p->cash - (int64_t)(3000 * (double)ask)) < 5, "paid %lld for %.0f", (long long)(cash - p->cash), 3000 * (double)ask); check(market_rows(s, G_STEEL, 1, row, 8) == n && row[0].price > ask, "buying moves no price");
+    cash = p->cash; for (int i = 0; i < 4; i++) SEND(.what = DO_BID, .who = G_STEEL | 16, .x = 2000, .z = ask * .5f); check(s->world.bid[0].on && s->world.bid[0].kg == 8000 && !s->world.bid[1].on && p->cash == cash, "four clicks are no stack: %d kg", s->world.bid[0].kg); SEND(.what = DO_UNBID, .who = 0); check(!s->world.bid[0].on, "can't take an order back");
+    SEND(.what = DO_BID, .who = G_CAN, .x = 5000, .z = 1); check(s->world.bid[0].on && !s->world.bid[0].done, "sold cans you don't have"); p->cans = 2000; RUN(HOUR); check(s->world.bid[0].done == 2000, "sold %d of 2,000", s->world.bid[0].done); check(m->push[G_CAN] < 0, "selling moves no price"); cash = p->cash; const int64_t before = p->sold;
+    for (int i = 0; i < 4 * (int)DAY && s->world.bid[0].sent < 2000; i++) RUN(1); check(s->world.bid[0].sent == 2000 && p->sold - before > 2000 * 100, "the ship brings in nothing: %d kg, %lld", s->world.bid[0].sent, (long long)(p->sold - before)); (void)cash; SEND(.what = DO_UNBID, .who = 0); check(!s->world.bid[0].on, "a sold order stays"); p->cans = 3000; SEND(.what = DO_BID, .who = G_CAN, .x = 3000, .z = 5000); RUN(DAY); check(p->cans >= 3000, "the ship took what waits for your price");
     static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); Face f = {.w = 1280, .h = 800, .x = -99, .y = -99}; p->sold = SELL_AIM; s->ui.tool = TOOL_ORDERS; s->ui.page = 1; s->ui.goods = G_CAN; show(f, 80, .1f); tidy(&f, "market"); check(has("Cannedfish") && has("Yourorders") && said("Setmyown"), "the market page is empty"); const Word *w = said("Setmyown"); if (w) click(f, (w->x0 + w->x1) / 2, (w->y0 + w->y1) / 2); show(f, 40, .1f); tidy(&f, "own price"); check(said("Buyerspay") && said("Sellersask") && said("Bestprice"), "no list of prices when you set your own");
     // one page: all orders first, what you have along the top, and a click on a good shows only that one
     { t->stock[G_WHEAT] = 0; for (int i = 0; i < OFFERS; i++) if (t->offer[i].good == G_WHEAT) t->offer[i].on = 0; s->ui.page = 0; s->ui.own = 0; show(f, 40, .1f); tidy(&f, "sell"); check(said("Buy&sell") && said("Allorders") && said("Cannedfish") && has("Yourorders") && !said("Setmyown"), "the page does not start with the orders and what you have"); const Word *v = said("Wheat"); check(v != NULL, "no wheat along the top"); if (v) click(f, (v->x0 + v->x1) / 2, (v->y0 + v->y1) / 2); show(f, 40, .1f); check(s->ui.page == 1 && s->ui.goods == G_WHEAT && said("Showme") && !like("Sellfor$"), "a click on wheat you don't have does not say how to get it"); tidy(&f, "no wheat"); v = said("Showme"); if (v) click(f, (v->x0 + v->x1) / 2, (v->y0 + v->y1) / 2); check(s->ui.plan == PLAN_FARM, "no place for the farm"); s->ui.tool = TOOL_ORDERS; s->ui.plan = 0; s->ui.goods = G_CAN; s->ui.page = 1; p->cans = 3000; show(f, 40, .1f); }
     for (int i = 0; i < 3; i++) { w = like("Sellfor$"); if (!w) { check(0, "no big button"); break; } click(f, (w->x0 + w->x1) / 2, (w->y0 + w->y1) / 2); check(s->ui.tool == TOOL_ORDERS && did.order.what == DO_BID, "click %d on the big button orders nothing, or closes the page", i + 1); show(f, 2, .1f); }
-    w = said("Buy"); if (w) click(f, (w->x0 + w->x1) / 2, (w->y0 + w->y1) / 2); show(f, 20, .1f); tidy(&f, "buying"); check(like("Buyfor$") != NULL, "you can't buy"); printf("steel $%.2f a kilo, page stays open\n", (double)ask / 100);
+    w = said("Buy"); if (w) click(f, (w->x0 + w->x1) / 2, (w->y0 + w->y1) / 2); show(f, 20, .1f); tidy(&f, "buying"); check(like("Buyfor$") != NULL, "you can't buy"); check(has("Whatbuyerspay"), "the price line doesn't say whose price it is");
+    for (int i = 0; i < 30; i++) SEND(.what = DO_UNBID, .who = (uint32_t)i); { Row r; check(market_rows(s, G_COPPER, 1, &r, 1) == 1, "nobody sells copper"); SEND(.what = DO_BID, .who = G_COPPER | 16, .x = 2000, .z = r.price * .5f); } s->ui.chips = 0; show(f, 40, .1f); tidy(&f, "a stuck order"); check(has("Sellerswant"), "an order waits and doesn't say why"); printf("steel $%.2f a kilo, page stays open\n", (double)ask / 100);
 }
 static void levels_up(void) { // a building goes up a level for money, and makes more
     go(LAND_ZANZIBAR, 1); Play *p = &s->world.play; Trade *t = &s->world.trade; Pt q[8]; float road[8]; p->cash = 90000000; const int n = lay_schools(s, q, road); if (n < 1) { check(0, "no place"); return; } SEND(.what = DO_SCHOOL, .x = q[0].x, .z = q[0].z); check(p->works[0].on && play_level(s, 0) == 1, "a new building is at level %d", play_level(s, 0)); RUN(DAY * 2); p->cash = 90000000;
@@ -692,6 +743,62 @@ static void draw_hand(void) { // the same with the mouse
     { s->ui.tool = TOOL_BUILD; s->ui.plan = PLAN_ROAD; s->ui.works = WORKS; const Yard *q = y; LOOK(q->x - q->ox * 10 + q->ax * 90, q->z - q->oz * 10 + q->az * 90, 560); show(f, 20, .1f); const int64_t c0 = p->cash; f.held = 1; for (int i = 0; i < 17; i++) { AIM(q->x - q->ox * (90 - 9 * (float)i) + q->ax * 90, q->z - q->oz * (90 - 9 * (float)i) + q->az * 90); show(f, 2, .02f); } check(has("Waterintheway") && has("Redcan"), "no word about the water"); tidy(&f, "into the sea"); f.held = 0; f.drop = 1; show(f, 1, .02f); check(did.order.what != DO_DRAW, "it builds into the sea"); f.drop = 0; f.x = f.y = -1; show(f, 3, .1f); check(has("Waterintheway"), "letting go of a red road says nothing"); check(p->cash == c0, "it took money"); s->ui.tool = TOOL_NONE; s->ui.plan = PLAN_NONE; show(f, 3, .1f); }
     // Click it, take it away.
     f.x = f.y = -1; { const Road *r = &p->road[0]; const int i = r->n / 2; LOOK(r->x[i], r->z[i], 160); show(f, 80, .1f); AIM(r->x[i], r->z[i]); click(f, f.x, f.y); f.x = f.y = -1; show(f, 20, .1f); const Word *w = like("Removeit"); check(w != NULL, "a click on the road does not offer to remove it"); if (!w) return; tidy(&f, "road card"); const int64_t had = p->cash; click(f, (w->x0 + w->x1) / 2, (w->y0 + w->y1) / 2); Input in = {.order = did.order}; g->tick(s, &in); check(!p->nroad && p->cash > had && !p->works[0].linked, "the button does not remove it"); check(s->remade, "the host does not hear that the island is new"); show(f, 20, .1f); check(has("Roadremoved"), "no word about it"); tidy(&f, "road gone"); }
+    // Draw the same path as a railway, with no road or station.
+    LOOK((h.x[0]+h.x[h.n-1])/2,(h.z[0]+h.z[h.n-1])/2, hyp(h.x[0]-h.x[h.n-1],h.z[0]-h.z[h.n-1])*1.5f+150);
+    s->ui.tool = TOOL_BUILD; s->ui.drawer = LOGISTICS; s->ui.plan = PLAN_RAIL;
+    p->speed = 0; p->works[0].rise = 0;
+    const int64_t money = p->cash;
+    show(f,30,.1f);
+    f.held = 1;
+    for (int i = 0; i < h.n; i++) { AIM(h.x[i],h.z[i]); show(f,2,.02f); }
+    check(!s->ui.way_why && s->ui.way.n > 1, "track preview rejected: %d",s->ui.way_why);
+    f.held = 0; f.drop = 1; show(f,1,.02f); f.drop = 0;
+    for (int i = 0; i < 60; i++) { Input in = {.order=did.order}; g->tick(s,&in); show(f,1,.02f); }
+    Railway *net = &s->world.railway;
+    check(net->count == 1 && rail_serves(s,0) && !p->nroad, "drag did not link gate to port: %u sections, ends %d %d",net->count,net->line[0].works,net->line[0].joined);
+    if (!net->count) return;
+    check(money-p->cash == net->paid[0] && net->paid[0] > 0, "track charge");
+    p->raw = play_keeps(s)+30000; p->works[0].cans = 24000;
+    const int32_t before_raw = p->works[0].raw, before_cans = p->cans;
+    for (int i = 0; i < 100; i++) rail_tick(s);
+    check(p->works[0].raw == before_raw && s->world.trade.rail.raw[0] > 0, "train skipped the journey");
+    g->wake(s);
+    for (int i = 0; i < 20000 && !s->world.trade.rail.trips; i++) rail_tick(s);
+    check(p->works[0].raw > before_raw && p->cans == before_cans+24000, "train did not deliver both ways");
+    { // A second factory joins halfway. The trains share the rest of the track and never touch.
+        const Road *a_ = &net->line[0]; const int m = a_->n/2; Works *w = &p->works[1]; *w = p->works[0]; w->raw = w->cans = w->coming = 0;
+        const float dx = a_->x[m+1]-a_->x[m-1], dz = a_->z[m+1]-a_->z[m-1], l = hyp(dx,dz); w->x = a_->x[m]-dz/l*170; w->z = a_->z[m]+dx/l*170; w->turn = atan2f(-dx,-dz)+1.5708f;
+        Road *b = &net->line[1]; memset(b,0,sizeof *b); float gx, gz; lay_gate(w,0,&gx,&gz); const int k_ = (int)(hyp(gx-a_->x[m],gz-a_->z[m])/3.5f)+1; b->n = k_+1; b->works = 1; b->joined = FREE_END;
+        for (int i = 0; i <= k_; i++) b->x[i] = gx+(a_->x[m]-gx)*(float)i/(float)k_, b->z[i] = gz+(a_->z[m]-gz)*(float)i/(float)k_;
+        net->count = 2; track_routes(s); p->works[1].linked = 1; memset(net->train,0,sizeof net->train); // both start at the port, on top of each other
+        check(rail_serves(s,1) && s->rails.share[0][1] > 0 && s->rails.share[1][0] > 0, "the second track does not join");
+        const uint32_t clock = p->tick; int went[2] = {0}, last[2] = {0}, waits = 0; float nearest = 1e9f;
+        for (int i = 0; i < DAY*6; i++) {
+            p->tick++; if (i % 600 == 0) p->raw += 20000, p->works[0].cans += 9000, p->works[1].cans += 9000, p->works[0].raw = p->works[1].raw = 0;
+            rail_tick(s); float d[CARS], x[2][CARS], z[2][CARS]; int see[2][CARS];
+            for (int k = 0; k < 2; k++) { rail_cars(s,k,0,d); for (int c = 0; c < CARS; c++) see[k][c] = rail_spot(s,k,d[c],&x[k][c],&z[k][c]); went[k] += last[k] && !net->train[k].at; last[k] = net->train[k].at > 0; waits += net->train[k].returning > 1; }
+            for (int c = 0; c < CARS*CARS; c++) if (see[0][c/CARS] && see[1][c%CARS]) nearest = fminf(nearest,hyp(x[0][c/CARS]-x[1][c%CARS],z[0][c/CARS]-z[1][c%CARS]));
+        }
+        printf("two trains: %d and %d trips in 6 days, never nearer than %.1f m\n",went[0],went[1],nearest);
+        check(nearest > 4.5f, "two trains drive through each other: %.1f m",nearest); check(went[0] > 3 && went[1] > 3 && waits, "trains block each other: %d and %d trips",went[0],went[1]);
+        p->tick = clock; net->count = 1; memset(&net->line[1],0,sizeof(Road)); memset(w,0,sizeof *w); memset(&net->train[1],0,sizeof net->train[1]); s->world.trade.rail.raw[1] = s->world.trade.rail.cans[1] = 0; track_routes(s);
+    }
+    s->ui.tool = TOOL_BUILD; s->ui.plan = PLAN_RAIL; s->ui.drawer = LOGISTICS;
+    const Road *line = net->line;
+    const int mid = line->n/2;
+    LOOK(line->x[mid],line->z[mid],160); show(f,30,.1f);
+    AIM(line->x[mid],line->z[mid]); click(f,f.x,f.y); show(f,10,.1f);
+    const Word *remove = like("Removetrack");
+    check(remove != NULL,"no track removal button");
+    const Word *keep = said("Keep"); check(keep != NULL, "can't change your mind");
+    if (keep) { const Word at = *keep; click(f,(at.x0+at.x1)/2,(at.y0+at.y1)/2); show(f,10,.1f); check(!s->ui.remove_track && net->count == 1, "keep does nothing"); AIM(line->x[mid],line->z[mid]); click(f,f.x,f.y); show(f,10,.1f); remove = like("Removetrack"); check(remove != NULL,"it doesn't ask again"); }
+    if (remove) click(f,(remove->x0+remove->x1)/2,(remove->y0+remove->y1)/2);
+    Rail *cargo = &s->world.trade.rail; Works *owner = &p->works[0]; // cut under a loaded train
+    cargo->raw[0] = 700; cargo->cans[0] = 900; owner->coming = 700; owner->raw = 0; const int32_t made = owner->cans;
+    Input cut = {.order=did.order}; g->tick(s,&cut);
+    check(!cargo->raw[0] && !cargo->cans[0] && !owner->coming && owner->raw + owner->cans >= made + 1500, "cargo is lost with the track");
+    check(!net->count && p->cash == money && !p->works[0].linked, "track refund or disconnect failed");
+
 }
 static void inventory(void) { // everything the country has, on one page
     static uint8_t picture[LETH][LETW]; g->letters(&type, picture[0]); go(LAND_ZANZIBAR, 1); Play *p = &s->world.play; RUN(60); double at[PLACES], n = goods_have(s, G_FISH, at), sum = 0; for (int i = 0; i < PLACES; i++) sum += at[i]; check(n > 0 && fabs(n - sum) < 1, "the places hold %.0f of %.0f fish", sum, n);
@@ -725,7 +832,7 @@ static void touch(void) { // a click anywhere on a building opens its box, from 
         const float c = cosf(w->turn), n = sinf(w->turn); for (int i = 0; i < 9; i++) { const float lx = (float)(i % 3 - 1) * 17, lz = (float)(i / 3 - 1) * 13; View3 v; float at[2]; g->view(s, 1, 0, 0, &v); if (!cam_point(&v, w->x + lx * c - lz * n, w->y + 1, w->z + lx * n + lz * c, at)) continue; const float x = 640 + at[0] * 400, y = 400 - at[1] * 400; if (x < 200 || x > 820 || y < 100 || y > 600) continue;
             s->ui.look = 0; s->ui.tool = TOOL_NONE; show(f, 20, .1f); f.x = x; f.y = y; show(f, 1, .02f); if (did.hot & (HOT_HAND | HOT_COVER | HOT_SIGN)) continue; check(did.hot & HOT_POINT, "the pointer does not say that a building can be clicked"); tried++; click(f, x, y); opened += s->ui.look > 0; f.x = f.y = -99; show(f, 30, .1f); if (i == 4 && !far && s->ui.look == (uint32_t)e + 1) check(has("Upgradetolevel") || has("Makeitbigger") || has("needsschools") || has("short") || has("Beingbuilt") || nwords > 20, "its box is empty"); } }
     // The notice about what holds you back: it names the building, says why, takes you there, and goes when that is solved.
-    { int e = 0; while (e < WORKS && !(p->works[e].on && p->works[e].linked && p->works[e].size <= BIG)) e++; if (e < WORKS) { Flow *w = &s->world.flow; w->n = FLOWS; for (int i = 0; i < FLOWS; i++) for (int q = 0; q < WORKS; q++) w->made[i][q] = q == e ? 100 : -1; p->raw = 0; p->works[e].short_of = 1; p->works[e].rise = 0; s->ui.tool = TOOL_NONE; s->ui.look = 0; Face f = {.w = 1280, .h = 800, .x = -99, .y = -99}; show(f, 80, .1f); const Word *n = NULL; for (int i = 0; i < nwords; i++) if (strstr(words[i].text, "isonly")) n = &words[i]; check(n != NULL && has("Youmissabout"), "no notice about the slow fishery");
+    { int e = 0; while (e < WORKS && !(p->works[e].on && p->works[e].linked && p->works[e].size <= BIG)) e++; if (e < WORKS) { Flow *w = &s->world.flow; w->n = FLOWS; for (int i = 0; i < FLOWS; i++) for (int q = 0; q < WORKS; q++) w->made[i][q] = q == e ? 100 : -1; p->raw = 0; p->works[e].short_of = 1; p->works[e].rise = 0; p->works[e].raw = 500; /* a little fish just came: it is still slow */ s->ui.tool = TOOL_NONE; s->ui.look = 0; Face f = {.w = 1280, .h = 800, .x = -99, .y = -99}; show(f, 80, .1f); const Word *n = NULL; for (int i = 0; i < nwords; i++) if (strstr(words[i].text, "isonly")) n = &words[i]; check(n != NULL && has("Youmissabout"), "no notice about the slow fishery");
         if (n) { click(f, (n->x0 + n->x1) / 2, (n->y0 + n->y1) / 2); check(s->ui.look == (uint32_t)e + 1 && did.go[2] > 0, "a click on the notice does not go there"); } s->ui.look = 0; for (int i = 0; i < FLOWS; i++) w->made[i][e] = 1e7f; show(f, 80, .1f); check(!has("isonly"), "the notice stays when all is well"); } }
     check(seen >= 1 && tried > 12 && opened == tried, "%d buildings, %d clicks on them opened %d boxes", seen, tried, opened); printf("%d buildings, %d clicks, %d opened\n", seen, tried, opened);
 }

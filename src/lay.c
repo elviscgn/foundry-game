@@ -67,6 +67,10 @@ static int fits(const State *s, float x, float z, float turn, float hx, float hz
     const Block me = {x, z, hx, hz, cosf(turn), sinf(turn), 0}; for (int i = 0; i < s->nblocks; i++) { const Block *b = &s->blocks[i]; if (hyp(b->x - x, b->z - z) > 32 + hyp(b->hw, b->hd)) continue; for (int e = 0; e < 9; e++) { float px, pz; local(atan2f(b->s, b->c), b->x, b->z, (float)(e % 3 - 1) * b->hw, (float)(e / 3 - 1) * b->hd, &px, &pz); if (within(&me, px, pz, 1)) return SITE_TAKEN; local(turn, x, z, (float)(e % 3 - 1) * hx, (float)(e / 3 - 1) * hz, &px, &pz); if (within(b, px, pz, 1)) return SITE_TAKEN; } }
     for (int k = 0; k < WORKS; k++) if (s->world.play.works[k].on) { const Lot l = works_lot(&s->world.play.works[k]); const Block b = lot_block(&l, 0); if (meets(&me, &b)) return SITE_TAKEN; }
     FREE_PLOTS(&s->world.play) { const Block b = {zx, zz, YARD_X, YARD_Z, cosf(zt), sinf(zt), 0}; if (meets(&me, &b)) return SITE_TAKEN; }
+    for (uint32_t j = 0; j < s->world.railway.count; j++) {
+        const Road *r = &s->world.railway.line[j];
+        for (int i = 0; i < r->n; i++) if (within(&me, r->x[i], r->z[i], 2)) return SITE_TAKEN;
+    }
     if (s->world.trade.rail.on) { const Lot l = rail_lot(&s->world.trade.rail); const Block b = lot_block(&l, 1); if (meets(&me, &b)) return SITE_TAKEN; for (int i = 0; i < s->track.n; i++) if (within(&me, s->track.x[i], s->track.z[i], 3)) return SITE_TAKEN; }
     for (int i = 0; i < s->nblocks; i++) if (hyp(s->blocks[i].x - x, s->blocks[i].z - z) < 14) return SITE_TAKEN;
     const int a = (int)((x + WORLD / 2) / (PATCH * CELL)), b = (int)((z + WORLD / 2) / (PATCH * CELL)); if (a < 1 || b < 1 || a >= NPATCH - 1 || b >= NPATCH - 1 || s->opened[b][a]) return SITE_TAKEN;
@@ -245,6 +249,7 @@ void lay_road(State *s, int n) {
     roads_paint(s, (int)(z0 - 24 + WORLD / 2), (int)(z1 + 24 + WORLD / 2));
 }
 
+#include "tracks.h"
 #include "draw.h"
 
 // ---- the round trip of the lorries ----
@@ -329,10 +334,42 @@ void lay_crane(State *s) { const Yard *y = &s->town.port; const float turn = ata
 void lay_zone(State *s, int road) { // the plots along a street that was just laid
     const Play *p = &s->world.play; for (int k = 0; k < ZONES; k++) if (p->zone[k].on && p->zone[k].road == road) { const Way *a = &s->town.way[s->town.nway - 1]; for (int i = 0; i < 2 * p->zone[k].rows; i++) { Lot l = {.hx = YARD_X, .hz = YARD_Z}; if (!zone_plot(&p->zone[k], i, &l.x, &l.z, &l.turn)) continue; float gx, gz, f, best = 1e9f; local(l.turn, l.x, l.z, 0, YARD_Z, &gx, &gz); for (int e = 0; e < a->n - 1; e++) { const float d = to_piece(a->x, a->z, e, gx, gz, &f); if (d < best) best = d, l.y = mixf(a->y[e], a->y[e + 1], f); } lay_yard(s, &l); } }
 }
+// Route longer branches through open ground. The final approach is kept
+// perpendicular to the edge of the yard so the wagon enters through its gate.
+void lay_branch(State *s, int k) {
+    Track *t = &s->track;
+    Road *path = &t->branch[k];
+    path->n = 0;
+    const int i = s->world.trade.rail_link[k] - 1;
+    if (i < 0 || i >= t->n) return;
+    const Works *w = &s->world.play.works[k];
+    const float dx = t->x[i]-w->x, dz = t->z[i]-w->z;
+    if (hyp(dx, dz) < 55) return;
+    const float c = cosf(w->turn), sn = sinf(w->turn);
+    const float x = dx*c + dz*sn, z = dz*c - dx*sn;
+    const int side = fabsf(x) >= fabsf(z) ? (x > 0 ? 1 : -1) : 0;
+    Order o = {.who = WORKS, .u = t->x[i], .v = t->z[i]};
+    local(w->turn, w->x, w->z, side ? 32.f*side : x < 0 ? -9 : 9, side ? 6 : z < 0 ? -28 : 28, &o.x, &o.z);
+    const Lot yard = rail_lot(&s->world.trade.rail);
+    float m;
+    if (find_way(s, &o, NULL, &yard, path, &m) != SITE_OK || path->n < 3) { path->n = 0; return; }
+    for (int q = 0; q < 8; q++) {
+        float ax = path->x[0], az = path->z[0];
+        for (int j = 1; j+1 < path->n; j++) {
+            const float bx = path->x[j], bz = path->z[j];
+            path->x[j] = .5f*bx + .25f*(ax+path->x[j+1]);
+            path->z[j] = .5f*bz + .25f*(az+path->z[j+1]);
+            ax = bx; az = bz;
+        }
+    }
+}
+
 static void gates(State *s);
 void lay_loops(State *s) {
     for (int k = 0; k < WORKS; k++) { Works *w = &s->world.play.works[k]; Loop *o = &s->loop[k]; memset(o, 0, sizeof *o); w->linked = w->on && w->size == SCHOOL; if (!w->on || w->linked || !search(s, w)) continue; // to school you walk
         w->linked = (uint8_t)lay_round(s, w, o); }
+    for (int k = 0; k < WORKS; k++) if (s->world.trade.rail_link[k] && s->world.trade.rail_link[k] <= s->track.n && s->world.play.works[k].on) { s->world.play.works[k].linked = 1; lay_branch(s, k); }
+    track_routes(s);
     gates(s);
 }
 void lay_wake(State *s) { // after loading: everything again, in the order it was built
@@ -375,15 +412,18 @@ static int clear_way(const State *s, const float *x, const float *z, int from, i
 }
 int lay_track(const State *s, float x, float z, float turn, Rail *out, float *metres) { // from the empty half of the quay to a station here, into whichever end is nearer
     static const float LANE[6] = {34, 26, 44, 51, -34, -46}; static Road r; static float px[ROADP * 2], pz[ROADP * 2], qx[ROADP * 2], qz[ROADP * 2]; const Yard *y = &s->town.port; const Lot lot = {x, z, turn, 0, STATION_X, STATION_Z}; int why = SITE_TAKEN; *metres = 1e9f; out->n = 0; if (y->half <= 0) return SITE_FAR;
-    float lane = 0; for (int l = 0; l < 6 && lane == 0; l++) { int n = 0; for (float b = 33; b <= y->deep + 10; b += 4) quay_at(s, LANE[l], b, &px[n], &pz[n]), n++; if (clear_way(s, px, pz, 0, n, 2.4f)) lane = LANE[l]; } if (lane == 0) return SITE_TAKEN;
-    for (int way = 0; way < 6; way++) { static const float RUN[3] = {42, 26, 14}; const int e = way & 1 ? 1 : -1; const float run = RUN[way / 2]; if (way > 1 && !(way & 1) && out->n) break; int n = 0; for (float b = 33; b <= y->deep + run - 6; b += 4) quay_at(s, lane, b, &px[n], &pz[n]), n++; const int first = n; float ex, ez; local(turn, x, z, (float)e * (STATION_X + run), RAIL_Z, &ex, &ez); float m; const Order o = {.what = DO_ROAD, .who = WORKS, .x = ex, .z = ez, .u = px[n - 1], .v = pz[n - 1]};
-        const int w = find_way(s, &o, NULL, &lot, &r, &m); if (w != SITE_OK) { if (out->n == 0) why = w; continue; } if (hyp(r.x[r.n - 1] - ex, r.z[r.n - 1] - ez) > 9) continue;
-        for (int i = 1; i < r.n - 1; i++) px[n] = r.x[i], pz[n++] = r.z[i]; const int last = n; for (float a = STATION_X + run; a >= -STATION_X + 2; a -= 4) local(turn, x, z, (float)e * a, RAIL_Z, &px[n], &pz[n]), n++; if (n > ROADP) { why = SITE_FAR; continue; }
-        // The rounder the better, as long as it stays clear of everything.
-        const int slack = (int)(run / 4) - 2; if (first - slack < 4 || !clear_way(s, px, pz, 4, first, 2.1f)) continue; for (int rounds = 640; rounds >= 10; rounds /= 2) { memcpy(qx, px, sizeof px); memcpy(qz, pz, sizeof pz); for (int q = 0; q < rounds; q++) { float ox = qx[first - slack - 1], oz = qz[first - slack - 1]; for (int i = first - slack; i < last + slack; i++) { const float tx = qx[i], tz = qz[i]; qx[i] = .5f * tx + .25f * (ox + qx[i + 1]); qz[i] = .5f * tz + .25f * (oz + qz[i + 1]); ox = tx; oz = tz; } }
-            float bend = 0; m = 0; for (int i = 1; i < n; i++) { m += hyp(qx[i] - qx[i - 1], qz[i] - qz[i - 1]); if (i + 1 < n) { const float a = qx[i] - qx[i - 1], b = qz[i] - qz[i - 1], c = qx[i + 1] - qx[i], d = qz[i + 1] - qz[i]; bend = fmaxf(bend, fabsf(atan2f(a * d - b * c, a * c + b * d)) / fmaxf(hyp(c, d), 1)); } }
-            if (bend > .055f || !clear_way(s, qx, qz, first - slack, last + slack, 2.1f)) continue; if (m < 2 * TRAIN_LONG + 30 || m > 2 * TRACKP - 8) { why = SITE_FAR; break; }
-            if (m < *metres) { *metres = m; why = SITE_OK; out->n = (uint32_t)n; memcpy(out->px, qx, (size_t)n * sizeof *qx); memcpy(out->pz, qz, (size_t)n * sizeof *qz); } break; } }
+    // A clear quay can still lead into a dead end beyond the docks.
+    for (int l = 0; l < 6 && !out->n; l++) {
+        const float lane = LANE[l]; int n = 0; for (float b = 33; b <= y->deep + 10; b += 4) quay_at(s, LANE[l], b, &px[n], &pz[n]), n++; if (!clear_way(s, px, pz, 0, n, 2.4f)) continue;
+        for (int way = 0; way < 6; way++) { static const float RUN[3] = {42, 26, 14}; const int e = way & 1 ? 1 : -1; const float run = RUN[way / 2]; if (way > 1 && !(way & 1) && out->n) break; int n = 0; for (float b = 33; b <= y->deep + run - 6; b += 4) quay_at(s, lane, b, &px[n], &pz[n]), n++; const int first = n; float ex, ez; local(turn, x, z, (float)e * (STATION_X + run), RAIL_Z, &ex, &ez); float m; const Order o = {.what = DO_ROAD, .who = WORKS, .x = ex, .z = ez, .u = px[n - 1], .v = pz[n - 1]};
+            const int w = find_way(s, &o, NULL, &lot, &r, &m); if (w != SITE_OK) { if (out->n == 0) why = w; continue; } if (hyp(r.x[r.n - 1] - ex, r.z[r.n - 1] - ez) > 9) continue;
+            for (int i = 1; i < r.n - 1; i++) px[n] = r.x[i], pz[n++] = r.z[i]; const int last = n; for (float a = STATION_X + run; a >= -STATION_X + 2; a -= 4) local(turn, x, z, (float)e * a, RAIL_Z, &px[n], &pz[n]), n++; if (n > ROADP) { why = SITE_FAR; continue; }
+            // The rounder the better, as long as it stays clear of everything.
+            const int slack = (int)(run / 4) - 2; if (first - slack < 4 || !clear_way(s, px, pz, 4, first, 2.1f)) continue; for (int rounds = 640; rounds >= 10; rounds /= 2) { memcpy(qx, px, sizeof px); memcpy(qz, pz, sizeof pz); for (int q = 0; q < rounds; q++) { float ox = qx[first - slack - 1], oz = qz[first - slack - 1]; for (int i = first - slack; i < last + slack; i++) { const float tx = qx[i], tz = qz[i]; qx[i] = .5f * tx + .25f * (ox + qx[i + 1]); qz[i] = .5f * tz + .25f * (oz + qz[i + 1]); ox = tx; oz = tz; } }
+                float bend = 0; m = 0; for (int i = 1; i < n; i++) { m += hyp(qx[i] - qx[i - 1], qz[i] - qz[i - 1]); if (i + 1 < n) { const float a = qx[i] - qx[i - 1], b = qz[i] - qz[i - 1], c = qx[i + 1] - qx[i], d = qz[i + 1] - qz[i]; bend = fmaxf(bend, fabsf(atan2f(a * d - b * c, a * c + b * d)) / fmaxf(hyp(c, d), 1)); } }
+                if (bend > .055f || !clear_way(s, qx, qz, first - slack, last + slack, 2.1f)) continue; if (m < 2 * TRAIN_LONG + 30 || m > 2 * TRACKP - 8) { why = SITE_FAR; break; }
+                if (m < *metres) { *metres = m; why = SITE_OK; out->n = (uint32_t)n; memcpy(out->px, qx, (size_t)n * sizeof *qx); memcpy(out->pz, qz, (size_t)n * sizeof *qz); } break; } }
+    }
     out->x = x; out->z = z; out->turn = turn; return out->n ? SITE_OK : why;
 }
 int lay_schools(const State *s, Pt spot[8], float road[8]) { // room for a school as close to the middle of town as it gets
@@ -391,8 +431,9 @@ int lay_schools(const State *s, Pt spot[8], float road[8]) { // room for a schoo
         int k = n < 8 ? n++ : 7; while (k > 0 && len[k - 1] > m) { len[k] = len[k - 1]; spot[k] = spot[k - 1]; k--; } len[k] = m; spot[k] = (Pt){x, z}; } } for (int k = 0; k < n; k++) road[k] = 0; return n;
 }
 int lay_stations(const State *s, Pt *spot, float *metres, int most) { // the best places for the station: close to as many buildings as it can be
-    const Play *p = &s->world.play; const Yard *y = &s->town.port; enum { TRY = 10 }; Pt at[TRY]; float worth[TRY]; int n = 0, got = 0; static Rail r; if (s->world.trade.rail.on) return 0;
-    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || !w->linked || w->size == SCHOOL) continue; for (int j = -4; j <= 4; j++) for (int i = -4; i <= 4; i++) { float x, z, turn; local(w->turn, w->x, w->z, (float)i * 28, (float)j * 21, &x, &z); const float off = hyp(x - y->x, z - y->z); if (off < 150) continue; float v = -off * .0022f; for (int q = 0; q < WORKS; q++) { const Works *o = &p->works[q]; const float d = hyp(o->x - x, o->z - z); if (o->on && o->linked && d < RAIL_NEAR - 4) v += 1 - d / RAIL_NEAR * .25f; }
+    const Play *p = &s->world.play; const Yard *y = &s->town.port; enum { TRY = 24 }; Pt at[TRY]; float worth[TRY]; int n = 0, got = 0; static Rail r; if (s->world.trade.rail.on) return 0;
+    // Cover the full service radius. Keep distant single factories eligible.
+    for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (!w->on || !w->linked || w->size == SCHOOL) continue; for (int j = -7; j <= 7; j++) for (int i = -6; i <= 6; i++) { float x, z, turn; local(w->turn, w->x, w->z, (float)i * 28, (float)j * 21, &x, &z); const float off = hyp(x - y->x, z - y->z); if (off < 150) continue; float v = -off * .0005f; for (int q = 0; q < WORKS; q++) { const Works *o = &p->works[q]; const float d = hyp(o->x - x, o->z - z); if (o->on && o->linked && o->size != SCHOOL && d < RAIL_NEAR - 4) v += 1 - d / RAIL_NEAR * .25f; }
         if (v <= 0 || (n == TRY && v <= worth[TRY - 1]) || lay_station(s, x, z, &turn) != SITE_OK) continue; int near = -1; for (int q = 0; q < n && near < 0; q++) if (hyp(at[q].x - x, at[q].z - z) < 45) near = q; if (near >= 0) { if (worth[near] >= v) continue; for (int q = near; q < n - 1; q++) at[q] = at[q + 1], worth[q] = worth[q + 1]; n--; }
         int q = n < TRY ? n++ : TRY - 1; while (q > 0 && worth[q - 1] < v) at[q] = at[q - 1], worth[q] = worth[q - 1], q--; at[q] = (Pt){x, z}; worth[q] = v; } }
     for (int i = 0; i < n && got < most; i++) { float turn, m; if (lay_station(s, at[i].x, at[i].z, &turn) == SITE_OK && lay_track(s, at[i].x, at[i].z, turn, &r, &m) == SITE_OK) spot[got] = at[i], metres[got++] = m; } return got;
