@@ -9,7 +9,7 @@
 
 // ---- input ----
 enum { K_FWD = 1, K_BACK = 2, K_LEFT = 4, K_RIGHT = 8, K_RUN = 16, K_JUMP = 32, K_DOWN = 64, K_ADMIN = 128, K_DIG = 256, K_GRAB = 512, K_TURNL = 1024, K_TURNR = 2048, K_SWAP = 4096, K_GLOBE = 8192, K_SLIDE = 1 << 14, K_NORTH = 1 << 15, K_SHOW = 1 << 16 }; // K_GRAB: pressed and held, on the land. K_SLIDE: and it should come along instead of turning
-#define PRESS_SLIP .014f // a press that moves less than this is a click, not a drag
+#define PRESS_SLIP .042f // a press that moves less than this is a click, not a drag. 17 pixels in a window 800 high: a finger slips that far when it pushes a touchpad down
 // yaw, pitch, zoom: change this tick. cx, cy: the cursor, 0 in the middle, cy 1 at the top, cx scaled to match.
 // go: fly to x, z and look from this far away, 0 for no.
 typedef struct { uint32_t keys; float yaw, pitch, zoom, cx, cy, go[3]; Order order; float slide[2]; } Input; // slide: two fingers on the touchpad, how far the land should move over the screen (half its height is 1), right and up
@@ -279,7 +279,7 @@ int material_at(const State *, int x, int y, int z);
 void player_place(State *, float x, float z, float yaw, float pitch);
 void cam_ready(State *);
 int cam_tick(State *, const Input *, uint32_t hit);
-int cam_pick(const State *, float cx, float cy, float hit[3]);
+int cam_pick(const State *, float cx, float cy, float hit[3]); int lay_touch(const State *, const float eye[3], const float dir[3]); // which building a ray meets
 void cam_view(State *, float alpha, float look_x, float look_y, View3 *);
 int cam_point(const View3 *, float x, float y, float z, float at[2]); // where a place appears on the screen, like Input.cx and cy. 0: behind you
 float cam_farthest(const State *);

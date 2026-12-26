@@ -299,6 +299,11 @@ static int cmpf(const void *a, const void *b) { float x = *(float *)a, y = *(flo
 static int still(void) { return face.front || st->ui.tool >= TOOL_MENU; } // the start screen or the Esc menu: time stops
 static int above(void) { return st->world.cam.mode == CAM_ABOVE; }
 
+static int click_point(const View3 *v, float x, float y, float z, float at[2]) { // the inverse of ray()
+    float t = tanf(v->fov / 2), sy = sinf(v->yaw), cz = cosf(v->yaw), sp = sinf(v->pitch), cp = cosf(v->pitch), dx = x - v->eye[0], dy = y - v->eye[1], dz = z - v->eye[2], f = dx * sy * cp + dy * sp - dz * cz * cp;
+    if (f < 1) return 0;
+    at[0] = (dx * cz + dz * sy) / (f * t); at[1] = (-dx * sy * sp + dy * cp + dz * cz * sp) / (f * t); return 1;
+}
 @implementation View
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)wantsUpdateLayer { return YES; }
@@ -412,7 +417,7 @@ static id awake; // keeps macOS from slowing down the hidden test
     #define EXPECT(ok, what) do { int o_ = (ok); printf("%s %s\n", o_ ? "ok  " : "FAIL", what); failed += !o_; } while (0)
     #define DUG (st->world.dug[0] + st->world.dug[1] + st->world.dug[2] + st->world.dug[3] + st->world.dug[4])
     if (!step_at) step_at = t + 4; if (t < step_at) return; step_at = t + .9; tool_x = W / 2 + 54 * k; tool_y = H - 45 * k; // Islands right of Go home, the small buttons at the right
-    if (step == 11 && st->world.play.made && part < 17) { // the country: your first round, with real clicks
+    if (step == 11 && st->world.play.made && part < 20) { // the country: your first round, with real clicks
         const Play *p = &st->world.play; const Power *o = &st->world.trade.power; const float tray = H - 250 * k; const int hand = (did.hot & HOT_HAND) != 0;
         #define GOAL do { [self click:W - 215 * k y:184 * k]; step_at = t + 2.2; tries = 0; } while (0)
         #define SEEK(ready, done, what, x_, y_, wide_, high_) do { if (done) { EXPECT(1, what); step_at = t + .3; break; } if (tries >= 160) { EXPECT(0, what); step = 99; break; } if (tries && (ready)) { [self click:x y:y]; step_at = t + .9; tries += 8; part--; break; } \
@@ -435,6 +440,9 @@ static id awake; // keeps macOS from slowing down the hidden test
             case 14: if (p->sold > 0) { EXPECT(1, "the first cans sell by themselves"); tries = 0; break; } if (tries++ > 120) { EXPECT(0, "the first cans sell by themselves"); step = 99; break; } part--; step_at = t + .5; break;
             case 15: if (u->tool == TOOL_ORDERS) { EXPECT(1, "orders come by themselves when you do nothing"); tries = 0; [self press:53]; break; } if (tries++ > 60) { EXPECT(0, "orders come by themselves when you do nothing"); step = 99; break; } part--; step_at = t + .5; break;
             case 16: EXPECT(u->tool == TOOL_NONE, "Esc closes them"); if (p->speed != 1) [self press:3]; break;
+            case 17: fly_to[0] = p->works[0].x; fly_to[1] = p->works[0].z; fly_to[2] = 150; step_at = t + 3; break;
+            case 18: { View3 v; float at[2]; game->view(st, 1, 0, 0, &v); click_point(&v, p->works[0].x + 9, p->works[0].y + 2, p->works[0].z + 6, at); x = W / 2 + at[0] * H / 2; y = H / 2 - at[1] * H / 2; [self mouse:NSEventTypeMouseMoved x:x y:y]; [self mouse:NSEventTypeLeftMouseDown x:x y:y]; [self mouse:NSEventTypeLeftMouseDragged x:x + 7 * k y:y + 7 * k]; [self mouse:NSEventTypeLeftMouseUp x:x + 7 * k y:y + 7 * k]; break; }
+            case 19: EXPECT(u->look == 1, "a press on the factory opens its box, also with a finger that slips"); [self press:53]; break;
         }
         return;
     }

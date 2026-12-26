@@ -23,7 +23,18 @@ static void local(float turn, float x, float z, float lx, float lz, float *px, f
 
 typedef struct { float x, z, turn, y, hx, hz; } Lot; // the level ground of one building
 static Lot works_lot(const Works *w) { return (Lot){w->x, w->z, w->turn, w->y, YARD_X, YARD_Z}; }
+static Lot plant_lot(const Plant *);
 static Block lot_block(const Lot *l, float more) { return (Block){l->x, l->z, l->hx + more, l->hz + more, cosf(l->turn), sinf(l->turn), 0}; }
+// What a press on the picture touches: the whole yard of a building with everything on it, not a spot in its middle. 1 on: buildings, then power plants, then the port. 0: none
+static float pierces(const float eye[3], const float dir[3], float x, float y, float z, float c, float s, float hx, float hz, float tall) { // how far along the ray a turned box is, or -1
+    const float dx = eye[0] - x, dz = eye[2] - z, o[3] = {dx * c + dz * s, eye[1] - y, -dx * s + dz * c}, d[3] = {dir[0] * c + dir[2] * s, dir[1], -dir[0] * s + dir[2] * c}, lo[3] = {-hx, -1, -hz}, hi[3] = {hx, tall, hz}; float in = 0, out = 1e9f;
+    for (int a = 0; a < 3; a++) { if (fabsf(d[a]) < 1e-6f) { if (o[a] < lo[a] || o[a] > hi[a]) return -1; continue; } const float p = (lo[a] - o[a]) / d[a], q = (hi[a] - o[a]) / d[a]; in = fmaxf(in, fminf(p, q)); out = fminf(out, fmaxf(p, q)); } return in <= out ? in : -1;
+}
+int lay_touch(const State *s, const float eye[3], const float dir[3]) {
+    const Play *p = &s->world.play; int hit = 0; float near = 1e9f;
+    for (int i = 0; i < WORKS + PLANTS; i++) { if (i < WORKS ? !p->works[i].on : !s->world.trade.power.plant[i - WORKS].on) continue; const Lot l = i < WORKS ? works_lot(&p->works[i]) : plant_lot(&s->world.trade.power.plant[i - WORKS]); const float t = pierces(eye, dir, l.x, l.y, l.z, cosf(l.turn), sinf(l.turn), l.hx + 2, l.hz + 2, i < WORKS ? 13 : 7); if (t >= 0 && t < near) near = t, hit = i + 1; }
+    const Yard *y = &s->town.port; const float t = pierces(eye, dir, y->x - y->ox * y->deep / 2, y->y, y->z - y->oz * y->deep / 2, y->ax, y->az, y->half, y->deep / 2, 9); if (t >= 0 && t < near) hit = WORKS + PLANTS + 1; return hit;
+}
 static int meets(const Block *a, const Block *b) { // two rectangles that lie on each other
     const float dx = b->x - a->x, dz = b->z - a->z, c = fabsf(a->c * b->c + a->s * b->s), n = fabsf(a->c * b->s - a->s * b->c);
     return fabsf(dx * a->c + dz * a->s) < a->hw + b->hw * c + b->hd * n && fabsf(-dx * a->s + dz * a->c) < a->hd + b->hw * n + b->hd * c && fabsf(dx * b->c + dz * b->s) < b->hw + a->hw * c + a->hd * n && fabsf(-dx * b->s + dz * b->c) < b->hd + a->hw * n + a->hd * c;
