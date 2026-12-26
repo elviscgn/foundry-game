@@ -9,7 +9,7 @@
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
 enum { PAPER = 0x0a2233, INSET = 0x2b5468, RULE = 0x5f8297, TEXT = 0xffffff, FAINT = 0xdce8ee, GO = 0xd63e1c, GAIN = 0x8bebb4, LOSS = 0xffb19c, PICK = 0xf0563a, SHADOW = 0x051a30, RED_INK = 0xd63e1c }; // the whole colour scheme: white words straight on the world, red for what you can do
 enum { LEFT, MIDDLE, RIGHT };
-enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_TOWN = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_NORTH = 286, W_RANK = 290, W_BOOKS = 640, W_ORDER = 384, W_PANEL = 720, W_MARKET = 740 }; // who uses which number in Ui.warm
+enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_TOWN = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_NORTH = 286, W_RANK = 290, W_GOODS = 698, W_BOOKS = 640, W_ORDER = 384, W_PANEL = 720, W_MARKET = 740 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
 typedef struct { State *s; Ui *u; const Type *t; const Face *f; const View3 *v; Quad *q; Did *d; float k, a, slow, taken[64][5]; int ntaken, plain, deep; uint32_t hole; Quad *glow; } Pen; // deep: this lies on the world, below the cards: where a card is, the mouse is not for it. hole: what shows through a white icon, 0 is navy. glow: the last letter. plain: write without any dark ground, on a button. k: size of everything, a: how solid, slow: seconds since the letters began to appear one by one, or below 0. taken: where labels can't go
 
@@ -74,7 +74,7 @@ __attribute__((unused)) static void card_to(Pen *p, int at, float y1) { // once 
 __attribute__((unused)) static int wrapped(Pen *p, int font, float size, float x, float y, float room, float step, uint32_t rgb, const char *what) { // on as many lines as it takes. Returns how many
     char l[160]; int n = 0; while (*what) { int end = 0, best = 0; for (int i = 0; i < 159; i++) { if (what[i] && what[i] != ' ') continue; memcpy(l, what, (size_t)i); l[i] = 0; end = i; if (!best || wide(p, font, size, l) <= room) best = i; else break; if (!what[i]) break; } (void)end; if (!best) break; memcpy(l, what, (size_t)best); l[best] = 0; say(p, font, size, x, y + (float)n * step * p->k, LEFT, rgb, 1, "%s", l); n++; what += best; while (*what == ' ') what++; } return n;
 }
-enum { W_TABS = 832 }; // which numbers in Ui.warm: five for the tabs of the world pages
+enum { W_TABS = 832, W_ROAD = 840 }; // which numbers in Ui.warm: five for the tabs of the world pages
 __attribute__((unused)) static const char *const WORLD_TABS[] = {"Ranking", "Trade", "The Earth"};
 __attribute__((unused)) static void pill(Pen *p, float x0, float y0, float x1, float y1, float r) { // a small card that is only read: the mouse goes through it
     const float k = p->k, b = 16 * k; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b + 5 * k, x1 + b, y1 + b + 5 * k, SHADOW, .60f); q->p = r * k; q->q = b;

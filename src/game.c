@@ -52,6 +52,7 @@ static void wake(State *s) {
     if (s->world.kind >= LANDS) s->world.kind = 0;
     world_make(s); play_ready(s); abroad_wake(s); dig_wake(s); cam_ready(s); globe_ready(s);
 }
+void game_wake(State *s) { wake(s); s->remade = 1; }
 static void start(State *s, uint32_t kind, uint32_t seed) {
     float known[KNOWS]; memcpy(known, s->ui.known, sizeof known); memset(s, 0, offsetof(State, version)); memcpy(s->ui.known, known, sizeof known); s->world.kind = kind % LANDS; s->world.seed = seed; s->world.food.village = 1; wake(s);
     const Site *t = &s->site; player_place(s, t->harbour[0] + t->inland[0] * 40, t->harbour[1] + t->inland[1] * 40, atan2f(t->inland[0], -t->inland[1]), -.05f); s->world.cam = (Cam){0}; cam_ready(s); // you start above
@@ -158,7 +159,7 @@ static void tick(State *s, const Input *in) {
     uint32_t hit = in->keys & ~p->held; p->held = in->keys; p->tick++;
     const Input still = {0}; const int away = globe_tick(s, in, hit); // out at the globe, nobody walks and the island's camera waits
     if (cam_tick(s, away ? &still : in, away ? 0 : hit)) walk(s, away ? &still : in, away ? 0 : hit); else memcpy(p->prev, p->pos, sizeof p->pos);
-    play_tick(s, &in->order); abroad_tick(s, &in->order);
+    if (in->order.what == DO_UNROAD) play_unroad(s, in->order.who); play_tick(s, &in->order); abroad_tick(s, &in->order);
     for (int i = 0; i < 48; i++) { Chip *c = &s->chips[i]; if (!c->life) continue; c->life--; c->v[1] -= 14 * dt; for (int a = 0; a < 3; a++) c->p[a] += c->v[a] * dt; if (solid_at(s, c->p[0], c->p[1], c->p[2]) > 0) { c->v[0] *= .5f; c->v[2] *= .5f; c->v[1] = fabsf(c->v[1]) * .3f; } }
 }
 

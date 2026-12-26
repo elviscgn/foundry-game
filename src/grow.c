@@ -11,11 +11,10 @@ static void count(State *s) { // how many houses and people there are, and what 
     Town *t = &s->town; const Food *f = &s->world.food; const uint32_t now = s->world.play.tick; t->stood = 0; for (int i = 0; i < t->nhome; i++) t->stood += t->home[i].is; t->homes = (f->village ? VILLAGE_PEOPLE : HOME_PEOPLE) + (f->grown > 1 ? f->grown - 1 : 0) * HOUSEHOLD + f->blocks * BLOCK_MORE; uint8_t tall[HOMES] = {0}; for (int i = 0; i < f->blocks && i < HOMES; i++) tall[f->order[i]] = 1;
     for (int i = 0, n = 0; i < t->nhome; i++) { Home *h = &t->home[i]; if (!h->is) continue; const float best = s->world.trade.power.best, after = (float)(t->stood - ++n) * (1 + best) + 45 * best, j = rnd(i, 7, 977); const uint8_t kind = tall[i] ? 4 : after > 170 + 120 * j && h->far < 190 ? 3 : after > 50 + 90 * j ? 2 : 1; if (kind != h->kind) { h->was = h->kind; h->kind = kind; if (h->was) h->born = now; } }
 }
-static void reroute(State *s) { // new pieces of street can be a shorter way: the trucks go on from where they are
-    Play *p = &s->world.play; float port[WORKS], len[WORKS]; for (int k = 0; k < WORKS; k++) port[k] = s->loop[k].port, len[k] = s->loop[k].len; lay_loops(s);
-    for (int i = 0; i < LORRIES; i++) { Lorry *l = &p->lorry[i]; const int k = l->works; const Loop *o = &s->loop[k]; if (!l->on || !o->n || port[k] < 1 || (o->port == port[k] && o->len == len[k])) continue; if (l->doing == TO_PORT) l->at *= o->port / port[k]; else if (l->doing == AT_PORT) l->at = o->port; else if (l->doing == TO_WORKS) l->at = o->port + (l->at - port[k]) * (o->len - o->port) / fmaxf(len[k] - port[k], 1); }
-    lay_lamps(s);
+void grow_follow(State *s, const float port[WORKS], const float len[WORKS]) { // the ways changed: the trucks go on from where they are
+    Play *p = &s->world.play; for (int i = 0; i < LORRIES; i++) { Lorry *l = &p->lorry[i]; const int k = l->works; const Loop *o = &s->loop[k]; if (!l->on || !o->n || port[k] < 1 || (o->port == port[k] && o->len == len[k])) continue; if (l->doing == TO_PORT) l->at *= o->port / port[k]; else if (l->doing == AT_PORT) l->at = o->port; else if (l->doing == TO_WORKS) l->at = o->port + (l->at - port[k]) * (o->len - o->port) / fmaxf(len[k] - port[k], 1); }
 }
+static void reroute(State *s) { float port[WORKS], len[WORKS]; for (int k = 0; k < WORKS; k++) port[k] = s->loop[k].port, len[k] = s->loop[k].len; lay_loops(s); grow_follow(s, port, len); lay_lamps(s); } // new pieces of street can be a shorter way
 static int again; // how many of the houses stand again while a game loads
 void grow_again(State *s, int built) { // the houses that went up before you built the next thing. In the same order as then, so the ground comes out the same
     Town *t = &s->town; const Food *f = &s->world.food; if (!f->grown) return; const int all = logged(f), first = all - (f->grown - 1);

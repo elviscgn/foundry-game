@@ -1,8 +1,8 @@
-// What is always there: how your country does, the day and the treasury, and five buttons for everything else. Pages open between them.
+// What is always there: how your country does, the day and the treasury, and six buttons for everything else. Pages open between them.
 #include "flags.h"
 #include "countries.h"
 #include "home.h"
-enum { B_BUILD, B_MARKET, B_MOVE, B_TOWN, B_WORLD, BUTTONS };
+enum { B_BUILD, B_HAVE, B_MARKET, B_MOVE, B_TOWN, B_WORLD, BUTTONS };
 enum { W_BAR = 800 }; // which numbers in Ui.warm: two for each button, then the rest
 _Static_assert(W_BAR + 26 <= sizeof ((Ui *)0)->warm / sizeof(float), "too few numbers for the bar");
 static void order(Pen *p, uint32_t what, uint32_t who) { p->d->order = (Order){what, who, 0, 0, 0, 0}; }
@@ -37,10 +37,10 @@ static void corner(Pen *p, int paid) { // the few that are not about the country
 void bar(void *pen, float in) {
     Pen *p = pen; const State *s = p->s; Ui *u = p->u; if (in < .01f) return; const float was = p->a; p->a = in; p->plain = 0; const Play *c = &s->world.play; const int yours = c->made, paid = !yours || c->sold > 0; int deal; const int next = yours ? desk_serves(deals_aim(s, &deal)) : -1;
     if (!yours) { static const char *const NAME[] = {"Islands", "Earth"}; const int hit = dock(p, (int[]){I_WORLDS, I_EARTH}, NAME, (int[]){u->tool == TOOL_WORLDS, 0}, (int[]){0, 0}, (int[]){1, 1}, 2); if (hit == 0) u->tool = u->tool == TOOL_WORLDS ? TOOL_NONE : TOOL_WORLDS; if (hit == 1) p->d->globe = 1; corner(p, 1); p->plain = 0; p->a = was; return; }
-    country(p); purse(p); const uint32_t shows = c->open | play_opens(s), fresh = c->fresh; int is[BUTTONS] = {1, paid || deals_open(s), desk_has(shows, LOGISTICS), 1, 1}, on[BUTTONS] = {0}, dot[BUTTONS] = {0}; const int build = u->tool == TOOL_BUILD, d = (int)u->drawer;
-    on[B_BUILD] = build && (d == INDUSTRY || d == ENERGY); on[B_MOVE] = build && d == LOGISTICS; on[B_TOWN] = build && d == YOUR_TOWN; on[B_MARKET] = u->tool == TOOL_ORDERS; on[B_WORLD] = u->tool == TOOL_RANK || u->tool == TOOL_TRADE;
+    country(p); purse(p); const uint32_t shows = c->open | play_opens(s), fresh = c->fresh; int is[BUTTONS] = {1, 1, paid || deals_open(s), desk_has(shows, LOGISTICS), 1, 1}, on[BUTTONS] = {0}, dot[BUTTONS] = {0}; const int build = u->tool == TOOL_BUILD, d = (int)u->drawer;
+    on[B_BUILD] = build && (d == INDUSTRY || d == ENERGY); on[B_MOVE] = build && d == LOGISTICS; on[B_TOWN] = build && d == YOUR_TOWN; on[B_MARKET] = u->tool == TOOL_ORDERS; on[B_HAVE] = u->tool == TOOL_GOODS; on[B_WORLD] = u->tool == TOOL_RANK || u->tool == TOOL_TRADE;
     dot[B_BUILD] = next == INDUSTRY || next == ENERGY ? 2 : desk_has(fresh, INDUSTRY) || desk_has(fresh, ENERGY); dot[B_MOVE] = next == LOGISTICS ? 2 : desk_has(fresh, LOGISTICS); dot[B_TOWN] = next == YOUR_TOWN ? 2 : desk_has(fresh, YOUR_TOWN); dot[B_MARKET] = deals_call(s) ? 2 : 0; // red: what you need next lies in there. Blue: something new
-    const int hit = dock(p, (int[]){I_BUILD, I_TRADE, I_LORRY, I_PEOPLE, I_EARTH}, (const char *const[]){"Build", "Sell", "Transport", "People", "World"}, on, dot, is, BUTTONS);
-    if (hit >= 0) { u->plan = PLAN_NONE; if (on[hit]) u->tool = TOOL_NONE; else if (hit == B_MARKET) { orders_open(u, -1); } else if (hit == B_WORLD) u->tool = TOOL_RANK; else u->tool = TOOL_BUILD, u->rest = 0, u->cards = 0, u->drawer = hit == B_MOVE ? LOGISTICS : hit == B_TOWN ? YOUR_TOWN : next == ENERGY ? ENERGY : INDUSTRY; }
+    const int hit = dock(p, (int[]){I_BUILD, I_STORE, I_TRADE, I_LORRY, I_PEOPLE, I_EARTH}, (const char *const[]){"Build", "Inventory", "Sell", "Transport", "People", "World"}, on, dot, is, BUTTONS);
+    if (hit >= 0) { u->plan = PLAN_NONE; if (on[hit]) u->tool = TOOL_NONE; else if (hit == B_MARKET) { orders_open(u, -1); } else if (hit == B_HAVE) u->tool = TOOL_GOODS; else if (hit == B_WORLD) u->tool = TOOL_RANK; else u->tool = TOOL_BUILD, u->rest = 0, u->cards = 0, u->drawer = hit == B_MOVE ? LOGISTICS : hit == B_TOWN ? YOUR_TOWN : next == ENERGY ? ENERGY : INDUSTRY; }
     corner(p, paid); p->plain = 0; p->a = was;
 }

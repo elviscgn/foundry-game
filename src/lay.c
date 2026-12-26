@@ -222,15 +222,19 @@ static void level(State *s, Way *a, const uint8_t *pin, int rounds, int road) { 
     for (int q = s->nblocks - 1; q >= 0; q--) { const Block b = s->blocks[q]; int hit = 0; for (int e = 0; e < c && !hit; e++) hit = within(&b, a->x[e], a->z[e], hw); if (hit) clear_house(s, q); }
     clear_plants(s, x0, z0, x1, z1, off_road, a, 1.2f); settle(s, x0, z0, x1, z1);
 }
+static void junctions(State *s, int me);
 void lay_road(State *s, int n) {
     const Road *r = &s->world.play.road[n]; Town *t = &s->town; if (t->nway >= WAYS) return; Way *a = &t->way[t->nway]; memset(a, 0, sizeof *a); a->hw = HW; a->kind = ROAD; const int c = a->n = r->n < WAYP ? r->n : WAYP; float x0 = 1e9f, z0 = 1e9f, x1 = -1e9f, z1 = -1e9f;
     for (int i = 0; i < c; i++) { a->x[i] = r->x[i]; a->z[i] = r->z[i]; x0 = fminf(x0, a->x[i]); x1 = fmaxf(x1, a->x[i]); z0 = fminf(z0, a->z[i]); z1 = fmaxf(z1, a->z[i]); a->y[i] = fmaxf(high(s, a->x[i], a->z[i]), 1.6f); } (void)x0; (void)x1;
     for (int e = 0; e < 2; e++) { const int i = e ? c - 1 : 0; const Near q = near_road(s, a->x[i], a->z[i], 1); if (q.way >= 0) a->y[i] = q.y; } // it starts and ends as high as the roads it meets, or the yard
     if (r->works < WORKS) { const Works *w = &s->world.play.works[r->works]; const Lot lot = works_lot(w); if (off_lot(&lot, a->x[0], a->z[0]) < 1) a->y[0] = a->y[1] = w->y; }
+    if (r->joined & ROAD_DRAWN) { for (int k = 0; k < WORKS; k++) if (s->world.play.works[k].on && c > 3) { const Works *w = &s->world.play.works[k]; const Lot lot = works_lot(w); if (off_lot(&lot, a->x[c - 1], a->z[c - 1]) < 1) a->y[c - 1] = a->y[c - 2] = w->y; } for (int i = 2; i < c - 2; i++) { const Near q = near_road(s, a->x[i], a->z[i], 0); if (q.way >= 0) a->y[i] = q.y; } } // level with what it crosses
     uint8_t pin[WAYP] = {0}; if (s->track.n) for (int i = 0; i < c; i++) { float h; if (off_track(s, a->x[i], a->z[i], &h) < HW + 1.5f) a->y[i] = h, pin[i] = 1; } // level with the rails where it crosses them
-    t->nway++; level(s, a, pin, 30, 1); for (int e = 0; e < 2; e++) if (t->ncross < 96 && (e ? r->joined : 0)) t->cross[t->ncross++] = (Cross){a->x[c - 1], a->z[c - 1], 5.6f};
+    t->nway++; level(s, a, pin, 30, 1); if (r->joined & ROAD_DRAWN) junctions(s, t->nway - 1); else for (int e = 0; e < 2; e++) if (t->ncross < 96 && (e ? r->joined : 0)) t->cross[t->ncross++] = (Cross){a->x[c - 1], a->z[c - 1], 5.6f};
     roads_paint(s, (int)(z0 - 24 + WORLD / 2), (int)(z1 + 24 + WORLD / 2));
 }
+
+#include "draw.h"
 
 // ---- the round trip of the lorries ----
 typedef struct { float x[LOOPP], z[LOOPP], y[LOOPP]; int n; } Line;
