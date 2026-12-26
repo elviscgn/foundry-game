@@ -46,7 +46,7 @@ static void rescale(Abroad *e) { // the graph of an older game, in the new dolla
 void abroad_wake(State *s) {
     Abroad *e = &s->world.earth; if (!s->world.play.made) return;
     if (e->n.made) rescale(e);
-    if (e->n.made) { recall(s); return; } memset(&s->world.kept, 0, sizeof s->world.kept); memset(e, 0, sizeof *e); e->n = world_start.n; e->scale = 2; Past *q = &e->past; q->every = 1; q->n = BEFORE; const float now = today(s);
+    if (e->n.made) { recall(s); return; } memset(&s->world.kept, 0, sizeof s->world.kept); { const uint8_t r = e->rounded; memset(e, 0, sizeof *e); e->rounded = r; } e->n = world_start.n; e->scale = 2; Past *q = &e->past; q->every = 1; q->n = BEFORE; const float now = today(s);
     for (int k = 0; k < BEFORE; k++) { q->day[k] = now + (float)(k - BEFORE); q->of[0][k] = q->day[k] < 0 ? play_gdp_first(s) : 0; for (int i = 1; i < NATIONS; i++) q->of[i][k] = world_start.was[i][k]; } // 0: nobody wrote it down
     recall(s); look(s); remember(s, now);
 }

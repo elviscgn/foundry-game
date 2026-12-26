@@ -351,6 +351,7 @@ static void obey(State *s, const Order *o) {
             net->paid[net->count] = (int64_t)(m*COST_TRACK);
             pay_road(p,net->paid[net->count]);
             net->line[net->count++] = made;
+            if (!fresh) s->world.earth.rounded = 1;
             if (fresh) game_wake(s); else lay_bed(s,(int)net->count-1), track_routes(s);
             return;
         }

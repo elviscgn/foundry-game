@@ -84,7 +84,9 @@ static float3 sway(float3 p, float s, float t) {
     float g = sin(t * 1.2 + p.x * 0.05 + p.z * 0.04) + 0.45 * sin(t * 2.7 + p.x * 0.31 + p.z * 0.23);
     return p + float3(0.17, -0.03, 0.10) * g * s;
 }
-static float3 place(const device Inst &k, float3 p) { return float3(k.p) + float3(p.x * k.c - p.z * k.s, p.y * k.h, p.x * k.s + p.z * k.c); }
+static float3 place(const device Inst &k, float3 p) { // rails bend and climb, and so do the cars on them: bit 30 of b, then 12 bits for each
+    if (k.b >> 30 == 1) { p.z += (float(k.b >> 12 & 4095) - 2048) / 16384 * p.x * p.x / 2; float3 q = float3(k.p) + float3(p.x * k.c - p.z * k.s, p.y * k.h, p.x * k.s + p.z * k.c); q.y += (float(k.b & 4095) - 2048) / 4096 * p.x * length(float2(k.c, k.s)); return q; }
+    return float3(k.p) + float3(p.x * k.c - p.z * k.s, p.y * k.h, p.x * k.s + p.z * k.c); }
 vertex V scene_v(uint id [[vertex_id]], uint n [[instance_id]], const device Vtx *v [[buffer(0)]], constant Frame &f [[buffer(1)]], const device uint *list [[buffer(3)]], const device Inst *inst [[buffer(5)]]) {
     Vtx i = v[id]; const device Inst &k = inst[list[n]]; ushort m = ushort(i.n.w); V o; o.uv = 0; o.style = 0; o.seed = 0; float3 q = float3(i.p), c = float3(uchar3(i.c[0], i.c[1], i.c[2])) / 255, N = float3(char3(packed_char3(i.n[0], i.n[1], i.n[2]))) / 127;
     if (CHART && k.b >> 31) q *= 1 - charted(float2(k.p[0], k.p[2]), f); // plants fold away so you can see the ground

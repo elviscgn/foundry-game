@@ -9,6 +9,9 @@ typedef struct { State *s; uint32_t at, end; } Out;
 static void show(Out *o, int model, float x, float y, float z, float turn, float wide, float tall, uint32_t a, uint32_t b) {
     if (o->at >= o->end) return; const uint32_t i = o->at++; o->s->what[i] = (uint16_t)model; o->s->inst[i] = (Inst){{x, y, z}, tall, cosf(turn) * wide, sinf(turn) * wide, a, b};
 }
+static uint32_t bent(float climb, float curve) { // for the shader: how much a piece climbs a metre, and how it bends
+    return 1u << 30 | (uint32_t)(clampf(roundf(curve * 16384), -2047, 2047) + 2048) << 12 | (uint32_t)(clampf(roundf(climb * 4096), -2047, 2047) + 2048);
+}
 static float ease(float t) { t = clampf(t, 0, 1); return t * t * (3 - 2 * t); }
 static float near_turn(float a, float b, float t) { float d = b - a; while (d > 3.14159265f) d -= 6.2831853f; while (d < -3.14159265f) d += 6.2831853f; return a + d * t; }
 static const uint32_t PAINT[BOATS] = {0x2f86b0, 0xe0553d, 0x3f9b6c, 0xe8a13a, 0x6a5aa8, 0x23938c}, BOXES[6] = {0xe0553d, 0x2f86b0, 0xe8a13a, 0x3f9b6c, 0xdfe3e2, 0x14406b};
@@ -164,8 +167,12 @@ static void drawn_track(const State *s, Out *o) {
             const float dx = line->x[i]-x, dz = line->z[i]-z, len = hypotf(dx,dz);
             if (len < .05f) continue;
             const float turn = atan2f(dz,dx), mx = x+.5f*dx, mz = z+.5f*dz;
-            const float y = ground_at(s,mx,mz)+.06f;
-            show(o,M_SECTION,mx,y,mz,turn,len/4,1,0,0);
+            const float y0 = ground_at(s,x,z), y1 = ground_at(s,line->x[i],line->z[i]), y = (y0+y1)/2+.06f+.002f*(float)j;
+            float curve = 0; int near = 0; // as the pieces before and after it lie, so they meet without a corner
+            for (int e = -1; e <= 1; e += 2) if (i-1+e >= 0 && i+e < line->n) { const float a = atan2f(line->z[i+e]-line->z[i+e-1],line->x[i+e]-line->x[i+e-1]); curve += (float)e*remainderf(a-turn,6.2831853f)/len; near++; }
+            if (near) curve /= (float)near;
+            const float scale = len/4, sag = curve*len*len/8; // the ends stay where they are
+            show(o,M_SECTION,mx+sinf(turn)*sag,y,mz-cosf(turn)*sag,turn,scale,1,0,bent((y1-y0)/len,curve*scale));
             if (s->rails.crossing[j*ROADP+i]) show(o,M_CROSSING,mx,y,mz,turn,1,1,0,0);
             if (marked) show(o,M_MARK,mx,y+.6f,mz,turn,1.4f,1,0xe0452e,0);
         }
@@ -177,7 +184,8 @@ static void drawn_track(const State *s, Out *o) {
             float x1,z1,x2,z2;
             rail_spot(s,k,d,&x1,&z1);
             if (!rail_spot(s,k,d+4,&x2,&z2)) break;
-            show(o,M_SECTION,(x1+x2)/2,ground_at(s,(x1+x2)/2,(z1+z2)/2)+.06f,(z1+z2)/2,atan2f(z2-z1,x2-x1),1,1,0,0);
+            const float y1 = ground_at(s,x1,z1), y2 = ground_at(s,x2,z2);
+            show(o,M_SECTION,(x1+x2)/2,(y1+y2)/2+.06f,(z1+z2)/2,atan2f(z2-z1,x2-x1),1,1,0,bent((y2-y1)/4,0));
         }
     }
     if (!edit) return;
@@ -211,8 +219,8 @@ static void freight(const State *s, Out *o, float more) {
             if (i) load -= WAGON;
             rail_spot(s,k,d[i]-2,&x1,&z1);
             if (!rail_spot(s,k,d[i]+2,&x2,&z2)) continue; // inside the factory
-            const float x = (x1+x2)/2, Z = (z1+z2)/2, y = ground_at(s,x,Z)+.06f, turn = atan2f(z2-z1,x2-x1);
-            show(o,i ? M_WAGON : M_ENGINE,x,y,Z,turn,1,1,PAINT[k%6],0);
+            const float x = (x1+x2)/2, Z = (z1+z2)/2, y1 = ground_at(s,x1,z1), y2 = ground_at(s,x2,z2), y = (y1+y2)/2+.06f, turn = atan2f(z2-z1,x2-x1);
+            show(o,i ? M_WAGON : M_ENGINE,x,y,Z,turn,1,1,PAINT[k%6],bent((y2-y1)/4,0));
             if (full) show(o,M_GOOD+good,x,y+1.8f,Z,turn,1,1,0,0);
         }
     }

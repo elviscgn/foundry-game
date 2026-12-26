@@ -250,8 +250,10 @@ void lay_road(State *s, int n) {
     roads_paint(s, (int)(z0 - 24 + WORLD / 2), (int)(z1 + 24 + WORLD / 2));
 }
 
+#include "curves.h"
 #include "tracks.h"
 #include "draw.h"
+#include "rounder.h"
 
 // ---- the round trip of the lorries ----
 typedef struct { float x[LOOPP], z[LOOPP], y[LOOPP]; int n; } Line;
@@ -379,7 +381,7 @@ void lay_wake(State *s) { // after loading: everything again, in the order it wa
     #define RAILS() do { if (!railed && done == line->after) { railed = 1; lay_rail(s, 0); grow_again(s, ++done); } } while (0) // in its turn as well
     RAILS(); for (uint32_t i = 0; i <= p->nlaid; i++) { for (int k = 0; k < PLANTS; k++) if (w->plant[k].on && (w->plant[k].after == i || (i == p->nlaid && w->plant[k].after > i))) { lay_plant(s, k, 0); grow_again(s, ++done); RAILS(); } if (i == p->nlaid) break;
         if (p->laid[i] == CRANE_LAID) { lay_crane(s); craned = 1; } else if (p->laid[i] < 100) lay_works(s, p->laid[i]); else lay_road(s, p->laid[i] - 100), lay_zone(s, p->laid[i] - 100); grow_again(s, ++done); RAILS(); } if (!railed) lay_rail(s, 0); grow_again(s, 1 << 20);
-    if (p->ship.crane && !craned) lay_crane(s); /* saved before cranes were in the list */ for (uint32_t j = 0; j < s->world.railway.count; j++) lay_bed(s, (int)j); lay_loops(s); lay_cables(s);
+    if (p->ship.crane && !craned) lay_crane(s); /* saved before cranes were in the list */ round_track(s); for (uint32_t j = 0; j < s->world.railway.count; j++) lay_bed(s, (int)j); lay_loops(s); lay_cables(s);
 }
 
 int lay_spots(const State *s, Pt spot[8], float road[8]) { // the places nearest to the harbour where a fish factory fits and a road reaches it, best first

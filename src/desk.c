@@ -150,10 +150,15 @@ static void put_down(Pen *p, float x, float z) { // and out of the way: a sign o
 static int rate(const State *s, int k, char out[96]) { // how much it makes. 0: nothing in the last days
     const int z = s->world.play.works[k].size, g = flow_makes(z); const float kg = flow_day(s, k); char a[24]; if (g < 0 || kg < ITEM) return 0; snprintf(out, 96, "%s %s a day", items(a, kg), g == G_CAN ? "cans" : GOOD_NAME[g]); return 1;
 }
+static const char *no_way(const State *s, int k, char out[96]) { // why nothing gets there: maybe track that stops just before its gate
+    float x, z, best = 80; const Railway *r = &s->world.railway; lay_gate(&s->world.play.works[k], 0, &x, &z);
+    for (uint32_t i = 0; i < r->count; i++) { const Road *l = &r->line[i]; if (l->n < 2) continue; if (l->works == FREE_END) best = fminf(best, hypotf(l->x[0] - x, l->z[0] - z)); if (l->joined == FREE_END) best = fminf(best, hypotf(l->x[l->n - 1] - x, l->z[l->n - 1] - z)); }
+    if (best < 80) snprintf(out, 96, "Your track ends %.0f m from its gate", fmax((double)best, 1)); else snprintf(out, 96, "No route to the port yet"); return out;
+}
 static float home_in(const State *s, int e); static const char *mill_waits(const State *s, int k, char out[96]);
 static void doing(const State *s, const Supply *g, int k, char out[96]) { // what a building is up to, in a few words
     const Works *w = &s->world.play.works[k]; const int32_t wheat = s->world.trade.stock[G_WHEAT]; const float has = g->share[k]; char a[24], b[24];
-    if (w->rise) snprintf(out, 96, "Being built"); else if (!w->linked) snprintf(out, 96, "No road to the harbour yet"); else if (w->short_of == 2) snprintf(out, 96, "On strike"); else if (w->short_of == 3) snprintf(out, 96, "Half speed: no money for wages");
+    if (w->rise) snprintf(out, 96, "Being built"); else if (!w->linked) no_way(s, k, out); else if (w->short_of == 2) snprintf(out, 96, "On strike"); else if (w->short_of == 3) snprintf(out, 96, "Half speed: no money for wages");
     else if (w->short_of == 6 && has > 0) snprintf(out, 96, "Slow: not enough workers. The town must grow");
     else if (w->size == SCHOOL) { const int n = play_has(&s->world.play, SCHOOL), full = play_seats(s, 0) >= 1; snprintf(out, 96, full ? "%.0f%% have been to school · there is room for all" : n > 1 ? "%.0f%% have been to school · your schools fit %.0f%%" : "%.0f%% have been to school · it fits %.0f%%", (double)s->world.food.skill * 100, (double)play_seats(s, 0) * 100); }
     else if (w->size == FORGE) { if (has <= 0) snprintf(out, 96, "Stands still: no power"); else if (w->short_of == 4) snprintf(out, 96, "Full: ships must take some first"); else if (!w->raw && !w->cans) snprintf(out, 96, s->world.trade.stock[G_COPPER] >= 1000 ? "Waiting for steel" : "Steel and copper are on their way"); else if (!rate(s, k, out)) snprintf(out, 96, "%s steel and copper · %s machines", weight(a, w->raw), weight(b, w->cans)); }
@@ -328,12 +333,13 @@ static void harbour(Pen *p) { // the port you clicked: what it can move, what ho
     card_to(p, at, y + 38 * k); p->a = was;
 }
 static const char *mill_waits(const State *s, int k, char out[96]) { // why a mill has nothing to melt, or when it will
+    if (rail_serves(s, k)) { if (s->world.trade.rail.raw[k]) return "Ore is on the train"; if (s->world.railway.count && s->world.railway.train[k].returning > 1) return "Its train waits for a free track"; if (s->world.trade.stock[G_ORE] >= ITEM && s->world.trade.stock[G_FUEL] >= ITEM) return "Ore waits at the port for the next train"; }
     const Trade *t = &s->world.trade; const float d = home_in(s, k); int sea = 0; for (int i = 0; i < CARGOES; i++) sea |= t->cargo[i].on && t->cargo[i].good == G_ORE; if (d >= 0) { snprintf(out, 96, "Ore is on the road, here in %.1f days", (double)fmaxf(d, .1f)); return out; }
     return t->stock[G_ORE] >= ITEM && t->stock[G_FUEL] < ITEM ? "The ore is here, but there is no fuel" : t->stock[G_ORE] >= ITEM ? "Ore waits at the port for your trucks" : sea ? (snprintf(out, 96, "Iron ore is still at sea"), out) : "Waits for iron ore and fuel";
 }
 static int boats_of(const Play *p) { int n = 0; for (int i = 0; i < BOATS; i++) n += p->boat[i].on; return n; }
 static int slow_by(const State *s, const Supply *g, int k, char out[96], int lately) { // what keeps it from making more. 0: nothing. lately: over the last days, whatever lies in the yard this minute
-    const Works *w = &s->world.play.works[k]; const float has = g->share[k]; const int z = w->size; const char *t = NULL; if (w->rise) t = "Being built"; else if (!w->linked) t = "No route to the port yet"; else if (w->short_of == 2) t = "Your workers are on strike"; else if (z == MILL && has > 0 && !w->raw) t = mill_waits(s, k, out); else if (w->short_of == 3) t = "Half speed: no money for wages"; else if (w->short_of == 6 && has > 0) t = "Not enough workers. The town must grow";
+    const Works *w = &s->world.play.works[k]; const float has = g->share[k]; const int z = w->size; const char *t = NULL; if (w->rise) t = "Being built"; else if (!w->linked) { no_way(s, k, out); return 1; } else if (w->short_of == 2) t = "Your workers are on strike"; else if (z == MILL && has > 0 && !w->raw) t = mill_waits(s, k, out); else if (w->short_of == 3) t = "Half speed: no money for wages"; else if (w->short_of == 6 && has > 0) t = "Not enough workers. The town must grow";
     else if (has <= 0) t = z == FARM ? "Works by hand. Power makes it three times as fast" : "Stands still: no power"; else if (has < .99f && has < flow_day(s, k) / fmaxf(flow_full(s, k), 1) + .2f) /* or something else holds it back much more */ { snprintf(out, 96, "Only %.0f%% of the power it needs", (double)has * 100); return 1; } else if (w->short_of == 4) t = z == FARM ? "The port is full of wheat" : rail_serves(s, k) ? "Full · waiting for rail pickup" : "Full: trucks and ships must take some";
     else if (!lately && z <= BIG && w->raw > 0) {
         if (has >= .99f) return 0;
@@ -341,7 +347,7 @@ static int slow_by(const State *s, const Supply *g, int k, char out[96], int lat
         return 1;
     } else if (!lately && z <= BIG && s->world.trade.rail.raw[k]) t = "Fish is on the train";
     else if (z <= BIG && rail_serves(s,k) && s->world.play.raw > 0) t = "Waiting for fish from the next train";
-    else if (flow_day(s, k) < .85f * flow_full(s, k) && s->world.flow.n > FLOWS / 2) t = z == FARM || z == KILN ? "It stood still for part of the time" : z <= BIG ? !rail_serves(s, k) && s->world.play.raw > 3 * LOAD ? "Fish waits at the port for your trucks" : (boats_of(&s->world.play) < BOATS ? "Not enough fish. Another boat helps" : "Not enough fish. Buy more in Buy & sell") : z == MILL ? mill_waits(s, k, out) : "Waits for steel and copper";
+    else if (flow_day(s, k) < .85f * flow_full(s, k) && s->world.flow.n > FLOWS / 2) t = z == FARM || z == KILN ? "It stood still for part of the time" : z <= BIG ? !rail_serves(s, k) && s->world.play.raw > 3 * LOAD ? "Fish waits at the port for your trucks" : (boats_of(&s->world.play) < BOATS ? "Not enough fish. Another boat helps" : "Not enough fish. Buy more in Buy & sell") : z == MILL ? mill_waits(s, k, out) : rail_serves(s, k) && s->world.trade.rail.raw[k] ? "Steel and copper are on the train" : rail_serves(s, k) && s->world.railway.count && s->world.railway.train[k].returning > 1 ? "Its train waits for a free track" : "Waits for steel and copper";
     if (!t) return 0; if (t != out) snprintf(out, 96, "%s", t); return t == out ? 2 : 1; // 2: it is on its way
 }
 static float line_item(Pen *p, float x, float y, const char *what, double cents, int out) { char m[32]; const float k = p->k; say(p, F_TEXT, 15, x, y, LEFT, FAINT, 1, "%s", what); say(p, F_BOLD, 15, x + 294 * k, y, RIGHT, out ? LOSS : TEXT, 1, "%s%s", out && cents >= 100 ? "-" : "", dollars(m, cents)); return y + 21 * k; }
