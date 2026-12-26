@@ -78,7 +78,7 @@ __attribute__((unused)) static int wrapped(Pen *p, int font, float size, float x
 enum { W_TABS = 832, W_ROAD = 840 }; // which numbers in Ui.warm: five for the tabs of the world pages
 __attribute__((unused)) static const char *const WORLD_TABS[] = {"Ranking", "Trade", "The Earth"};
 __attribute__((unused)) static const char *const OWN_TABS[] = {"Inventory", "Treasury"};
-enum { W_PURSE = 844 }; // 844 to 852
+enum { W_PURSE = 844, W_STUCK = 853 }; // the purse has 844 to 852
 __attribute__((unused)) static void pill(Pen *p, float x0, float y0, float x1, float y1, float r) { // a small card that is only read: the mouse goes through it
     const float k = p->k, b = 16 * k; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b + 5 * k, x1 + b, y1 + b + 5 * k, SHADOW, .60f); q->p = r * k; q->q = b;
 }

@@ -84,8 +84,10 @@ void live(State *s, Mesh *m, int slot, float ahead) {
         if (q->speed > 3) show(&o, M_WAKE, x - cosf(q->turn) * 5, .12f, z - sinf(q->turn) * 5, q->turn, fminf(q->speed, 21) * .75f, 1, 0, 0); if (q->doing == UNLOADING || q->doing == FISHING) gulls(&o, x, z, 8, 13, 5, t, (uint32_t)k + 40); }
     for (int k = 0; k < SHOALS; k++) { const Shoal *q = &p->shoal[k]; show(&o, M_BUOY, q->x, 0, q->z, 0, 1, 1, 0, 0); gulls(&o, q->x, q->z, 9, 26, 2 + (int)(7.f * (float)q->fish / (float)q->most), t, (uint32_t)k); }
 
+    static const uint32_t LOADS[GOODS] = {[G_WHEAT] = 0xe6c98a, [G_CEMENT] = 0xd9dbd8, [G_ORE] = 0xb5522f, [G_STEEL] = 0xb9c6cf, [G_MACH] = 0xf2a02c};
     for (int i = 0; i < LORRIES; i++) { const Lorry *l = &p->lorry[i]; const Loop *r = &s->loop[l->works]; const Works *w = &p->works[l->works]; if (!l->on || !w->on) continue; const uint32_t c = PAINT[(l->works + 1) % BOATS];
-        if (l->doing != AT_WORKS && r->n) { on_loop(r, l->at + l->speed * more, &x, &h, &z, &turn); show(&o, w->size >= MILL ? M_HAULER : M_LORRY, x, h + .06f, z, turn, 1, 1, c, c); continue; }
+        if (l->doing != AT_WORKS && r->n) { on_loop(r, l->at + l->speed * more, &x, &h, &z, &turn); show(&o, w->size >= MILL ? M_HAULER : M_LORRY, x, h + .06f, z, turn, 1, 1, c, c);
+            const int g = l->raw > 0 ? w->size == MILL ? G_ORE : w->size == FORGE ? G_STEEL : -1 : l->cans > 0 ? w->size == MILL ? G_STEEL : w->size == FORGE ? G_MACH : w->size == KILN ? G_CEMENT : w->size == FARM ? G_WHEAT : -1 : -1; if (g >= 0) show(&o, M_BOX, x - cosf(turn) * 1.3f, h + 2.35f, z - sinf(turn) * 1.3f, turn, .42f, .42f, LOADS[g], 0); /* a full truck looks full, in the colour of what it brings */ continue; }
         int slot_ = 0; for (int q = 0; q < i; q++) slot_ += p->lorry[q].on && p->lorry[q].works == l->works; const float side = slot_ & 1 ? -1 : 1, f = ease(l->spare / 240.f), px = side * (13 + 3.6f * (float)(slot_ / 2)), lx = mixf(0, px, f), lz = mixf(4, 9.5f, f * f), a = f * 1.5708f * (side > 0 ? 1 : -1) + (side > 0 ? 0 : 0), c1 = cosf(w->turn), s1 = sinf(w->turn);
         show(&o, w->size >= MILL ? M_HAULER : M_LORRY, w->x + lx * c1 - lz * s1, w->y + .06f, w->z + lx * s1 + lz * c1, w->turn + a, 1, 1, c, c); }
 
