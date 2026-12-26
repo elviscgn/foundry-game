@@ -16,7 +16,10 @@ int deals_foe(const State *s, int who) { const Nations *n = &s->world.earth.n; f
 int deals_hunts(const State *s, int who) { return who && s->world.earth.n.grudge[who][0]; }
 int64_t deals_thanks(const State *s, int who) { return (int64_t)s->world.earth.n.grudge[0][who] * 1000000 / THANKS; } // cents, if they win
 static int cans_here(const Play *p) { for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG && p->works[k].linked) return 1; return 0; }
-static int raided(State *s) { int by = 0; for (int i = 1; i < NATIONS; i++) by |= deals_hunts(s, i); return by && roll(s, HUNTED) == 0; }
+static int chased(const State *s) { int by = 0; for (int i = 1; i < NATIONS; i++) by |= deals_hunts(s, i); return by; }
+static int raided(State *s) { return chased(s) && roll(s, HUNTED) == 0; }
+static double peril(const State *s) { return chased(s) ? (double)HUNTED / (HUNTED - 1) : 1; } // what buys by itself counts the ships that never come: a kilo that arrives costs that much more
+static int64_t a_ship(const State *s, int64_t most) { const int64_t part = s->world.play.cash / 10; return chased(s) && most > part ? part : most; } // and while you are hunted it never puts more than a tenth of your money on one ship
 int deals_train(const State *s) { const Play *p = &s->world.play; int n = 0; for (int k = 0; k < WORKS; k++) n += p->works[k].on && p->works[k].linked && p->works[k].size != SCHOOL && hyp(p->works[k].x - s->town.port.x, p->works[k].z - s->town.port.z) > 220; return n >= 4; } // is a railway worth it? Next to the port there is neither room nor need for one
 int deals_most(const Trade *t) { (void)t; return DEALS; }
 int deals_running(const Trade *t) { int n = 0; for (int i = 0; i < DEALS; i++) n += t->deal[i].on; return n; }
@@ -180,20 +183,26 @@ static void fish_up(State *s) { // what your fisheries need and your boats don't
     }
     if (!big || p->strike) return;
     double boats = 0;
-    for (int i = 0; i < BOATS; i++) if (p->boat[i].on) boats += BOAT_A_DAY;
+    for (int i = 0; i < BOATS; i++) if (p->boat[i].on) boats += BOAT_A_DAY * play_times(s, FLEET);
     for (int i = 0; i < CARGOES; i++) if (t->cargo[i].on && t->cargo[i].good == G_FISH) have += t->cargo[i].kg;
     for (int i = 0; i < DEALS; i++) if (t->deal[i].on && t->deal[i].good == G_FISH) have -= t->deal[i].kg - t->deal[i].sent;
     const int32_t port = p->ship.crane == 1 ? CRANE_BUYS : ROPE_BUYS;
     if (day <= boats || p->cans > port) return; // the boats bring enough, or the ships can't take the cans away as it is
     Seller q; if (!fish_from(s, &q)) return;
-    const double each = (double)q.cost / 10000, worth = p->can_price * CAN_FROM; if (each > worth * .7) return;
+    const double each = (double)q.cost / 10000, worth = p->can_price * CAN_FROM; if (each * peril(s) > worth * .7) return;
     const double full = fmin((day - fmax(boats, 0)) * (2.5 + (double)q.ticks / DAY), port); int32_t kg = (int32_t)(full - have);
     if (kg < full / 4) return;
-    const double money = (double)(p->cash - ZONE_KEEPS) / 2; if (kg * each > money) kg = (int32_t)(money / each);
+    const double money = (double)a_ship(s, (p->cash - ZONE_KEEPS) / 2); if (kg * each > money) kg = (int32_t)(money / each);
     kg = kg / 1000 * 1000; if (kg < 2000) return;
     int k = 0; while (k < CARGOES - 2 && t->cargo[k].on) k++; if (k == CARGOES - 2) return;
     const int64_t cost = (int64_t)(kg * each); book(s, IMPORTS, G_FISH, kg, (double)play_spend(p, cost));
     t->cargo[k] = (Cargo){.on = 1, .from = q.who, .good = G_FISH, .kg = kg, .cost = cost, .since = p->tick, .at = p->tick + q.ticks, .sunk = raided(s)}; t->bought[G_FISH] += kg; tell(s, NEWS_BOUGHT, k);
+}
+static double steel_worth(const State *s) { // cents a kilo: what a ship pays, or what your own machine works would have to pay for it abroad
+    double w = deals_price(s, G_STEEL); if (!forges(s) || steel_over(s) > 0) return w; Seller q[3]; const int n = deals_sellers(s, G_STEEL, 10000, q); double least = 0; for (int i = 0; i < n; i++) if (!q[i].risk && (least <= 0 || (double)q[i].cost / 10000 < least)) least = (double)q[i].cost / 10000; return least > w ? least : w;
+}
+int deals_dear(const State *s) { // the ore and fuel cost more than the steel brings, so the mill buys none
+    double cost = 0; for (int g = 0; g < 2; g++) { Seller q[3]; const int n = deals_sellers(s, g ? G_FUEL : G_ORE, 1000 * (g ? FUEL_FOR : ORE_FOR) * 10, q); double least = 0; for (int i = 0; i < n; i++) if (!q[i].risk && (least <= 0 || (double)q[i].cost < least)) least = (double)q[i].cost; if (least <= 0) return 0; cost += least; } return cost / 10000 * peril(s) > steel_worth(s) - 15;
 }
 static void stock_up(State *s) { // every mill buys its own ore and fuel, for two and a half days, as long as there is something to earn
     Trade *t = &s->world.trade; Play *p = &s->world.play; float far = 0; /* metres by train, there and back at 25 a second */ int32_t mills = 0, ore = t->stock[G_ORE] / ORE_FOR, fuel = t->stock[G_FUEL] / FUEL_FOR; for (int k = 0; k < WORKS; k++) { const Works *w = &p->works[k]; if (w->on && w->linked && !w->rise && w->size == MILL) { mills++; if (rail_serves(s, k)) far = fmaxf(far, s->world.railway.count ? s->rails.run[k] : s->track.len); ore += w->raw / MIX; fuel += w->raw / MIX; } } if (!mills) return;
@@ -201,8 +210,8 @@ static void stock_up(State *s) { // every mill buys its own ore and fuel, for tw
     int slot = 0; for (int k = 0; k < CARGOES; k++) if (t->cargo[k].on) { if (t->cargo[k].good == G_ORE) ore += t->cargo[k].kg / ORE_FOR; if (t->cargo[k].good == G_FUEL) fuel += t->cargo[k].kg / FUEL_FOR; }
     const int32_t port = p->ship.crane == 1 ? CRANE_BUYS : ROPE_BUYS, all = (int32_t)(an_hour(s, MILL) * (double)(60 + far * .064f + queue_hours(s))), want = all < port ? all : port; if (loose_of(s, G_STEEL) > port) return; // no more than the crane can lift, and nothing while steel piles up on the quay
     Seller a[3], b[3]; const int n = deals_sellers(s, G_ORE, 1000 * ORE_FOR * 10, a), m = deals_sellers(s, G_FUEL, 1000 * FUEL_FOR * 10, b); int o = -1, f = -1; for (int i = 0; i < n; i++) if (!a[i].risk && (o < 0 || a[i].cost < a[o].cost)) o = i; for (int i = 0; i < m; i++) if (!b[i].risk && (f < 0 || b[i].cost < b[f].cost)) f = i;
-    if (o < 0 || f < 0 || (double)(a[o].cost + b[f].cost) / 10000 > deals_price(s, G_STEEL) - 15) return; // nothing to earn today
-    for (int g = 0; g < 2; g++) { const Seller *q = g ? &b[f] : &a[o]; const int32_t trip = (int32_t)(an_hour(s, MILL) * (q->ticks / HOUR)), full = want + trip < port ? want + trip : port; int32_t kg = full - (g ? fuel : ore); /* enough to last until the next ship is here */ if (kg < full / 4) continue; const int64_t have = p->cash - ZONE_KEEPS; const double each = (double)q->cost / 10000; if (kg * each > (double)have / 2) kg = (int32_t)((double)have / 2 / each); kg = kg / 1000 * 1000; if (have <= 0 || kg < 2000) continue; while (slot < CARGOES - 2 && t->cargo[slot].on) slot++; if (slot >= CARGOES - 2) return; // two places stay free for what you buy yourself
+    if (o < 0 || f < 0 || (double)(a[o].cost + b[f].cost) / 10000 * peril(s) > steel_worth(s) - 15) return; // nothing to earn today
+    for (int g = 0; g < 2; g++) { const Seller *q = g ? &b[f] : &a[o]; const int32_t trip = (int32_t)(an_hour(s, MILL) * (q->ticks / HOUR)), full = want + trip < port ? want + trip : port; int32_t kg = full - (g ? fuel : ore); /* enough to last until the next ship is here */ if (kg < full / 4) continue; const int64_t have = p->cash - ZONE_KEEPS; const double each = (double)q->cost / 10000; const double money = (double)a_ship(s, have / 2); if (kg * each > money) kg = (int32_t)(money / each); kg = kg / 1000 * 1000; if (have <= 0 || kg < 2000) continue; while (slot < CARGOES - 2 && t->cargo[slot].on) slot++; if (slot >= CARGOES - 2) return; // two places stay free for what you buy yourself
         const int64_t cost = (int64_t)(kg * each); const int good = g ? G_FUEL : G_ORE; kg *= g ? FUEL_FOR : ORE_FOR; book(s, IMPORTS, good, kg, (double)play_spend(p, cost)); t->cargo[slot] = (Cargo){.on = 1, .from = q->who, .good = (uint8_t)good, .kg = kg, .cost = cost, .since = p->tick, .at = p->tick + q->ticks, .sunk = raided(s)}; t->bought[good] += kg; tell(s, NEWS_BOUGHT, slot); }
 }
 int deals_sell(State *s, int32_t least) { // a box of that wheat, for whoever comes by
@@ -236,7 +245,7 @@ void deals_machines(State *s, int32_t kg) { s->world.trade.stock[G_MACH] += kg; 
 static void parts_up(State *s) { // the machine works buy their own copper, and the steel your mills don't give them
     Trade *t = &s->world.trade; Play *p = &s->world.play; const int n = forges(s); if (!n || loose_of(s, G_MACH) > 40000) return; int64_t have[2] = {loose_of(s, G_STEEL) + coming(t, G_STEEL) + (int64_t)fmin((double)steel_in(s), an_hour(s, MILL) * 48), /* ore in the mill's yard is steel only once it is melted: two days of it */ loose_of(s, G_COPPER) + coming(t, G_COPPER)}; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size == FORGE) { const int32_t kg = p->works[k].raw + p->works[k].coming; have[0] += kg / FORGE_MIX * FORGE_STEEL; have[1] += kg / FORGE_MIX * FORGE_COPPER; }
     for (int i = 0; i < 2; i++) { const int g = i ? G_COPPER : G_STEEL; const int32_t want = parts_for(s) * (i ? FORGE_COPPER : FORGE_STEEL); int32_t kg = want - (int32_t)have[i]; Seller q[3]; if (kg < want / 5) continue; kg = (kg + 999) / 1000 * 1000; const int m = deals_sellers(s, g, kg, q); int o = -1; for (int e = 0; e < m; e++) if (!q[e].risk && (o < 0 || q[e].cost < q[o].cost)) o = e; if (o < 0) continue;
-        const double each = (double)q[o].cost / kg; if (each * (i ? FORGE_COPPER : FORGE_STEEL) > deals_price(s, G_MACH) * .85) continue; const int64_t cash = p->cash - ZONE_KEEPS; if (kg * each > (double)cash / 4) kg = (int32_t)((double)cash / 4 / each) / 1000 * 1000; /* never half your money at once */ if (cash <= 0 || kg < 1000) continue;
+        const double each = (double)q[o].cost / kg; if (each * peril(s) * (i ? FORGE_COPPER : FORGE_STEEL) > deals_price(s, G_MACH) * .85) continue; const int64_t cash = p->cash - ZONE_KEEPS; const double money = (double)a_ship(s, cash / 4); if (kg * each > money) kg = (int32_t)(money / each) / 1000 * 1000; /* never half your money at once */ if (cash <= 0 || kg < 1000) continue;
         int slot = 0; while (slot < CARGOES - 2 && t->cargo[slot].on) slot++; if (slot >= CARGOES - 2) return; const int64_t cost = (int64_t)(kg * each); book(s, IMPORTS, g, kg, (double)play_spend(p, cost)); t->cargo[slot] = (Cargo){.on = 1, .from = q[o].who, .good = (uint8_t)g, .kg = kg, .cost = cost, .since = p->tick, .at = p->tick + q[o].ticks, .sunk = raided(s)}; t->bought[g] += kg; tell(s, NEWS_BOUGHT, slot); }
 }
 void deals_cement(State *s, int32_t kg) { Trade *t = &s->world.trade; if (kg <= 0) return; t->stock[G_CEMENT] += kg; t->worth[G_CEMENT] += kg * 4.; } // from your own works: it cost the fuel

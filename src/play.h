@@ -90,10 +90,11 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define SCHOOL_GIVES .5f  // so much more every factory makes once everyone went to school
 #define SCHOOL_AIM 1500000 // cents sold abroad before a school makes sense: every harder building waits for skills
 #define COST_FORGE 16000000
-enum { LEVEL_OK, LEVEL_GONE, LEVEL_BUSY, LEVEL_TOP, LEVEL_SCHOOL, LEVEL_MONEY }; // what play_level_why() says
+enum { LEVEL_OK, LEVEL_GONE, LEVEL_TOP, LEVEL_SCHOOL, LEVEL_MONEY }; // what play_level_why() says
 #define LEVELS_MOST 10
 #define LEVEL_MORE .6f      // of what it does at first: every level adds so much, and wants so much more power and people
 #define LEVEL_SKILL 3       // up to here anyone can do it. Every level after that takes another tenth of the country in school
+#define FLEET (WORKS + PLANTS) // all your fishing boats together, counted after the buildings and the power plants
 #define LEVEL_HOURS 10      // times the level: building goes on while it works
 #define KILN_SKILL .05f   // how much of the country must have been to school before you can build it
 #define MILL_SKILL .1f
@@ -125,7 +126,7 @@ static inline int only_sends(int size) { return size == FARM || size == KILN || 
 #define LOOSE 255 // in the place of an order: this box is for nobody in particular
 #define WHEAT_SELL 34 // a kilo of your own that is over
 #define WHEAT_COST 35 // a kilo, paid abroad as the bread is sold
-#define HOLD 8000 // what a boat brings home
+#define HOLD 8000 // what a new boat brings home. Bigger ones bring more: play_hold()
 #define BOAT_A_DAY 3800 // what one boat lands in a day, there and back again
 #define LOAD 8000 // what a lorry carries: one boat full
 #define CLOVES 16500 // an hour: what cloves and visitors bring the people

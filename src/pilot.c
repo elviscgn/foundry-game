@@ -41,7 +41,7 @@ Order pilot(Pilot *a, const State *s) {
       const int aim = deals_aim(s, &k); if ((aim == AIM_SCHOOL && c > COST_SCHOOL + 1000000) || (aim == AIM_FORGE && c > COST_FORGE + 2500000)) { Pt q[8]; float r[8]; if (aim == AIM_SCHOOL ? lay_schools(s, q, r) : lay_spots(s, q, r)) return (Order){.what = aim == AIM_SCHOOL ? DO_SCHOOL : DO_FORGE, .x = q[0].x, .z = q[0].z}; } }
     if (!p->ship.crane && (s->world.trade.done >= 4 || (works && big)) && c > COST_CRANE + 1500000) return (Order){.what = DO_CRANE};
     int starving = 0, crowded = 0; for (int k = 0; k < WORKS; k++) if (p->works[k].on && p->works[k].size <= BIG && !p->works[k].rise) { starving += p->works[k].raw < 1000; crowded += play_room(p, k) < 5000; }
-    if (works && boats < BOATS && starving && p->raw < 7000 && c > COST_BOAT + 200000) return (Order){.what = DO_BOAT};
+    if (works && boats < BOATS && starving && p->raw < 7000 && c > play_boat_cost(s) + 200000) return (Order){.what = DO_BOAT};
     if (!a->fish && play_farm(p) < 0 && s->world.trade.done && c > COST_FARM + 500000) { Pt q[8]; float r[8]; const int n = lay_farmland(s, q, r); if (n && c > COST_FARM + 700000 + (int64_t)(r[0] * COST_ROAD)) return (Order){.what = DO_FARM, .x = q[0].x, .z = q[0].z}; }
     const Order o = a->fish || owed || !deals_open(s) ? none : take(s); if (o.what) return o;
     if (!works && p->sold && c > COST_CANNERY + 400000) { Pt q[8]; float r[8]; const int n = lay_spots(s, q, r); if (n) return (Order){.what = DO_CANNERY, .x = q[0].x, .z = q[0].z}; }

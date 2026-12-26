@@ -79,7 +79,7 @@ void ui_draw(State *s, const Type *t, const Face *f, const View3 *v, Quad *out, 
     u->open += f->fade > 0 ? 0 : dt; if ((f->click || f->key) && u->open < 2.4f) u->open = 2.4f;
     if (f->front) { u->open = 0; p->deep = 0; front(p, 1); p->a = 1; quad(p, Q_ROUND, 0, 0, W, H, NAVY, 1 - ramp(.05f, .9f, f->since)); return; }
     u->clock = fmodf(u->clock + dt, 6283.1853f); // what moves on the pages
-    const int calm = !v->globe && foot < .1f && u->tool == TOOL_NONE && !u->hidden && !f->front && u->open > 6; u->calm = calm ? u->calm + f->dt : 0;
+    const int calm = !v->globe && foot < .1f && u->tool == TOOL_NONE && !u->look && !u->hidden && !f->front && u->open > 6; u->calm = calm ? u->calm + f->dt : 0;
     if (s->world.play.made && u->calm > 4 && deals_call(s)) orders_open(u, -1), did->order.what = DO_SEEN; // a country that does nothing hears from the others
     if (u->tool == TOOL_ORDERS && s->world.play.tick - s->world.trade.seen > DAY / 2) did->order.what = DO_SEEN;
     const int menu = u->tool >= TOOL_MENU; const float paused = ease(&u->warm[W_MENU], menu, 11, dt), traded = ease(&u->warm[W_BOOKS + 79], u->tool == TOOL_TRADE, 11, dt), ranked = ease(&u->warm[W_RANK], u->tool == TOOL_RANK, 11, dt), held = ease(&u->warm[W_GOODS], u->tool == TOOL_GOODS, 11, dt), counted = ease(&u->warm[W_PURSE + 5], u->tool == TOOL_PURSE, 11, dt), dealing = ease(&u->warm[W_ORDER + 40], u->tool == TOOL_ORDERS, 11, dt); const Face *const real = f; Face still = *f; const int page = menu || u->tool == TOOL_TRADE || u->tool == TOOL_RANK || u->tool == TOOL_ORDERS || u->tool == TOOL_GOODS || u->tool == TOOL_PURSE; if (page) still.key = still.click = 0, still.x = still.y = -99, f = pen.f = &still; // behind the menu nothing hears you
