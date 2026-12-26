@@ -68,7 +68,7 @@ double power_bill(const State *s, const Supply *u) { // cents for a day on which
 void power_hour(State *s, const Supply *u) {
     Power *p = &s->world.trade.power; Play *y = &s->world.play; if (y->tick % DAY == 0 || p->fuel <= 0) p->fuel = (float)fuel_price(s);
     { const float t = u->share[TOWN]; if (t > 0 && !p->best) play_news(y, NEWS_LIGHT, 0); p->lit = t > p->lit ? fminf(p->lit + 1 / 36.f, t) : fmaxf(p->lit - 1 / 36.f, t); p->best = fmaxf(p->best, p->lit); if (u->town > 0) { const int64_t c = play_tax(y, (int64_t)(u->town * FUEL_KWH * SELLS_AT * p->fuel)); play_makes(y, (double)c); } }
-    const float kg = burns(s, u) * FUEL_KWH; if (kg <= 0) return; const double c = (double)kg * p->fuel; p->burnt += (int32_t)kg; book(s, IMPORTS, G_FUEL, (double)kg, (double)play_spend(y, (int64_t)c)); play_makes(y, -c);
+    const float kg = burns(s, u) * FUEL_KWH; if (kg <= 0) return; const double c = (double)kg * p->fuel; p->burnt += (int32_t)kg; const int64_t paid = play_spend(y, (int64_t)c); book(s, IMPORTS, G_FUEL, (double)kg, (double)paid); tally_as(s, L_GOODS, L_FUEL, paid); play_makes(y, -c);
 }
 void power_tick(State *s) {
     Power *p = &s->world.trade.power; Play *y = &s->world.play;

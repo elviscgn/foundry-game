@@ -59,6 +59,12 @@ typedef struct {
 
 // Food for the villages. Lorries bring fish from the harbour to the warehouse, and each village has a van that fetches its share there.
 enum { AT_STORE, TO_VILLAGE, AT_VILLAGE, TO_STORE };
+enum { L_SOLD, L_FOOD, L_TAX, L_BACK, L_BUILD, L_ROAD, L_WAGES, L_FUEL, L_GOODS, L_COUNTRY, L_FINES, LINES_OF }; // where money comes from, and from L_BUILD on where it goes
+#define LEDGER_DAYS 30
+#define PURSE 160 // four a day: forty days
+typedef struct { uint32_t first, day, n, last; float cash[PURSE], sum[LEDGER_DAYS][LINES_OF]; int64_t all[LINES_OF]; } Ledger; // the treasury's own book, dollars by day and cents for ever. first, day: counted from 1. last: the quarter of a day that was written down last
+#define FLOWS 8
+typedef struct { int32_t seen[WORKS]; float made[FLOWS][WORKS]; uint32_t n, last; } Flow; // what every building made in the last eight half days, kilos. -1: it was not there yet. Fish comes in waves, so one day says little. seen: its counter at the last look
 typedef struct { uint8_t doing, fed, spare[2]; float at, speed; int32_t fish, wait; } Van; // fed: it has been there at least once
 typedef struct { Van van[VILLAGES]; int32_t stock[VILLAGES]; float hunger[VILLAGES]; int32_t own, bread, quay, grown; float growing; uint32_t stands[HOMES / 32]; uint16_t order[HOMES], after[HOMES]; int32_t blocks; float skill; int32_t village, spare[9]; } Food; // village: 1 when the game began with a few huts, 0 in a game from when the town was there already. skill: how much of your country went to school, 0 to 1. blocks: how many houses are apartment blocks now, the oldest first. order: the houses as they went up, after: how much you had built by then. // stock: fish that lies in each village. own: of the wheat at the harbour, what your farm grew: nobody abroad is paid for it. bread: all it ever gave the bakeries. quay: all it ever put on the quay for orders
 
@@ -72,6 +78,8 @@ typedef struct { float x, y, z; int64_t cents; uint32_t at; } Pop; // money you 
 #define COST_FARM 1500000
 #define COST_KILN 4800000
 #define KILN_DAY 24000 // kilos of cement in a day with power
+#define WAGE 1400.f      // cents a day, for everyone who works for you
+#define WAGE_IDLE .35f   // the part of it they get while there is nothing to do
 #define KILN_FUEL .25f // kilos of fuel burned for one of cement
 #define KILN_FULL 60000 // with this much on the quay it waits
 #define BLOCK_TAKES 6000 // kilos of cement in one apartment block

@@ -7,7 +7,7 @@
 #include <string.h>
 
 enum { WHITE = 0xffffff, RED = 0xf0563a, NAVY = 0x051a30, DEEP = 0x74a6e0, TEAL = 0x14606b }; // DEEP: what a bright sky is multiplied with
-enum { PAPER = 0x0a2233, INSET = 0x2b5468, RULE = 0x5f8297, TEXT = 0xffffff, FAINT = 0xdce8ee, GO = 0xd63e1c, GAIN = 0x8bebb4, LOSS = 0xffb19c, PICK = 0xf0563a, SHADOW = 0x051a30, RED_INK = 0xd63e1c }; // the whole colour scheme: white words straight on the world, red for what you can do
+enum { PAPER = 0x0a2233, INSET = 0x2b5468, RULE = 0x5f8297, TEXT = 0xffffff, FAINT = 0xdce8ee, GO = 0xd63e1c, GAIN = 0x8bebb4, LOSS = 0xffc9ba, PICK = 0xf0563a, SHADOW = 0x051a30, RED_INK = 0xd63e1c }; // the whole colour scheme: white words straight on the world, red for what you can do
 enum { LEFT, MIDDLE, RIGHT };
 enum { W_TOOL = 0, W_PLACE = 8, W_VEIN = 20, W_LAND = 68, W_GO = 82, W_BACK, W_NEXT, W_SHUT, W_TOWN = 92, W_DESK = 128, W_EARTH = 200, W_VIEW, W_NATION = 216, W_FRONT = 270, W_MENU = 280, W_NORTH = 286, W_RANK = 290, W_GOODS = 698, W_BOOKS = 640, W_ORDER = 384, W_PANEL = 720, W_MARKET = 740 }; // who uses which number in Ui.warm
 static const uint32_t SHINE[3] = ORE_LIGHT; // from IRON on
@@ -41,6 +41,7 @@ static float say(Pen *p, int font, float size, float x, float y, int side, uint3
     return w;
 }
 static inline const char *commas(char out[24], double x) { char t[24]; snprintf(t, sizeof t, "%.0f", x); int n = (int)strlen(t), o = 0; for (int i = 0; i < n; i++) { if (i && (n - i) % 3 == 0) out[o++] = ','; out[o++] = t[i]; } out[o] = 0; return out; }
+static inline void ui_home(Ui *u) { if (!u->leave) u->kind = LAND_ZANZIBAR, u->seed = 1, u->leave = 1e-3f, u->tool = TOOL_NONE; } // back to your own country from an island you were only looking at
 #define ITEM 100 // the game counts in kilos, the player in items: one is a crate of 100 kilos. Nobody ever reads a weight
 static inline const char *items(char out[24], double kg) { return commas(out, floor(kg / ITEM + .5)); }
 
@@ -65,7 +66,7 @@ __attribute__((unused)) static void knob(Pen *p, float x, float y, float r, int 
 // ---- cards ----
 __attribute__((unused)) static int picture(int art) { return art == I_ORDERS || art == I_TRADE ? -18 : art == I_POWER ? I_GENERATOR : art == I_PEOPLE || art == I_RANK ? I_HOUSE : art; } // the model that stands for something without one of its own
 __attribute__((unused)) static int card(Pen *p, float x0, float y0, float x1, float y1, float r) { // everything on it is written with p->plain = 1. Returns its place, for card_to
-    const float k = p->k, b = 84 * k; Ui *u = p->u; const int at = (int)p->d->n; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b, x1 + b, y1 + b, SHADOW, .60f); q->q = 82 * k; q->p = fminf(60 * k, fminf(y1 - y0, x1 - x0) / 2); round_box(p, x0, y0, x1, y1, r * k, 0, SHADOW, .02f); if ((int)p->d->n != at + 2) return -1;
+    const float k = p->k, b = 84 * k; Ui *u = p->u; const int at = (int)p->d->n; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b, x1 + b, y1 + b, SHADOW, .84f); q->q = 82 * k; q->p = fminf(60 * k, fminf(y1 - y0, x1 - x0) / 2); round_box(p, x0, y0, x1, y1, r * k, 0, SHADOW, .02f); if ((int)p->d->n != at + 2) return -1;
     if (p->a > .5f && u->lids[1] < 20) { float *l = u->lid[1][u->lids[1]++]; l[0] = x0; l[1] = y0; l[2] = x1; l[3] = y1; if (p->f->x >= x0 && p->f->x <= x1 && p->f->y >= y0 && p->f->y <= y1) p->d->hot |= HOT_COVER; } return at;
 }
 __attribute__((unused)) static void card_to(Pen *p, int at, float y1) { // once it is known how much is on the last card: where it ends
@@ -76,6 +77,8 @@ __attribute__((unused)) static int wrapped(Pen *p, int font, float size, float x
 }
 enum { W_TABS = 832, W_ROAD = 840 }; // which numbers in Ui.warm: five for the tabs of the world pages
 __attribute__((unused)) static const char *const WORLD_TABS[] = {"Ranking", "Trade", "The Earth"};
+__attribute__((unused)) static const char *const OWN_TABS[] = {"Inventory", "Treasury"};
+enum { W_PURSE = 844 }; // 844 to 852
 __attribute__((unused)) static void pill(Pen *p, float x0, float y0, float x1, float y1, float r) { // a small card that is only read: the mouse goes through it
     const float k = p->k, b = 16 * k; Quad *q = quad(p, Q_SOFT, x0 - b, y0 - b + 5 * k, x1 + b, y1 + b + 5 * k, SHADOW, .60f); q->p = r * k; q->q = b;
 }

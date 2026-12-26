@@ -29,6 +29,7 @@ typedef struct {
     Rail rail; // and so did the railway
     Market market; // your orders at your own price
     uint8_t extra[WORKS + PLANTS], lift[WORKS + PLANTS]; // for every building, then every power plant: levels above the first, and hours until the next one is ready
-    uint8_t spare[4096 - sizeof(Power) - sizeof(Rail) - 2 * (WORKS + PLANTS) - sizeof(Market) - 2]; // the 2: the market starts on a multiple of 4
+    int32_t kept[16]; // of what lies at the harbour or is on its way, by good: what you bought at the market. It stays until you use it or sell it yourself
+    uint8_t spare[4096 - sizeof(Power) - sizeof(Rail) - 2 * (WORKS + PLANTS) - sizeof(Market) - 2 - 64]; // the 2: the market starts on a multiple of 4
 } Trade;
 typedef struct { uint8_t who, risk; int32_t kg; int64_t cost; uint32_t ticks; } Seller; // risk: it is at war, and one ship in three is sunk

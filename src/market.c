@@ -2,9 +2,11 @@
 #include "game.h"
 #include <math.h>
 #include <string.h>
-const uint8_t MARKET_GOODS[MARKET_MANY] = {G_CAN, G_WHEAT, G_CEMENT, G_STEEL, G_MACH, G_FUEL, G_ORE, G_COPPER, G_COTTON};
+const uint8_t MARKET_GOODS[MARKET_MANY] = {G_FISH, G_CAN, G_WHEAT, G_BREAD, G_CEMENT, G_STEEL, G_MACH, G_FUEL, G_ORE, G_COPPER, G_COTTON};
+#define WAR_PAYS 1.2 // what a country at war pays more for food and supplies
 static uint32_t mix(uint32_t a, uint32_t b, uint32_t c) { uint32_t h = a * 0x9E3779B1u ^ b * 0x85EBCA77u ^ c * 0xC2B2AE3Du; h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; return h ^ h >> 15; }
 static int fights(const Nations *n, int i) { for (int w = 0; w < WARS; w++) if (n->war[w].on && (n->war[w].by == i || n->war[w].at == i)) return 1; return 0; }
+int market_war(const State *s, int who) { return s->world.earth.n.made && fights(&s->world.earth.n, who); }
 static double plain(const State *s, int g, double usual) { return g == G_CAN ? s->world.play.can_price : g == G_WHEAT || g == G_STEEL || g == G_CEMENT || g == G_MACH ? deals_price(s, g) : usual * 65; } // cents: what a ship pays when you leave it to the captain
 static int32_t lot(const State *s, int g, int who, int buy, double size) { // what they have, or want, today, less what you traded with them since this morning
     const uint32_t day = s->world.play.tick / DAY; double kg = 1000 * floor((3 + 15 * size) * (.7 + .6 * (mix((uint32_t)(who + 64 * buy), day, (uint32_t)g) % 100) / 100)); const Market *m = &s->world.trade.market;
@@ -14,15 +16,16 @@ int market_rows(const State *s, int g, int buy, Row *out, int most) { // buy: wh
     const Nations *n = &s->world.earth.n; const uint32_t day = s->world.play.tick / DAY; double K = 0, usual = 0, ask[NATIONS], pay[NATIONS], low = 1e18, top = 0; if (!n->made) return 0;
     for (int i = 1; i < NATIONS; i++) K = fmax(K, n->of[i].K[g]), usual += nations_pays(n, i, g) / (NATIONS - 1); const double base = plain(s, g, usual), push = 1 + s->world.trade.market.push[g];
     for (int i = 1; i < NATIONS; i++) { const Nation *c = &n->of[i]; const double stir = 1 + .03 * ((mix((uint32_t)i, day / 2, (uint32_t)g + 32) % 200) / 100. - 1); const int out_ = c->K[g] < K * .03 || fights(n, i);
-        ask[i] = out_ ? 0 : nations_asks(n, i, g) * 100 * (1 + .5 * (1 - sqrt(c->K[g] / K))) * stir * push; pay[i] = base * (.85 + .3 * fmin(fmax(nations_pays(n, i, g) / usual, .5), 1.6)) * stir * push; if (ask[i] > 0) low = fmin(low, ask[i]); top = fmax(top, pay[i]); }
+        ask[i] = out_ ? 0 : nations_asks(n, i, g) * 100 * (1 + .5 * (1 - sqrt(c->K[g] / K))) * stir * push; pay[i] = base * (.85 + .3 * fmin(fmax(nations_pays(n, i, g) / usual, .5), 1.6)) * stir * push; if (g == G_CAN && fights(n, i)) pay[i] *= WAR_PAYS; if (ask[i] > 0) low = fmin(low, ask[i]); top = fmax(top, pay[i]); }
     if (g == G_CAN && low < top * 1.06) { const double up = top * 1.06 / low; for (int i = 1; i < NATIONS; i++) ask[i] *= up; } else if (top > low * .97) { const double down = low * .97 / top; for (int i = 1; i < NATIONS; i++) pay[i] *= down; } // nobody pays more than it costs elsewhere
-    int m = 0; for (int i = 1; i < NATIONS; i++) { const double v = buy ? ask[i] : pay[i]; if (v <= 0) continue; const int32_t kg = lot(s, g, i, buy, buy ? sqrt(n->of[i].K[g] / K) : sqrt(n->of[i].people / 3500)); if (!kg) continue;
+    if (g != G_CAN && nations_eats_war(g)) for (int i = 1; i < NATIONS; i++) if (fights(n, i)) pay[i] = fmax(pay[i], fmin(pay[i] * WAR_PAYS, low * .97)); // an army can't wait
+    int m = 0; for (int i = 1; i < NATIONS; i++) { const double v = buy ? ask[i] : pay[i]; if (v <= 0) continue; const int32_t kg = lot(s, g, i, buy, buy ? sqrt(n->of[i].K[g] / K) : sqrt(n->of[i].people / 3500) * (nations_eats_war(g) && fights(n, i) ? 3 : 1)); if (!kg) continue;
         const Row r = {.who = (uint8_t)i, .kg = kg, .price = (float)v}; int at = m; while (at > 0 && (buy ? out[at - 1].price > r.price : out[at - 1].price < r.price)) at--; if (at >= most) continue; if (m < most) m++; memmove(out + at + 1, out + at, sizeof(Row) * (size_t)(m - 1 - at)); out[at] = r; }
     return m;
 }
 int32_t market_rests(const State *s, int g) { int64_t n = 0; for (int i = 0; i < BIDS; i++) { const Bid *b = &s->world.trade.market.bid[i]; if (b->on && !b->buy && b->good == g) n += b->kg - b->done; } return (int32_t)n; } // yours, waiting for your price: the ship leaves it alone
 int32_t market_sold(const State *s, int g) { int64_t n = 0; for (int i = 0; i < BIDS; i++) { const Bid *b = &s->world.trade.market.bid[i]; if (b->on && !b->buy && b->good == g) n += b->done - b->sent; } return (int32_t)n; } // somebody took it, and it still has to go on the ship
-int32_t market_free(const State *s, int g) { const int32_t n = (g == G_CAN ? s->world.play.cans : s->world.trade.stock[g]) - market_sold(s, g); return n > 0 ? n : 0; } // what you have that nobody has bought yet: you can only sell that
+int32_t market_free(const State *s, int g) { const int32_t n = deals_lies(s, g) - market_sold(s, g); return n > 0 ? n : 0; } // what you have that nobody has bought yet: you can only sell that
 static void close_(State *s, Bid *b) { if (b->kg > b->done || (!b->buy && b->sent < b->done)) return; const int i = (int)(b - s->world.trade.market.bid); play_news(&s->world.play, NEWS_FILLED, i); b->on = 0; }
 int64_t market_paid(State *s, int g, int32_t kg, double other) { // a box went into the ship: what it brings in, sold ones first
     double c = 0; Market *m = &s->world.trade.market; for (;;) { Bid *b = NULL; for (int i = 0; i < BIDS; i++) { Bid *q = &m->bid[i]; if (q->on && !q->buy && q->good == g && q->done > q->sent && (!b || q->since < b->since)) b = q; } if (!b || kg <= 0) break; const int32_t n = kg < b->done - b->sent ? kg : b->done - b->sent; c += n * (double)b->mean; b->sent += n; kg -= n; close_(s, b); }
@@ -31,8 +34,8 @@ int64_t market_paid(State *s, int g, int32_t kg, double other) { // a box went i
 static int32_t trade(State *s, Bid *b, const Row *r, float price) { // with one country. Returns the kilos
     Trade *t = &s->world.trade; Play *p = &s->world.play; Market *m = &t->market; int32_t kg = b->kg - b->done; if (kg > r->kg) kg = r->kg; const int g = b->good; if (!b->buy) { const int32_t can = market_free(s, g) / 100 * 100; if (kg > can) kg = can; if (kg <= 0) return 0; }
     if (b->buy) { if (kg * (double)price > (double)p->cash) kg = (int32_t)((double)p->cash / price) / 100 * 100; if (kg < 100 && kg < b->kg - b->done) return 0; int k = 0, used = 0; for (int i = 0; i < CARGOES; i++) used += t->cargo[i].on; if (used >= CARGOES - 2) return 0; while (t->cargo[k].on) k++;
-        const int64_t cost = (int64_t)(kg * (double)price); if (kg <= 0 || !play_afford(p, cost)) return 0; book(s, IMPORTS, g, kg, (double)play_spend(p, cost)); t->cargo[k] = (Cargo){.on = 1, .from = r->who, .good = (uint8_t)g, .kg = kg, .cost = cost, .since = p->tick, .at = p->tick + deals_sea(r->who)}; t->bought[g] += kg; }
-    b->mean = (float)((b->mean * (double)b->done + (double)price * kg) / (b->done + kg)); b->done += kg; b->who = r->who; m->push[g] = fminf(fmaxf(m->push[g] + (b->buy ? 1.f : -1.f) * (price > 500 ? .005f : .0025f) * (float)kg / 1000, -.3f), .4f);
+        const int64_t cost = (int64_t)(kg * (double)price); if (kg <= 0 || !play_afford(p, cost)) return 0; book(s, IMPORTS, g, kg, (double)play_spend(p, cost)); t->cargo[k] = (Cargo){.on = 1, .from = r->who, .good = (uint8_t)g, .kg = kg, .cost = cost, .since = p->tick, .at = p->tick + deals_sea(r->who)}; t->bought[g] += kg; t->kept[g] += kg; }
+    b->mean = (float)((b->mean * (double)b->done + (double)price * kg) / (b->done + kg)); b->done += kg; b->who = r->who; if (!b->buy) nations_supply(&s->world.earth.n, r->who, g, kg); m->push[g] = fminf(fmaxf(m->push[g] + (b->buy ? 1.f : -1.f) * (price > 500 ? .005f : .0025f) * (float)kg / 1000, -.3f), .4f);
     m->eaten[m->next % EATEN] = (Eaten){.good = (uint8_t)g, .who = r->who, .buy = b->buy, .kg = kg, .day = p->tick / DAY}; m->next++; close_(s, b); return kg;
 }
 static void match(State *s, Bid *b, int hour) {

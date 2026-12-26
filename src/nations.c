@@ -159,8 +159,11 @@ void nations_day(Nations *w) {
 }
 void nations_start(Nations *w, uint64_t seed, int years) { memset(w, 0, sizeof *w); w->dice = seed * 0x9E3779B97F4A7C15ull + 1; for (int i = 0; i < 9; i++) rnd(w); tables(); begin(w); for (int d = 0; d < years * 365; d++) nations_day(w); w->made = 1; }
 double nations_price(int g) { tables(); return base[g]; }
-double nations_pays(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] / (1 + fmax(0, FREIGHT[g]) * far_[0][i]); } // what is left of their price once it has come by ship from you
-double nations_asks(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] * (1 + fmax(0, FREIGHT[g]) * far_[0][i]); } // what it costs you, brought to your harbour
+int nations_eats_war(int g) { return g == G_FISH || g == G_CAN || g == G_WHEAT || g == G_BREAD || g == G_FUEL || g == G_STEEL || g == G_MACH; } // what keeps an army going: food first, then supplies
+void nations_supply(Nations *w, int i, int g, double kg) { if (!nations_eats_war(g)) return; for (int k = 0; k < WARS; k++) if (w->war[k].on && (w->war[k].by == i || w->war[k].at == i)) { w->of[i].guns += kg / 1000 * w->of[i].p[g]; return; } } // you sold it to a country at war: its army heals by what it is worth there
+static double by_sea(int g) { return FREIGHT[g] < 0 ? .12 : FREIGHT[g]; } // countries don't send each other fresh food, but your market does
+double nations_pays(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] / (1 + by_sea(g) * far_[0][i]); } // what is left of their price once it has come by ship from you
+double nations_asks(const Nations *w, int i, int g) { tables(); return w->of[i].p[g] * (1 + by_sea(g) * far_[0][i]); } // what it costs you, brought to your harbour
 double nations_far(int i) { tables(); return far_[0][i]; } // .6 next door, 1.8 on the other side of the Earth
 float nations_skill(const Nation *x) { return (float)fmin(fmax(x->skill / 2.3, 0), .99); } // the part of the people who have been to school
 float nations_sells(const Nations *w, int c) { const Nation *x = &w->of[c]; if (x->income <= 0) return 0; double all = 0; EACH_G(g) for (int j = 1; j < N; j++) if (j != c) all += (double)w->flow[c][j][g] * nations_price(g); return (float)(all * nations_gdp(x) * COUNTRY[c].people * 1e6 / x->income); } // dollars a year from abroad: their money in dollars, where all they earn is their GDP

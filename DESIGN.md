@@ -40,7 +40,7 @@ Agreed on 24 December 2026, after looking at Offworld Trading Company, Victoria 
 
 | Item | Made from | Who keeps using it up | When it runs out |
 |---|---|---|---|
-| Raw fish | Boats at sea | People, the fishery. Rots fast | People eat bread instead |
+| Raw fish | Boats at sea | People, the fishery | People eat bread instead |
 | Canned fish | Raw fish | People, the army, abroad. Keeps for years | Soldiers go hungry |
 | Wheat | Farmland, or abroad | Bakeries. Keeps for months | No bread |
 | Bread | Wheat | Everyone, every day. Eaten fresh | Hunger, strikes |
@@ -218,6 +218,11 @@ Your country starts as the poorest on Earth: a bare island with dirt tracks, one
 - **What a building costs follows what it earns.** A steel mill costs $120,000 and a machine works $160,000, so each pays for itself in about three weeks in a country that does well, and more slowly where the prices are low.
 - **Click the port** and it says how much it can lift in a day, how much it really lifted, what waits on the quay and for whom, and the one thing that would help: a crane, a railway, or nothing at all.
 - **Items, never weights.** The player reads 26 fish or 15 wheat, and a price for each. Inside, one item is 100 kilos (`ITEM` in `src/pen.h`); no sign or page ever shows a kilo or a tonne.
+- **Nothing of yours rots.** Fish, bread and cans wait until somebody eats, uses or buys them. What you buy abroad stays yours: the ship never sells it on by itself, and your people eat it before anything new is bought.
+- **Wars eat.** A country at war wants three times as much food, fuel, steel and machines and pays a fifth more. What you sell it goes to its army, so your cans can decide a war.
+- **Every dollar has a name.** The Treasury page shows the money day by day and what it came from and went to. Its sums always match the treasury to the cent.
+- **Every factory shows its work.** Its sign says how much it makes a day. Click it: what goes in, what comes out, how busy it is, what it earns, and the one thing that slows it down. Click the port: what goes out and what comes in, how many and for how much. These are counted, never guessed.
+- **Prices like a market.** A change is a percentage, green or red. After a start from almost nothing it is a sum.
 - **The round.** The boat finds fish and brings it to the quay. The people eat first, and only what they leave goes abroad. Bread alone fills nobody, so 3.4 days of fish always stay at the port for the town (a boat is away for two, and a storm can add one). Only what is over then goes to the fishery on the road you drew and bring cans back. The list on the left, “How you make money”, shows these steps in order; the red one holds up the others. The derrick, later the crane, loads the ship, and the ship pays. A day lasts 30 seconds; you can stop the days or make them go 2 or 4 times faster.
 - **Fish or wheat.** You are never made to start with fish. When a game opens, two red signs stand in the picture: a fishery for $30,000 (cans, once it has power) and a wheat farm for $15,000 (bread, and wheat to sell). Fish earns more in the end; wheat is cheaper and works without power from the first day. Build the other one whenever you like. `lay_farmland` looks for fields: one more field is worth 80 m of road, and the town leaves the land behind the port free for them.
 - **One town.** The island is plain: no villages, nowhere to travel to, everything is built in one place. Your town starts with 7,330 people. New houses, for 40 people each, go up one by one along straight streets behind the old stone town, as long as there is work and nobody is hungry; every job brings about 25 people. No work or no food: nobody comes, and the sign over the town says why. The main street stays free, because every other street hangs on it. There is room for more than 150 houses in every world (`src/grow.c`). A game saved in the time of the warehouse gets its price back.
